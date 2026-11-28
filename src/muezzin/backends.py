@@ -832,21 +832,48 @@ class CastBackend(Backend):
 
         if not self.cfg.target:
             raise BackendError(f"{self.cfg.name}: google_cast output needs a `target:` speaker or group name")
-        dev, seen = find_cast(self.cfg.target)
-        if dev is None:
-            raise BackendError(
-                f"{self.cfg.name}: no Cast device or group named {self.cfg.target!r}. "
-                f"Seen on this LAN: {', '.join(d['name'] for d in seen) or 'nothing'}"
-            )
-        if not dev["id"] or not dev["address"]:
-            raise BackendError(f"{self.cfg.name}: {dev['name']!r} advertised no uuid/address")
-        # A group is not a thing with a level; see _wanted_levels. What the profile wrote
-        # goes onto each speaker inside it, over a connection of that speaker's own, and
-        # each one is put back afterwards. The group itself is still asked below, but only
-        # when there is no speaker to ask, because a group assembled in a browser tab is
-        # a different thing that does answer to it; what would be a lie is a log that
-        # lets somebody read `volume: 0.4` and believe four rooms were asked for 40%.
-        wanted, missing, outside, quiet = self._wanted_levels(dev, seen, volume, members)
+        with self._live_lock:
+            # From the first line of the call, not from the first connection. Looking the
+            # target up on the network and asking the rooms which group they belong to is
+            # where the seconds go on a dozing speaker, and that stretch is exactly when a
+            # person who pressed test and then changed their mind presses Stop. Measured on
+            # 2026-11-28 at 18:17:23: six presses landed in one call's lookup, every one of
+            # them answered `nothing was playing`, and that same call borrowed four rooms'
+            # levels and launched the app three and a half seconds later. The ask is cleared
+            # here rather than after the connection, because an ask that arrives during the
+            # lookup belongs to this call and has to still be standing when it opens.
+            self._asked = False
+            self._setting_up = True
+        try:
+            dev, seen = find_cast(self.cfg.target)
+            if dev is None:
+                raise BackendError(
+                    f"{self.cfg.name}: no Cast device or group named {self.cfg.target!r}. "
+                    f"Seen on this LAN: {', '.join(d['name'] for d in seen) or 'nothing'}"
+                )
+            if not dev["id"] or not dev["address"]:
+                raise BackendError(f"{self.cfg.name}: {dev['name']!r} advertised no uuid/address")
+            # A group is not a thing with a level; see _wanted_levels. What the profile wrote
+            # goes onto each speaker inside it, over a connection of that speaker's own, and
+            # each one is put back afterwards. The group itself is still asked below, but only
+            # when there is no speaker to ask, because a group assembled in a browser tab is
+            # a different thing that does answer to it; what would be a lie is a log that
+            # lets somebody read `volume: 0.4` and believe four rooms were asked for 40%.
+            wanted, missing, outside, quiet = self._wanted_levels(dev, seen, volume, members)
+        except BaseException:
+            with self._live_lock:
+                self._setting_up = False
+            raise
+        with self._live_lock:
+            asked_first = self._asked
+            if asked_first:
+                self._setting_up = False
+        if asked_first:
+            # Ended before anybody was reached: no connection to tell, and nothing moved on
+            # any speaker to give back, because the rooms' levels are borrowed further
+            # down, once the thing that carries the sound has been proved awake.
+            raise localplay.Stopped(f"{self.cfg.name}: {self.cfg.target!r} was stopped when asked, "
+                                    "before a speaker was reached")
         for who in missing:
             # Said once per name, like the two below: a room that is off will be named
             # at most once a day rather than five times, and a name that was never
@@ -908,15 +935,11 @@ class CastBackend(Backend):
             self._levels_returned = False
             self._held = []
         try:
-            with self._live_lock:
-                # From this line the call is something the house can press Stop about,
-                # and an ask is remembered from here rather than from the moment a
-                # connection exists. It is cleared here and nowhere later: a Stop asked
-                # while this call is under way belongs to this call, and a Stop asked
-                # once a call has ended belongs to nothing, because by then there is
-                # nothing of ours playing to answer it.
-                self._asked = False
-                self._setting_up = True
+            # `_setting_up` has been standing since the first line of this call and comes
+            # down in the finally below. `_asked` is deliberately not touched here: an ask
+            # that arrived while the target was still being looked up is this call's to
+            # honour, and clearing it now would throw away exactly the answer the layer
+            # above just said yes to.
             cast = pychromecast.get_chromecast_from_host(
                 (dev["address"], dev["port"], UUID(dev["id"]), dev["model"], dev["name"]))
             # `wait()` performs the handshake, but its verdict is not trusted.

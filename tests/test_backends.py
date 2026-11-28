@@ -653,6 +653,38 @@ def test_an_ask_to_stop_that_arrives_before_anything_was_handed_over_is_not_lost
     assert kitchen.levels == [0.4, 0.6], "a level borrowed on the way in is still handed back"
 
 
+def test_an_ask_to_stop_during_the_lookup_is_honored_too(tmp_path, monkeypatch):
+    """The stretch a press used to vanish into is the lookup, not the handshake.
+
+    An ask has been kept from the moment a connection is being made, but a call begins
+    further back than that: it looks the target up on the network and asks every room
+    which group it belongs to, and in a house with four rooms that is where the seconds
+    go. Measured on the household LAN on 2026-11-28 at 18:17:23, six presses fell inside
+    exactly that stretch of one call, each of them answered "nothing was playing", and
+    that same call borrowed four rooms' levels and launched the receiver app three and a
+    half seconds later. The ask now stands from the first line of the call, and a call
+    that was asked to stop during the lookup ends there: it never reaches the speaker, so
+    there is nothing to tell and no level to give back."""
+    from muezzin import localplay
+
+    kitchen = Room("Kitchen speaker", KITCHEN_UUID, 0.6)
+    group = GroupReceiver()
+    b = cast_group(monkeypatch, [kitchen], group=group, volume=0.4)
+    asked = []
+
+    def lookup(target, tries=2):
+        asked.append(b.stop())      # the press, landing before a single thing is known
+        return device("Home group", group=True, id=GROUP_UUID), [kitchen.record()]
+
+    monkeypatch.setattr(backends, "find_cast", lookup)
+    with pytest.raises(localplay.Stopped):
+        b.play([clip(tmp_path)])
+    assert asked == [True], "the lookup answered, so the page could say the name back"
+    mc = group.media_controller
+    assert mc.polls == 0, "not one recording was handed over"
+    assert kitchen.levels == [], "and the call ended before it had moved a level anywhere"
+
+
 def test_a_file_that_only_ever_says_buffering_gives_up_on_the_start_clock(tmp_path, monkeypatch, caplog):
     """BUFFERING is an allowance for a file that began and fell silent, not a head start
     for one that never began. A receiver that says BUFFERING from the first poll and never
