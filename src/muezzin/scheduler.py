@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import calc, localplay
+from . import calc, localplay, release_version
 from .config import EventConfig, Profile
 
 # How late an event may be and still be worth playing. A speaker that is asleep
@@ -501,8 +501,16 @@ class Runner:
         return (now - sev.when) <= LATE_GRACE
 
     def run_forever(self) -> None:
-        log.info("muezzin daemon: %s / %s / asr=%s", self.profile.location,
-                 self.profile.params.label, "hanafi" if self.profile.asr_shadow == 2.0 else "standard")
+        # The build number goes on the first line the daemon writes, because that
+        # line is the one a person reads when a machine three rooms away is
+        # behaving like an older build: the page says the same number and so does
+        # the entry in Installed apps, but neither of those is reachable from a
+        # machine whose page will not open. It is logged and not printed, too -
+        # WinSW keeps stdout and stderr in separate files, and what a person is
+        # told to read is the one this goes to.
+        log.info("muezzin %s daemon: %s / %s / asr=%s", release_version(),
+                 self.profile.location, self.profile.params.label,
+                 "hanafi" if self.profile.asr_shadow == 2.0 else "standard")
         while not self._stop.is_set():
             # one pass per generation: a config edit bumps the counter and this
             # loop recomputes the whole queue instead of waiting on the old one

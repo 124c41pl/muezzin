@@ -816,3 +816,29 @@ def test_the_row_a_person_reads_and_the_call_that_fires_are_one_event(tmp_path):
                            tzinfo=ZoneInfo(profile.location.timezone))
     assert abs(shown * 3600.0 - (fired[0].when - midnight).total_seconds()) < 2.0
 
+
+def test_the_line_the_daemon_opens_with_says_which_build_it_is(tmp_path, caplog):
+    """The one question a report about a machine nobody can walk over to is able to answer
+    is which build that machine is running. The page answers it, and so does the entry in
+    Installed apps - and neither of those is reachable from a machine whose page will not
+    open. Measured on 2026-11-28 on a service that had been running since the day before: the
+    line the daemon wrote as it started named the place and the method but not the build, and
+    the file its stdout was pointed at held nought bytes, so on that machine the number could
+    not be read from anywhere a person was actually standing."""
+    from muezzin import release_version
+    from muezzin.scheduler import Runner
+
+    profile, _ = profile_for(tmp_path)
+    runner = Runner(profile)
+    try:
+        # The opening line comes before the loop, and the stop flag is what a real service
+        # sets on its way out: set it first and this reads the opening line without sitting
+        # in the loop until the next fajr.
+        runner._stop.set()
+        with caplog.at_level(logging.INFO, logger="muezzin.scheduler"):
+            runner.run_forever()
+        assert release_version() in caplog.messages[0], \
+            f"the daemon opens without saying which build it is: {caplog.messages[0]!r}"
+    finally:
+        runner.shutdown()
+
