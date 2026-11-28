@@ -331,13 +331,37 @@ class Runner:
         empty answer to the question that was asked; a disabled output has no player to
         ask, which is worth putting into words; and the schedule keeps every event it was
         going to play, so the next adhan still arrives at its time.
+
+        The parked players are asked too, and that is not a detail. A reload parks the
+        player that was carrying the sound rather than closing it, because closing one
+        mid-call would truncate the adhan - so the thread doing the playing stays with
+        the parked object while `backends` already holds the new one, whose idea of what
+        is live is empty. Measured on the household LAN on 2026-11-28: a test began on a
+        group at 17:20:12, four saves of the profile by 17:20:23 (the group's level
+        slider, then a room under it) moved that player out of service while it was
+        still streaming, and thirty-five presses of stop between 17:20:24 and 17:22:11
+        were each answered `nothing was playing` while the recitation went on until the
+        file ended on its own at 17:24:26. The button stayed on the row because a test
+        really was still going; the ask simply could not reach the thing making the
+        sound. Every parked player carrying this output's name is therefore asked along
+        with the current one.
         """
         backend = self.backends.get(name)
-        if backend is None:
+        # `cfg.name` is how a parked player still says whose sound it was carrying.
+        # A parked media server sits on the same list and has no `cfg`, which is the
+        # reason for the careful getattr rather than an attribute walk.
+        parked = [b for b in list(self._retired)
+                  if getattr(getattr(b, "cfg", None), "name", None) == name]
+        players = ([] if backend is None else [backend]) + parked
+        if not players:
             if self.profile.output(name) is None:
                 raise ValueError(f"no output named {name!r} in this profile")
             raise ValueError(f"{name!r} is disabled, so nothing of ours is playing on it")
-        return [name] if backend.stop() else []
+        # Asked one by one, not searched for the first one that says yes: an `any()`
+        # here would stop at the first true answer and leave the second player
+        # streaming into the same room. The reply the page wants is still one word
+        # wide - did anything of ours under this name go quiet.
+        return [name] if any([player.stop() for player in players]) else []
 
     def _to_play(self, ev: EventConfig) -> list[Path]:
         """What this event plays, in order: the files it names, then whatever the library draws.

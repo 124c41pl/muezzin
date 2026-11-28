@@ -564,6 +564,57 @@ def test_a_parked_player_waits_for_a_quiet_moment(tmp_path, monkeypatch):
         runner.shutdown()
 
 
+def test_stop_follows_the_player_a_reload_parked(tmp_path, monkeypatch):
+    """A household pressed stop thirty-five times and was told each time that nothing
+    of theirs was playing, while a recitation was two minutes deep into four rooms.
+    Measured on their LAN on 2026-11-28: a test began on a group at 17:20:12, four
+    saves of the profile by 17:20:23 - the group's level slider, then a room under it -
+    moved that player out of service while it was still streaming, and stop only ever
+    asked the player the saves had replaced, whose idea of what is live is empty.
+    Parking that player rather than closing it is correct, because closing one mid-call
+    would truncate the adhan; the fault is that the parked one was the only thing still
+    making a sound and nothing was asking it."""
+    from types import SimpleNamespace
+
+    from muezzin.scheduler import Runner
+
+    profile, _ = profile_for(tmp_path)
+
+    class Player:
+        def __init__(self, name, answers):
+            self.cfg = SimpleNamespace(name=name)
+            self.answers = answers
+            self.asks = 0
+
+        def stop(self):
+            self.asks += 1
+            return self.answers
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(Runner, "_build_backends", lambda self: {})
+    runner = Runner(profile)
+    try:
+        replaced = Player("outbox", False)    # what `backends` holds now: nothing of ours
+        streaming = Player("outbox", True)    # parked by a save, still carrying the file
+        elsewhere = Player("kitchen", True)   # parked, but never this output's to stop
+        runner.backends["outbox"] = replaced
+        runner._retired.extend([streaming, elsewhere])
+
+        assert runner.stop_playing("outbox") == ["outbox"]
+        assert streaming.asks == 1, "the player still streaming is the one the ask is for"
+        assert replaced.asks == 1, \
+            "the current one is asked too, and not skipped at the first yes: stopping " \
+            "at the first true answer would leave a second player streaming anyway"
+        assert elsewhere.asks == 0, "a parked player belongs to the output it was built for"
+
+        with pytest.raises(ValueError, match="no output named"):
+            runner.stop_playing("nowhere")
+    finally:
+        runner.shutdown()
+
+
 def test_two_speakers_hear_the_call_at_the_same_instant(tmp_path):
     """One speaker that spends six seconds being found on the network used to make
     the wired box in the kitchen start six seconds behind it, so the house heard
