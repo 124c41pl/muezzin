@@ -210,3 +210,71 @@ def test_the_installed_program_leaves_a_way_in_and_a_way_out():
     assert r'Filename: "{uninstallexe}"' in icons, \
         "nothing in the Start Menu takes the program off the machine"
 
+
+def test_the_uninstaller_never_asks_the_wizard_a_question():
+    """An uninstall has no wizard standing in front of it, and Inno does not treat asking as
+    a harmless mistake: a call to a wizard-only function inside an uninstall callback ends
+    the run where it stands. Measured on 2026-11-28 on the author's own machine, part way
+    through an uninstall that had already unregistered the service, deleted the program
+    folder and removed both firewall rules: `internal error: cannot call WizardSilent
+    function during uninstall`, where the closing words the script had written for the
+    person at the keyboard should have been. A run that had mostly succeeded was reported as
+    one that had not, which is why the words that say what is left behind may only use
+    vocabulary an uninstall is allowed to speak."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    # Comments carry the story of the mistake, so they are excluded: this is about calls.
+    code = [line.strip() for line in setup.splitlines()
+            if line.strip() and not line.strip().startswith(("//", ";"))]
+
+    called = [line for line in code if "WizardSilent" in line]
+    assert not called, f"an uninstall would die on this line: {called[0]}"
+    assert any("UninstallSilent" in line for line in code), \
+        "nothing asks whether the uninstall is running quietly, so it talks over a silent one"
+
+
+def test_the_installer_does_not_take_the_household_back_when_it_leaves():
+    """The split the whole installer rests on: the program folder is disposable, the
+    household's folder is not. Inno has a rule that quietly undercuts that rule, because a
+    folder named in [Dirs] comes back out of the machine at uninstall time if it happens to
+    be empty then. Measured on 2026-11-28: an uninstall took a household's `out` folder with
+    it while the folders that still held something survived - and whether a folder is empty
+    today says nothing about whether it belongs to this program. The flag is the whole
+    defence, and the section that decides what an uninstall deletes has to stay clear of the
+    household by name."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    found = re.search(r"(?m)^\[Dirs\][ \t]*\r?\n(.*?)^\[Files\]", setup, re.S)
+    assert found, "the installer creates no folders, so the service starts in System32"
+    entries = [line.strip() for line in found.group(1).splitlines()
+               if line.strip().startswith("Name:")]
+
+    assert len(entries) == 3, \
+        f"the household should get three folders that outlive the program, saw {len(entries)}"
+    for entry in entries:
+        assert r"{commonappdata}" in entry, \
+            f"a folder inside the program folder is named where the household should be: {entry}"
+        assert "uninsneveruninstall" in entry, \
+            f"Inno may remove this folder the next time it is empty: {entry}"
+
+    cut = re.search(r"(?m)^\[UninstallDelete\][ \t]*\r?\n(.*)", setup, re.S)
+    assert cut, "the installer never says what an uninstall may delete"
+    assert "commonappdata" not in cut.group(1), \
+        "the uninstall is told to reach into the household, which is not its folder to empty"
+
+
+def test_the_service_definition_leaves_nothing_sitting_in_a_buffer():
+    """WinSW gives the daemon two files beside the exe and a forced kill is what stops it,
+    which is the worst combination for a buffer: CPython block-buffers stdout when it is
+    pointed at a file rather than a terminal, and a killed process never flushes what it was
+    holding. Measured on 2026-11-28, on a machine that had been running since the day before:
+    `muezzin-service.out.log` held nought bytes, and everything the daemon had to say about
+    itself was in the other file. So this line keeps stdout honest, and the daemon's opening
+    line - the one a person is told to read, because it names which build the machine is
+    running - is logged instead of printed, which is pinned where the logging lives."""
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+    env = dict(re.findall(r'(?m)^\s*<env name="([A-Z_]+)" value="([^"]*)"', xml))
+
+    assert env.get("PYTHONUNBUFFERED") == "1", \
+        "a forced stop throws away whatever the daemon had not yet written out"
+    assert (env.get("MUEZZIN_WEB_PORT"), env.get("MUEZZIN_HTTP_PORT")) == ("8020", "8010"), \
+        "the ports the installer opened through the firewall no longer match the ports served"
+

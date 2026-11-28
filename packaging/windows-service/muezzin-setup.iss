@@ -108,9 +108,17 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 ; The folders that outlive the program, created before the service starts, so
 ; a first start with no profile lands here and not under System32 - where a
 ; Windows service's default working directory is.
-Name: "{commonappdata}\muezzin"
-Name: "{commonappdata}\muezzin\media"
-Name: "{commonappdata}\muezzin\out"
+Name: "{commonappdata}\muezzin"; Flags: uninsneveruninstall
+Name: "{commonappdata}\muezzin\media"; Flags: uninsneveruninstall
+Name: "{commonappdata}\muezzin\out"; Flags: uninsneveruninstall
+; The flag is not decoration: Inno removes a folder it created as soon as that
+; folder is empty at uninstall time. Measured on 2026-11-28, an uninstall on the
+; author's own machine took a household's `out` folder away for exactly that
+; reason - it held nothing at that moment, so it went, while the two folders
+; that still held something stayed. The opening note at the top of this file
+; says the household is not this program's to remove, so all three are marked:
+; a folder that is empty today may be where somebody put their own recordings
+; tomorrow, and "empty" is not the same as "mine".
 
 [Files]
 ; The payload: the frozen app, the service wrapper (renamed at install time,
@@ -912,8 +920,16 @@ end;
 // on the app-ID mutex, and every later uninstall of the same app then refuses
 // and quits with nothing done - which is how four probe runs in a row lost all
 // of their cases while the files they were supposed to delete stayed put.
-// WizardSilent answers true for /SILENT and for /VERYSILENT alike; a probe
-// built today is the only way to know a thing like that about Inno. So the
+// UninstallSilent, not WizardSilent: an uninstall may not call the wizard's
+// own functions at all, and the mistake is not a warning but a dead run. On
+// 2026-11-28 a build that had shipped died part way through an uninstall on the
+// author's own machine with "internal error: cannot call WizardSilent function
+// during uninstall" - after the service was unregistered, the program files
+// deleted and the firewall rules removed, so the person at the keyboard got an
+// error dialog where the closing words should have been, and a run that had
+// mostly succeeded looked like one that had not. A script error inside an
+// uninstall callback stops the uninstall, which is why this helper now names
+// only functions Inno allows while uninstalling. So the
 // words go to the log, which costs nothing and helps later when a folder has
 // to be chased down, and reach the screen only when there is a window for
 // them. All four notes say the same kind of thing, so they share one helper
@@ -921,7 +937,7 @@ end;
 procedure ExplainUninstall(const msg: String);
 begin
   Log('muezzin: ' + msg);
-  if not WizardSilent then
+  if not UninstallSilent then
     MsgBox(msg, mbInformation, MB_OK);
 end;
 

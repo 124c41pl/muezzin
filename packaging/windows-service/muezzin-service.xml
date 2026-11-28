@@ -52,6 +52,18 @@
   <env name="MUEZZIN_WEB_PORT" value="8020"/>
   <env name="MUEZZIN_HTTP_PORT" value="8010"/>
 
+  <!-- Unbuffered, because out here is a file and not a console: CPython
+       block-buffers stdout when it is pointed at a file, and a forced kill -
+       which is what the stop line below does - never flushes what was left in
+       the buffer. Honest about what this does not fix: measured on 2026-11-28 on
+       a real install, `muezzin-service.out.log` still held nought bytes two
+       seconds after the service said it was running, even with this line in the
+       definition. So nothing that a person is told to read is left riding on
+       stdout: the daemon's opening line, the one that names which build the
+       machine is running, is logged, and logging goes to the other file, which
+       is measured to fill. -->
+  <env name="PYTHONUNBUFFERED" value="1"/>
+
   <!-- No TZ line. The profile already names the zone the times are computed
        for, and TZ only ever moves the defaults a process starts with: pinning
        one city in a file that ships to every household would be wrong for
