@@ -60,12 +60,35 @@ if (-not (Test-Path $pyinstaller)) { $pyinstaller = "pyinstaller" }
 # what decides whether the build worked.
 $prevPreference = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
+# The previous candidate's exe goes first, every time. Without this a build that
+# does not reach PyInstaller still finds a muezzin.exe sitting in dist, ships it,
+# and names it after a release that was never compiled. Measured on 2026-11-28:
+# two runs in a row ended with setup files named r16 and r17, and the exe inside
+# both was the one from 17:55 - the r15 build - because nothing in that stretch
+# rebuilt it, and the build tree's newest file was still 17:55:59 afterwards.
+# What the r17 installer was missing was two hours of fixes, including the stop
+# press fix the same afternoon's UAT had asked for.
+$exe = Join-Path $here "dist\muezzin.exe"
+if (Test-Path $exe) { Remove-Item $exe -Force }
 & $pyinstaller --clean --noconfirm (Join-Path $here "muezzin.spec")
 $code = $LASTEXITCODE
 $ErrorActionPreference = $prevPreference
 if ($code -ne 0) { throw "pyinstaller failed (exit $code)" }
-$exe = Join-Path $here "dist\muezzin.exe"
 if (-not (Test-Path $exe)) { throw "pyinstaller finished but there is no dist\muezzin.exe" }
+
+# Ask the finished exe which release it is, and refuse to go on if it does not
+# answer with the one this run was told to stamp. The stamp travels inside the
+# exe for exactly this check: the name on disk is written by this script and so
+# proves nothing about the bytes under it, while the version the exe reads back
+# out of itself is the only part of a candidate that cannot be renamed into a
+# lie. A mismatch means the compile did not happen, or happened against a stale
+# tree - either way, the next step would be an installer nobody can identify
+# afterwards, which is the whole reason the stamp exists.
+$says = ((& $exe --version) | Out-String).Trim()
+if ($says -ne "muezzin $release") {
+    throw "dist\muezzin.exe calls itself '$says', not 'muezzin $release'. Nothing was compiled for candidate ${release}: refusing to build a setup file that names it. Check that pyinstaller ran (its log goes to stderr) and that $(Split-Path -Leaf $stamp) says $release."
+}
+Write-Host "the exe agrees: $says" -ForegroundColor Green
 
 # 2. WinSW. Pinned, not "latest": a release build that silently picks up a new
 #   wrapper is a UAT result about something nobody tested. And the fetch is
