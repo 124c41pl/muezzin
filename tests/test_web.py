@@ -1116,6 +1116,39 @@ def test_the_page_is_told_which_speaker_a_test_is_playing_on(panel):
     assert st["testing"] is None, "a test that is over still looks like it is playing"
 
 
+def test_a_row_that_was_just_stopped_cannot_be_tested_by_accident(panel):
+    """Nine presses in twelve seconds, and the tenth one starts a call.
+
+    Measured on a real household on 2026-11-28 at 20:46: stop was pressed nine times in
+    twelve seconds while a call was still looking its group up, every ask was honoured, and
+    the speakers never made a sound. The fault the tester reports is what happens next. As
+    soon as the called-back call ends, the spot its stop button sat in is a `test` button
+    again, under a thumb that is still pressing, and the next press starts a fresh
+    recitation over four rooms. So the row now rests after a stop - for as long as the
+    lookup these asks used to vanish into, measured on that same LAN at three to four
+    seconds - with the stop button still standing there, saying `stopping`, and its test
+    button unable to be pressed. There is no browser in this suite, so what is pinned here
+    is the shape the page has to keep: the breath lives outside render, both buttons know
+    about it, pressing stop starts it, and the panel's permissions cannot switch it off.
+    """
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    assert "let rested=null;" in script, "a row's breath is kept inside render, which throws it away"
+    assert script.index("let rested=null;") < script.index("function render("), \
+        "the breath is declared inside the function that redraws the table underneath it"
+    assert "const REST_MS=5000" in script, \
+        "the breath is shorter than the three or four seconds of lookup it exists to cover"
+    press = script[script.index("querySelectorAll('[data-stop]')"):].split("});")[0]
+    assert "rest_row(" in press, "pressing stop does not rest the row it was pressed on"
+    assert "at_rest(o.name)" in script[script.index("const outbtns"):], \
+        "the row is drawn with no knowledge of its breath"
+    assert "stopping" in script[script.index("const outbtns"):], \
+        "the row never says, where the finger already is, that the press landed"
+    assert script.index("if(at_rest(b.dataset.test||b.dataset.stop))") > script.index("b.disabled=st.read_only"), \
+        "the panel's permissions are applied after the rest, and switch it off again"
+
+
 def test_the_page_leaves_the_table_alone_when_nothing_in_it_changed(panel):
     """A press has to land on the button it was aimed at.
 

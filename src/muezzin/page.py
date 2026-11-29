@@ -590,6 +590,25 @@ let st=null;
 // right row after a reload, in a second window, and in the moment between pressing test
 // and the daemon getting the file.
 let testing=null;
+// The breath a row takes after its stop button has been pressed, and the fault that cost
+// it - measured on a real household on 2026-11-28 at 20:46, where stop was pressed nine
+// times in twelve seconds while a call was still looking the group up. Every ask was
+// honoured and the speakers stayed silent, which was the fix working; and the moment the
+// called-back call ended, the spot stop had sat in became `test` again, under a thumb that
+// was still pressing. A tenth press would have started a fresh call over four rooms, and
+// the tester says it has done exactly that more than once. So the row rests for the length
+// of the stretch these asks used to vanish into - a lookup measured on that LAN at three to
+// four seconds - and it says so where the finger already is. Kept out here rather than
+// inside render for the same reason as `testing` above: the table is rebuilt underneath it.
+const REST_MS=5000;
+let rested=null;        // [output name, the moment its row may be pressed again]
+function at_rest(name){ return rested!==null && rested[0]===name && Date.now()<rested[1]; }
+function rest_row(name){
+ rested=[name,Date.now()+REST_MS];
+ // The row has to stand up again even if nothing else on the page ever asks for anything:
+ // the rest is a fact about the clock, not about the state, so the clock is what redraws it.
+ setTimeout(render,REST_MS);
+}
 // What the outputs table was last drawn from. A refresh that changes nothing on this
 // table now leaves it standing, which is worth the one comparison: replacing the rows
 // throws away whatever the pointer was in the middle of, and a press of stop that lands
@@ -744,7 +763,14 @@ function render(){
  // is not shown, and not because it is secret: it is nowhere written, because the daemon
  // reads it off the speaker when the call starts and hands it back when the call ends.
  const roomrow=o=>(o.rooms||[]).map(r=>`<tr class="roomrow"><td class="roomname">${esc(r.name)}</td><td class="why">${r.seen?'':'<span class="unknown">no speaker by that name out there</span>'}</td><td></td><td></td><td><input type="range" min="0" max="1" step="0.05" data-room="${esc(o.name)}" data-room-name="${esc(r.name)}" value="${r.volume==null?(o.volume==null?0.5:o.volume):r.volume}" aria-label="how loud to ask ${esc(r.name)}, inside ${esc(o.name)}, to come out at"> <span class="tag">${r.volume==null?'same as the group':Math.round(r.volume*100)+'%'}</span></td><td>${r.volume==null?'':`<button data-room-clear="${esc(o.name)}" data-room-name="${esc(r.name)}">same as the group</button>`}</td></tr>`).join('');
- const rows=st.outputs.map(o=>`<tr><td><input type="text" class="rename" data-was="${esc(o.name)}" value="${esc(o.name)}" aria-label="what this speaker is called by"></td><td>${esc(o.lead?o.kind+' ('+o.lead+'s early)':o.kind)}</td><td>${esc(o.target||o.host||'-')}</td><td><button class="switch" data-name="${esc(o.name)}" aria-checked="${o.enabled}"></button></td><td>${o.takes_volume?`<input type="range" min="0" max="1" step="0.05" data-level="${esc(o.name)}" value="${o.volume==null?0.5:o.volume}" aria-label="how loud to ask ${esc(o.name)} for"> <span class="tag">${o.volume==null?'not set':Math.round(o.volume*100)+'%'}</span>${o.target_kind=='group'?' <span class="unknown roomnote">every room inside, each back after</span>'+(o.rooms_known?'':' <span class="unknown why">no speaker would say which rooms are inside</span>'):''}`:'<span class="unknown why">not ours to ask</span>'}</td><td><button data-test="${esc(o.name)}">test</button><button data-stop="${esc(o.name)}"${(o.name===st.testing||o.name===testing)?'':' hidden'}>stop</button></td></tr>${o.target_kind=='group'?roomrow(o):''}`).join('');
+  // A row's two buttons, built as one thing because the breath belongs to both of them.
+  // While a row rests, stop stays exactly where it was and says `stopping` instead of
+  // promising anything, and test cannot be pressed. The disabled button is left standing
+  // rather than taken away, because a button that vanished would change the row's shape
+  // under a thumb that is already on its way down.
+  const outbtns=o=>{ const r=at_rest(o.name);
+   return `<button data-test="${esc(o.name)}"${r?' disabled':''}>test</button><button data-stop="${esc(o.name)}"${(r||o.name===st.testing||o.name===testing)?'':' hidden'}${r?' disabled':''}>${r?'stopping':'stop'}</button>`; };
+ const rows=st.outputs.map(o=>`<tr><td><input type="text" class="rename" data-was="${esc(o.name)}" value="${esc(o.name)}" aria-label="what this speaker is called by"></td><td>${esc(o.lead?o.kind+' ('+o.lead+'s early)':o.kind)}</td><td>${esc(o.target||o.host||'-')}</td><td><button class="switch" data-name="${esc(o.name)}" aria-checked="${o.enabled}"></button></td><td>${o.takes_volume?`<input type="range" min="0" max="1" step="0.05" data-level="${esc(o.name)}" value="${o.volume==null?0.5:o.volume}" aria-label="how loud to ask ${esc(o.name)} for"> <span class="tag">${o.volume==null?'not set':Math.round(o.volume*100)+'%'}</span>${o.target_kind=='group'?' <span class="unknown roomnote">every room inside, each back after</span>'+(o.rooms_known?'':' <span class="unknown why">no speaker would say which rooms are inside</span>'):''}`:'<span class="unknown why">not ours to ask</span>'}</td><td>${outbtns(o)}</td></tr>${o.target_kind=='group'?roomrow(o):''}`).join('');
  // Only redraw the table when there is something new in it. Every ask on this page ends
  // with a fresh state, and the minute refresh arrives on its own, so most drawings of it
  // are the same rows again - and each one that is not needed costs the page a table it
@@ -794,8 +820,17 @@ function render(){
  // output is the thing making the sound. Nothing playing is not an error: it is the
  // honest answer to what was asked, and the schedule is untouched either way.
  document.querySelectorAll('[data-stop]').forEach(b=>b.onclick=()=>{ const out=b.dataset.stop; let sp=null;
+  // The acknowledgement goes up in the same beat as the click, before the daemon has had a
+  // turn to answer, because the question a second press is really asking is "did the first
+  // one land?" - and the row rests as it is acknowledged, so the press that follows cannot
+  // become a call nobody meant to start. The buttons are moved by hand here as well as in
+  // the row, because the next drawing of the table is not owed to this click.
+  rest_row(out); b.textContent='stopping'; b.disabled=true;
+  const tb=b.closest('td').querySelector('[data-test]'); if(tb) tb.disabled=true;
   act(async()=>{ sp=await api('/api/test/stop',{output:out}); },
-   ()=>say(sp.stopped.length?('asked '+out+' to stop'):out+' was not playing anything of ours','ok')); });
+   ()=>say(sp.stopped.length()
+    ?('asked '+out+' to stop; that row rests for '+REST_MS/1000+' seconds, so the next press there cannot start a new call')
+    :(out+' was not playing anything of ours; that row rests for '+REST_MS/1000+' seconds'),'ok')); });
  // The name is the box you type in, not a label: events point at speakers by that word,
  // so a rename rewrites the events too and says which ones moved. Names are flattened to
  // one safe word, and the reply is the word that actually got written.
@@ -822,6 +857,11 @@ function render(){
 // that cannot write should still be able to say what a prayer will be asked for, and the
 // sliders inside it are disabled the moment it is open.
 document.querySelectorAll('.switch,[data-test],[data-stop],.rename,[data-level],[data-room],[data-room-clear],[data-lv-set],[data-lv-clear],[data-hold],[data-put],[data-put-go],[data-rm]').forEach(b=>b.disabled=st.read_only);
+  // A row at rest stays at rest. The line above turns the buttons back on for a panel that
+  // is allowed to write, and a rest has nothing to do with what this panel may write: it is
+  // about where a thumb is a breath after a stop. So the rest is put back after the
+  // permissions are.
+  document.querySelectorAll('[data-test],[data-stop]').forEach(b=>{ if(at_rest(b.dataset.test||b.dataset.stop)) b.disabled=true; });
  // Checking numbers and finding a place stay live on a read-only panel: looking
  // changes nothing. Only the buttons that write a line into the profile go dark.
  ['#preset','#asr','#applymethod','#hijminus','#hijplus','#applysound','#upload','#file','#writewhere'].forEach(s=>{ $(s).disabled=st.read_only; });
