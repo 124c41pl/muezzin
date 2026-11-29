@@ -653,7 +653,7 @@ def test_an_ask_to_stop_that_arrives_before_anything_was_handed_over_is_not_lost
     assert kitchen.levels == [0.4, 0.6], "a level borrowed on the way in is still handed back"
 
 
-def test_an_ask_to_stop_during_the_lookup_is_honored_too(tmp_path, monkeypatch):
+def test_an_ask_to_stop_during_the_lookup_is_honored_too(tmp_path, monkeypatch, caplog):
     """The stretch a press used to vanish into is the lookup, not the handshake.
 
     An ask has been kept from the moment a connection is being made, but a call begins
@@ -677,12 +677,14 @@ def test_an_ask_to_stop_during_the_lookup_is_honored_too(tmp_path, monkeypatch):
         return device("Home group", group=True, id=GROUP_UUID), [kitchen.record()]
 
     monkeypatch.setattr(backends, "find_cast", lookup)
-    with pytest.raises(localplay.Stopped):
+    with caplog.at_level("INFO", logger="muezzin.backends"), pytest.raises(localplay.Stopped):
         b.play([clip(tmp_path)])
     assert asked == [True], "the lookup answered, so the page could say the name back"
     mc = group.media_controller
     assert mc.polls == 0, "not one recording was handed over"
     assert kitchen.levels == [], "and the call ended before it had moved a level anywhere"
+    assert "so the call ended before a speaker was reached" in caplog.text, \
+        "a log that goes silent after an honoured ask reads as though the call carried on"
 
 
 def test_a_file_that_only_ever_says_buffering_gives_up_on_the_start_clock(tmp_path, monkeypatch, caplog):

@@ -872,6 +872,13 @@ class CastBackend(Backend):
             # Ended before anybody was reached: no connection to tell, and nothing moved on
             # any speaker to give back, because the rooms' levels are borrowed further
             # down, once the thing that carries the sound has been proved awake.
+            # Said out loud rather than left to the exception, because the page has just
+            # answered `asked <name> to stop` and a log that then goes silent reads to the
+            # next reader as though the call carried on anyway: measured on the household
+            # LAN at 20:46, nine asks honoured, nothing launched, and not one line saying
+            # which of the nine ended it.
+            log.info("%s: a stop landed while %r was still being looked up, so the call ended "
+                     "before a speaker was reached", self.cfg.name, self.cfg.target)
             raise localplay.Stopped(f"{self.cfg.name}: {self.cfg.target!r} was stopped when asked, "
                                     "before a speaker was reached")
         for who in missing:
