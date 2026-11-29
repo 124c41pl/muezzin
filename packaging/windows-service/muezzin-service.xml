@@ -93,14 +93,39 @@
     <keepFiles>5</keepFiles>
   </log>
 
-  <!-- End the process tree rather than send it a signal it does not read; the
-       daemon has no shutdown handler, which is the whole reason for a wrapper
-       with a Kill model. Kept, but not relied on: in the one sequence where it
-       mattered — an uninstall on the first machine this shipped to — the wrapper
-       logged the stop action and its `WaitForProcessToExit` line, and the
-       process was still there seventeen minutes later. Nothing in any log here
-       confirms that this pair ended anything, so the installer waits for the
-       process and ends it itself instead of assuming this line did the work. -->
+  <!-- How the daemon ends when Windows asks the service to stop. The shape of it
+       is a measured decision. Until 2026-11-28 this file carried
+       `<stopexecutable>taskkill.exe</stopexecutable>` and
+       `<stoparguments>/PID {PID} /T /F</stoparguments>`, copied from a pattern
+       that assumes the wrapper substitutes the child's process id into `{PID}`.
+       It does not, and that is measured twice on the household machine rather
+       than inferred: at 18:01:13 and again at 19:53:32 the wrapper logged
+       `Stopping muezzin`, `Started process`, then its `WaitForProcessToExit`
+       line, and the daemon stayed alive — at 20:02 it was still serving the
+       page, nine minutes after the stop was asked for, with the service parked
+       in StopPending throughout. What the helper answers is what running that
+       very command by hand says: `ERROR: The process "{PID}" not found`, exit
+       128, nothing killed. WinSW 2.12's own config page spells stoparguments as
+       arguments handed over as written and never mentions such a token, and the
+       shipped exe carries no such token in either byte alignment — the string
+       was searched for, not assumed.
+
+       WinSW's default when no helper is configured is the other option: it
+       sends the child Ctrl+C, waits, then calls TerminateProcess - and that path
+       is deliberately not taken here, because TerminateProcess ends one process
+       and this exe is two: the bootloader and the app it re-runs, and the second
+       one is the daemon holding ports 8020 and 8010. Killing the id the wrapper
+       knows would leave the other one running with nothing left that can ask it,
+       which is the state the installer's sweep exists to clean up. So a helper
+       stays, asked to name the program instead of an id: `/IM muezzin.exe` takes
+       the bootloader and the app in one go, and no process id has to be
+       substituted for it to work. Also measured here: with a stop helper
+       configured, WinSW's own 15-second fallback does not apply - the wrapper
+       sat in `WaitForProcessToExit` for nine minutes and more - so a helper that
+       misses is a stop that never finishes, which is another reason for the
+       installer to keep ending the process tree itself. That sweep - measured on
+       two uninstalls, `uninstall: ended 3 process(es) named muezzin` - stays for
+       exactly that reason. -->
   <stopexecutable>taskkill.exe</stopexecutable>
-  <stoparguments>/PID {PID} /T /F</stoparguments>
+  <stoparguments>/IM muezzin.exe /T /F</stoparguments>
 </service>
