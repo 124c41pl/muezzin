@@ -16,6 +16,7 @@ import base64
 import pathlib
 import re
 import struct
+import xml.etree.ElementTree as ET
 
 import muezzin
 from muezzin import RELEASE_FILE, favicon, release_version
@@ -277,4 +278,45 @@ def test_the_service_definition_leaves_nothing_sitting_in_a_buffer():
         "a forced stop throws away whatever the daemon had not yet written out"
     assert (env.get("MUEZZIN_WEB_PORT"), env.get("MUEZZIN_HTTP_PORT")) == ("8020", "8010"), \
         "the ports the installer opened through the firewall no longer match the ports served"
+
+
+def test_the_stop_helper_is_handed_only_its_own_arguments():
+    """WinSW appends the `<arguments>` element to every process it launches, the stop helper
+    included, and says so itself two sentences under that element: "When you use the
+    `<stoparguments>`, you must use `<startarguments>` instead of `<arguments>`." Measured on
+    2026-11-30 at 10:28:23 on the household machine, one plain `sc.exe stop muezzin`: the
+    Application log carries the helper exactly as the wrapper built it, `taskkill.exe /IM
+    muezzin.exe /T /F daemon -c <profile> --web`, `terminated with 1`, and that same line
+    typed by hand answers `ERROR: Invalid argument/option - 'daemon'.` and exits 1 without
+    ever looking for a process. Nothing was killed, so the wrapper waited on a daemon that
+    never died: sixteen minutes on, the service still read StopPending with all three
+    processes alive, the page answering HTTP 200 and the next prayer still armed. Both
+    helpers this definition has ever carried, `{PID}` and `/IM`, were built that way. The
+    spelling `startarguments` is not taken on the docs' word alone: the string is in the
+    pinned wrapper exe, found once in UTF-16 at offset 10723074, between `stopexecutable`
+    and `stoparguments`.
+
+    Two ways this file fails quietly, both caught here. Only WinSW's XML parser ever reads
+    it, and that parser says no more than "not well-formed (invalid token)" when a comment
+    carries a double hyphen - which is exactly what writing down the helper's real command
+    line does to it. And quoting WinSW's sentence about the elements puts both of their
+    names in the prose, so an assertion about which element the daemon's command line lives
+    in has to look at the elements and not the explanation."""
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+
+    try:
+        ET.fromstring(xml)
+    except ET.ParseError as bad:
+        raise AssertionError(f"WinSW could not read its own definition: {bad}") from None
+
+    elements = re.sub(r"<!--.*?-->", "", xml, flags=re.S)
+
+    assert re.search(r"(?m)^\s*<startarguments>\s*daemon\b", elements), \
+        "the daemon's command line sits in <arguments>, which WinSW welds onto the stop helper too"
+    assert not re.search(r"(?m)^\s*<arguments>", elements), \
+        "an <arguments> element is a command line for every process the wrapper starts"
+
+    stop = re.search(r"(?m)^\s*<stoparguments>([^<]*)</stoparguments>", elements)
+    assert stop and "muezzin.exe" in stop.group(1), \
+        "the stop helper has to name the program rather than an id: this exe is two processes"
 

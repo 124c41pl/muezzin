@@ -30,9 +30,13 @@
   <name>muezzin (adhan daemon)</name>
   <description>Plays the adhan on your own speakers on the times your own calculation says. Page on :8020, media on :8010.</description>
 
-  <!-- The frozen app. Same exe, same arguments as typing it in a console. -->
+  <!-- The frozen app. Same exe, same arguments as typing it in a console, spelled
+       <startarguments> because <arguments> is the element WinSW hands to every
+       process it launches, the stop helper included. That one word is what
+       separates a helper that runs the command it was written with from one that
+       never gets that far - the stop note below carries the measurement. -->
   <executable>%BASE%\muezzin.exe</executable>
-  <arguments>daemon -c "%ProgramData%\muezzin\muezzin.yaml" --web</arguments>
+  <startarguments>daemon -c "%ProgramData%\muezzin\muezzin.yaml" --web</startarguments>
 
   <!-- Where relative things land if the profile leaves them relative: tiles
        live beside the profile by design, out_dir is the one a kind: file
@@ -46,7 +50,7 @@
   <workingdirectory>%ProgramData%\muezzin</workingdirectory>
 
   <!-- The environment is the second way to name a port, exactly as in the
-       image (README, "Ports"): the bare web flag on the arguments line above
+       image (README, "Ports"): the bare web flag on the startarguments line above
        means these have something to fill in, and a number typed on the
        command line would still outrank them. -->
   <env name="MUEZZIN_WEB_PORT" value="8020"/>
@@ -94,38 +98,55 @@
   </log>
 
   <!-- How the daemon ends when Windows asks the service to stop. The shape of it
-       is a measured decision. Until 2026-11-28 this file carried
-       `<stopexecutable>taskkill.exe</stopexecutable>` and
-       `<stoparguments>/PID {PID} /T /F</stoparguments>`, copied from a pattern
-       that assumes the wrapper substitutes the child's process id into `{PID}`.
-       It does not, and that is measured twice on the household machine rather
-       than inferred: at 18:01:13 and again at 19:53:32 the wrapper logged
-       `Stopping muezzin`, `Started process`, then its `WaitForProcessToExit`
-       line, and the daemon stayed alive — at 20:02 it was still serving the
-       page, nine minutes after the stop was asked for, with the service parked
-       in StopPending throughout. What the helper answers is what running that
-       very command by hand says: `ERROR: The process "{PID}" not found`, exit
-       128, nothing killed. WinSW 2.12's own config page spells stoparguments as
-       arguments handed over as written and never mentions such a token, and the
-       shipped exe carries no such token in either byte alignment — the string
-       was searched for, not assumed.
+       is a measured decision, and the third measurement is the reason the element
+       above is spelled <startarguments>.
 
-       WinSW's default when no helper is configured is the other option: it
-       sends the child Ctrl+C, waits, then calls TerminateProcess - and that path
-       is deliberately not taken here, because TerminateProcess ends one process
-       and this exe is two: the bootloader and the app it re-runs, and the second
-       one is the daemon holding ports 8020 and 8010. Killing the id the wrapper
-       knows would leave the other one running with nothing left that can ask it,
-       which is the state the installer's sweep exists to clean up. So a helper
-       stays, asked to name the program instead of an id: `/IM muezzin.exe` takes
-       the bootloader and the app in one go, and no process id has to be
-       substituted for it to work. Also measured here: with a stop helper
-       configured, WinSW's own 15-second fallback does not apply - the wrapper
-       sat in `WaitForProcessToExit` for nine minutes and more - so a helper that
-       misses is a stop that never finishes, which is another reason for the
-       installer to keep ending the process tree itself. That sweep - measured on
-       two uninstalls, `uninstall: ended 3 process(es) named muezzin` - stays for
-       exactly that reason. -->
+       Until 2026-11-28 this file carried `<stopexecutable>taskkill.exe
+       </stopexecutable>` with `<stoparguments>/PID {PID} /T /F</stoparguments>`,
+       copied from a pattern that assumes the wrapper substitutes the child's
+       process id into `{PID}`. It does not, and that is measured twice on the
+       household machine rather than inferred: at 18:01:13 and again at 19:53:32
+       the wrapper logged `Stopping muezzin`, `Started process`, then its
+       `WaitForProcessToExit` line, and the daemon stayed alive — at 20:02 it was
+       still serving the page, nine minutes after the stop was asked for, with the
+       service parked in StopPending throughout. What the helper answers is what
+       running that very command by hand says: `ERROR: The process "{PID}" not
+       found`, exit 128, nothing killed. WinSW 2.12's own config page spells
+       stoparguments as arguments handed over as written and never mentions such a
+       token, and the shipped exe carries no such token in either byte alignment —
+       the string was searched for, not assumed.
+
+       So the second shape named the program instead of an id, because this exe is
+       two processes - the bootloader and the app it re-runs - and the second one
+       is the daemon holding ports 8020 and 8010. That is also why WinSW's default
+       is not taken here: with no helper it sends the child Ctrl+C, waits, then
+       calls TerminateProcess on the one id it knows, which would end the
+       bootloader and leave the daemon running with nothing left that can ask it.
+       `/IM muezzin.exe` takes both in one go and needs no id substituted at all.
+       It missed too, and for a reason neither of the two guesses above reached.
+       Measured 2026-11-30 at 10:28:23 on the household machine, one plain
+       `sc.exe stop muezzin`: the Application log carries the helper exactly as
+       the wrapper built it, `Child process [31516 - taskkill.exe /IM muezzin.exe
+       /T /F daemon -c <profile> and the web flag it was handed] terminated with
+       1`. That same line typed by hand answers `ERROR: Invalid argument/option -
+       'daemon'.`, exits 1, and never looks for a process. The tail is this
+       service's own command line:
+       WinSW v2 appends the <arguments> element to every process it launches, the
+       stop helper included, and says so itself two sentences under that element -
+       "When you use the <stoparguments>, you must use <startarguments> instead of
+       <arguments>". Every helper this service has ever shipped was therefore
+       started with the daemon's arguments welded onto its tail, which is what
+       <startarguments> above takes back. The word is not taken on the docs' word
+       alone: it is in the pinned wrapper exe, found once in UTF-16 at offset
+       10723074, sitting between `stopexecutable` and `stoparguments`.
+
+       What stays true whichever helper is in force, and is why the installer
+       keeps ending the process tree itself: with a stop helper configured WinSW's
+       documented fifteen-second fallback does not apply - the wrapper waited nine
+       minutes on 2026-11-28 and sixteen on 2026-11-30 - so a helper that misses
+       is a stop that never finishes. That sweep, printed on two uninstalls as
+       `uninstall: ended 3 process(es) named muezzin`, stays for exactly that
+       reason. -->
   <stopexecutable>taskkill.exe</stopexecutable>
   <stoparguments>/IM muezzin.exe /T /F</stoparguments>
 </service>
