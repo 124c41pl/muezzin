@@ -12,6 +12,7 @@ that an hour appears twice on the other day.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import queue
 import threading
@@ -27,6 +28,22 @@ from .config import EventConfig, Profile
 # after the time it belongs to is not a reminder, it is a wrong claim about the
 # prayer times - so it gets logged and skipped instead.
 LATE_GRACE = dt.timedelta(minutes=15)
+
+# Where the daemon keeps the moments it has already dealt with, in the folder the
+# profile itself lives in. The look-back just above is what saves a call that was
+# held up behind a busy speaker, and it cannot tell that from a daemon that has
+# only just started: a process that begins with no memory of its own says the last
+# adhan again. Measured twice on 2026-11-30, 9 minutes and 12 minutes after asr had
+# already gone out, both times by an install that had just finished - which is why
+# the answer is a file and not a variable. It sits beside the profile rather than
+# in some system folder because the profile's folder is the one place the installer
+# guarantees the service can write to, whichever account it runs as.
+STATE_NAME = "muezzin-state.json"
+
+# How far back that file is worth keeping: the look-back window covers a call that
+# is still worth saying, so entries older than a couple of days answer no question
+# anyone will ask, and the file does not grow for as long as the machine lives.
+STATE_KEEP = dt.timedelta(days=2)
 
 # How much time an event must still have before the daemon will do housekeeping
 # while it waits - closing the players a reload parked. That work means talking to
@@ -197,7 +214,18 @@ class Runner:
         # hold one play for minutes, and the schedule has to keep advancing while
         # that happens instead of losing the prayers that come due during it.
         self._pending: queue.Queue = queue.Queue()
-        self._watermark: Optional[dt.datetime] = None
+        # The moments this daemon has already dealt with, each keyed by its event
+        # and its minute: played, or refused out loud for being too late. Read back
+        # from the file named by STATE_NAME before the player thread starts, so a
+        # service that has just been upgraded, rebooted or crash-restarted knows
+        # what the speakers have already heard. See STATE_NAME for why that is a
+        # file at all.
+        self._said: dict = {}
+        self._settled: dict = {}
+        self._state_path: Optional[Path] = None
+        if getattr(profile, "path", None) is not None:
+            self._state_path = Path(profile.path).parent / STATE_NAME
+        self._read_state()
         threading.Thread(target=self._drain, daemon=True, name="muezzin-player").start()
 
     def _needs_urls(self, profile: Profile) -> bool:
@@ -249,9 +277,11 @@ class Runner:
         # downloading from the old media server loses the rest of its file.
         self._retire(old_backends.values(),
                      old_media if old_media is not self.media else None)
-        # A new profile may have added or moved events, so forget where we had got
-        # to; the grace window stops the old queue from firing again.
-        self._watermark = None
+        # A new profile may have added or moved events, and every event carries the
+        # minute it belongs to, so what has been dealt with is remembered minute by
+        # minute rather than as one "up to here" mark: an event that moved to a new
+        # minute is a new moment and will fire, and one that did not move does not
+        # fire again merely because somebody saved the page.
         self.generation += 1
         log.info("profile reloaded (generation %d): %d outputs, %d events",
                  self.generation, len(profile.outputs), len(profile.events))
@@ -513,6 +543,108 @@ class Runner:
             self._close_retired()
         return self.generation != generation or self._stop.is_set()
 
+    @staticmethod
+    def _moment_key(sev: ScheduledEvent) -> str:
+        """What makes one scheduled moment itself rather than another: the event
+        and the minute, both. The same prayer on two different days is two moments;
+        an event moved to a new minute is a new moment, free to fire again."""
+        return f"{sev.event.name}@{sev.when.astimezone(dt.timezone.utc).isoformat()}"
+
+    def _dealt_with(self, sev: ScheduledEvent) -> bool:
+        key = self._moment_key(sev)
+        return key in self._said or key in self._settled
+
+    def _read_state(self) -> None:
+        """Read back the note of which moments have been dealt with. Nothing in it
+        is trusted: no file, an unreadable file, or one whose contents are no longer
+        ours leaves the daemon with no memory of the day, which is what it had before
+        this note existed - and says so, rather than arriving silent."""
+        if self._state_path is None:
+            return
+        try:
+            raw = json.loads(self._state_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            log.warning("cannot read %s: %s", self._state_path, exc)
+            return
+        except ValueError as exc:
+            log.warning("%s is not something this program wrote (%s); starting without it",
+                        self._state_path, exc)
+            return
+        if not isinstance(raw, dict):
+            log.warning("%s holds %s, not the note this program writes; starting without it",
+                        self._state_path, type(raw).__name__)
+            return
+        keep = dt.datetime.now(dt.timezone.utc) - STATE_KEEP
+        for name, book in (("said", self._said), ("settled", self._settled)):
+            entries = raw.get(name)
+            if not isinstance(entries, dict):
+                continue
+            for key, when in entries.items():
+                try:
+                    moment = dt.datetime.fromisoformat(when)
+                except (TypeError, ValueError):
+                    continue
+                if moment >= keep:
+                    book[str(key)] = moment
+        if self._said or self._settled:
+            log.info("%s says %d moment(s) the speakers have already been through",
+                     self._state_path.name, len(self._said) + len(self._settled))
+
+    def _note_said(self, sev: ScheduledEvent) -> None:
+        self._said[self._moment_key(sev)] = sev.when
+        self._write_state()
+
+    def _note_settled(self, sev: ScheduledEvent) -> None:
+        """Too late to say, and refused out loud: not heard, and not to be offered
+        to the speakers again on this pass or the next."""
+        self._settled[self._moment_key(sev)] = sev.when
+        self._write_state()
+
+    def _write_state(self) -> None:
+        """Put the note down where the next process can read it.
+
+        Written in place, not written beside and moved over: a move needs the right
+        to delete the file it replaces, and an account that did not create this file
+        does not hold that right - the shape of failure by which this would quietly
+        stop working. So a refusal is said out loud: a daemon that cannot keep its
+        note will repeat the house's last adhan the next time it restarts.
+        """
+        if self._state_path is None:
+            return
+        keep = dt.datetime.now(dt.timezone.utc) - STATE_KEEP
+        payload = {name: {key: when.isoformat()
+                          for key, when in book.items() if when >= keep}
+                   for name, book in (("said", self._said), ("settled", self._settled))}
+        try:
+            self._state_path.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n",
+                                        encoding="utf-8")
+        except OSError as exc:
+            log.warning("cannot write %s: %s - so if this daemon restarts within %d minutes "
+                        "of a call, that call will be played again",
+                        self._state_path, exc, int(LATE_GRACE.total_seconds() // 60))
+
+    def _not_yet_dealt_with(self, events, now) -> list:
+        """The events from a window that this daemon has no record of dealing with.
+
+        The window reaches a little way into the past as well as forward, and a
+        moment in that past which the note says has been dealt with is dropped here -
+        saying it again is the fault this note exists to stop. It is named in the log
+        when it is dropped, because the person who has just upgraded a machine and
+        heard its last adhan a second time is the person this answer is for, and a
+        log line saying it was looked at and left alone is how they can tell the fix
+        is working.
+        """
+        left = []
+        for sev in events:
+            if not self._dealt_with(sev):
+                left.append(sev)
+            elif sev.when <= now:
+                log.info("%s at %s was dealt with already; not saying it again",
+                         sev.event.name, sev.when.strftime("%Y-%m-%d %H:%M %Z"))
+        return left
+
     def _still_worth_saying(self, sev: ScheduledEvent, now=None) -> bool:
         """Whether an event whose moment has passed should still be played.
 
@@ -542,9 +674,9 @@ class Runner:
             # Look a little way back as well as two days forward: an event that
             # came due while a speaker was still busy with the previous one is
             # still worth playing, and dropping it is how a whole day goes quiet.
-            floor = dt.datetime.now(dt.timezone.utc) - LATE_GRACE
-            due = [e for e in upcoming(self.profile, now=floor)
-                   if self._watermark is None or e.when > self._watermark]
+            here = dt.datetime.now(dt.timezone.utc)
+            floor = here - LATE_GRACE
+            due = self._not_yet_dealt_with(upcoming(self.profile, now=floor), here)
             if not due:
                 log.warning("nothing scheduled in the next two days")
                 self._sleep(3600.0, generation, tidy=False)
@@ -576,9 +708,9 @@ class Runner:
                 # time, so say so loudly rather than pretend nothing happened.
                 log.error("%s was due at %s and the speakers were still busy: skipped",
                           sev.event.name, sev.when.strftime("%H:%M"))
-                self._watermark = sev.when
+                self._note_settled(sev)
                 continue
-            self._watermark = sev.when
+            self._note_said(sev)
             self._pending.put(sev)
             if delay > 0:
                 self._sleep(60.0, generation)   # never fire two events on top of each other

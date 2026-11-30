@@ -3,6 +3,7 @@ that fire at the right wall-clock instant, on the right day, in the right zone."
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import threading
 import time
@@ -357,6 +358,141 @@ def test_late_is_forgiven_up_to_a_point(tmp_path):
         # something that has not come due yet is not late at all
         assert runner._still_worth_saying(ScheduledEvent(now + dt.timedelta(minutes=3),
                                                          profile.events[0]), now=now)
+    finally:
+        runner.shutdown()
+
+
+def _heard_recently(profile, minutes: int) -> ScheduledEvent:
+    """One of the profile's own events with its moment `minutes` in the past - the
+    situation a daemon finds itself in when it has just been restarted a few minutes
+    after a real call: an install finishing, a reboot, or the recovery restart."""
+    return ScheduledEvent(dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes),
+                          profile.events[0])
+
+
+def test_a_daemon_that_restarts_says_the_last_adhan_only_once(tmp_path, caplog, monkeypatch):
+    """The house heard one asr twice on 2026-11-30. It went out properly at 14:30:45;
+    an install finished a minute later and its new daemon wrote `came due 9 min ago,
+    playing it now` at 14:40:07, and a second install did the same at 14:42:27 with
+    `12 min ago`. Looking fifteen minutes back is right for a speaker that was still
+    busy with the previous call and wrong for a process that has just been born, so
+    the daemon keeps a note of the moments it has dealt with beside its own profile -
+    a file, because a variable dies with the process that is being replaced - and the
+    next daemon reads it back before it opens its mouth."""
+    from muezzin import scheduler as sched
+    from muezzin.scheduler import Runner, STATE_NAME
+
+    profile, out = profile_for(tmp_path)
+    sev = _heard_recently(profile, 5)
+    monkeypatch.setattr(sched, "upcoming", lambda p, now=None, days=2: [sev])
+    state = tmp_path / STATE_NAME
+
+    def one_daemon(seconds: float = 10.0) -> bool:
+        """Run a daemon over that window and report whether the speakers got the
+        recording, which for a file output is the copy landing in the outbox."""
+        runner = Runner(profile)
+        thread = threading.Thread(target=runner.run_forever, daemon=True)
+        thread.start()
+        try:
+            deadline = time.time() + seconds
+            while time.time() < deadline and not (out / "fajr.mp3").exists():
+                time.sleep(0.05)
+            runner.stop()
+            thread.join(10)
+        finally:
+            runner.shutdown()
+        return (out / "fajr.mp3").exists()
+
+    with caplog.at_level(logging.INFO, logger="muezzin.scheduler"):
+        assert one_daemon(), "a call five minutes late was not played the first time"
+        note = json.loads(state.read_text(encoding="utf-8"))
+        assert Runner._moment_key(sev) in (note.get("said") or {}), \
+            f"the note beside the profile does not name the call it just made: {note!r}"
+
+        # the speakers have heard it; now bring up another daemon over the same
+        # window, which is what an install or a reboot does
+        (out / "fajr.mp3").unlink()
+        caplog.clear()
+        assert not one_daemon(3.0), "a restarted daemon said the same adhan a second time"
+        assert "was dealt with already; not saying it again" in caplog.text, \
+            "the restarted daemon did not say out loud that it left the call alone"
+        assert "moment(s) the speakers have already been through" in caplog.text, \
+            "the restarted daemon read the note and never mentioned it"
+
+
+def test_saving_the_page_does_not_make_a_passed_call_fire_again(tmp_path):
+    """Saving the YAML reloads the profile, and the reload used to erase the mark of
+    where the day had got to - reasoning that fits an event that has moved to a new
+    minute and not one that has not, so a save in the minutes after a call brought
+    that call back. What is remembered is now the moment, event and minute together:
+    a moved event is a new moment and still fires, an untouched one is not."""
+    from muezzin.config import load_profile
+    from muezzin.scheduler import Runner, STATE_NAME
+
+    profile, _ = profile_for(tmp_path)
+    sev = _heard_recently(profile, 4)
+    runner = Runner(profile)
+    try:
+        runner._note_said(sev)
+        runner.reload(load_profile(tmp_path / "muezzin.yaml"))
+        assert runner._dealt_with(sev), \
+            "saving the page forgot that the call had already been said"
+        moved = ScheduledEvent(sev.when + dt.timedelta(minutes=1), sev.event)
+        assert not runner._dealt_with(moved), \
+            "an event that moved to a new minute was treated as one already heard"
+        note = json.loads((tmp_path / STATE_NAME).read_text(encoding="utf-8"))
+        assert Runner._moment_key(sev) in (note.get("said") or {}), \
+            "the save left the note behind, so a restart after it would repeat the call"
+    finally:
+        runner.shutdown()
+
+
+def test_a_daemon_that_cannot_keep_its_note_says_so(tmp_path, caplog):
+    """The note is the whole answer to a repeated adhan, and the machine most likely
+    to lose it is a service running as a named account in a folder another account
+    set up - the hole the installer leaves open. A daemon that cannot keep its note
+    has to say that, because the alternative is one that quietly goes back to
+    repeating the house's last call every time it restarts."""
+    from muezzin.scheduler import Runner, STATE_NAME
+
+    profile, _ = profile_for(tmp_path)
+    # standing where the note belongs is a portable way to be unable to read it or
+    # write it, on any system, without inventing an account to do it with
+    (tmp_path / STATE_NAME).mkdir()
+    sev = _heard_recently(profile, 3)
+    runner = Runner(profile)
+    try:
+        with caplog.at_level(logging.WARNING, logger="muezzin.scheduler"):
+            runner._note_said(sev)
+        assert "cannot read" in caplog.text, "a note that could not be read was not mentioned"
+        assert "cannot write" in caplog.text, "a note that could not be written was not mentioned"
+        assert "will be played again" in caplog.text, \
+            "the daemon did not say what losing the note costs"
+        assert runner._dealt_with(sev), \
+            "a note it could not keep left the daemon unsure of what it had already said"
+    finally:
+        runner.shutdown()
+
+
+def test_the_note_does_not_carry_moments_past_the_grace_window(tmp_path):
+    """A moment refused for being too late answers no question after the grace window
+    has passed, and this file is rewritten on every call: without a shelf life it
+    grows for as long as the machine lives, on the one folder the service has to be
+    able to write. The file is also written by hand here, because a person does
+    sometimes open these things, and an entry that is not a moment is none of the
+    daemon's business."""
+    from muezzin.scheduler import Runner, STATE_NAME
+
+    profile, _ = profile_for(tmp_path)
+    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=9)
+    (tmp_path / STATE_NAME).write_text(json.dumps(
+        {"said": {f"asr-adhan@{old.isoformat()}": old.isoformat(),
+                  "maghrib-adhan@whenever": "not a moment at all"},
+         "settled": {}}), encoding="utf-8")
+    runner = Runner(profile)
+    try:
+        assert runner._said == {}, "the note carried a moment from nine days ago"
+        assert runner._settled == {}
     finally:
         runner.shutdown()
 
