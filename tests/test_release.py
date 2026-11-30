@@ -248,8 +248,8 @@ def test_the_installer_does_not_take_the_household_back_when_it_leaves():
     entries = [line.strip() for line in found.group(1).splitlines()
                if line.strip().startswith("Name:")]
 
-    assert len(entries) == 3, \
-        f"the household should get three folders that outlive the program, saw {len(entries)}"
+    assert len(entries) == 4, \
+        f"the household should get four folders that outlive the program, saw {len(entries)}"
     for entry in entries:
         assert r"{commonappdata}" in entry, \
             f"a folder inside the program folder is named where the household should be: {entry}"
@@ -319,4 +319,73 @@ def test_the_stop_helper_is_handed_only_its_own_arguments():
     stop = re.search(r"(?m)^\s*<stoparguments>([^<]*)</stoparguments>", elements)
     assert stop and "muezzin.exe" in stop.group(1), \
         "the stop helper has to name the program rather than an id: this exe is two processes"
+
+
+def test_an_upgrade_writes_the_account_it_says_it_keeps():
+    """WinSW 2.12 has no command that changes which account a service runs as: its own help
+    lists install, uninstall, start, stop, stopwait, restart, restart!, status, test,
+    testwait, version and help, and none of them is that. The config file is the only way in,
+    so an upgrade that means to keep an account has to write the block it read from the
+    previous install into the pristine definition it just copied over it. 0.1.6-r19 said the
+    words and skipped the write. Measured on 2026-11-30, two installs ninety seconds apart:
+    the first typed an account, wrote it, and the service came up as s_muezzin; the second
+    left both fields empty, logged `the service in this folder runs as a named account;
+    carrying it over` at 11:11:10 and `the service keeps the account the previous install
+    chose` at 11:11:15, and never wrote anything. The definition on that machine afterwards
+    was byte for byte the pristine one the setup ships, SHA256 D49A329E, with no
+    <serviceaccount> element in it at all, and the service was back on LocalSystem. A
+    sentence in the log is not a log-on account, so the block is pinned going through the
+    same write the typed one goes through, and the sentence is pinned following the result of
+    that write instead of running ahead of it."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+
+    branch = re.search(r"else if CarriedAccount <> '' then\s*\r?\n\s*begin(?P<body>.*?)\r?\n\s*end",
+                       setup, re.S)
+    assert branch, "an upgrade no longer has a branch for the account it found on this machine"
+    body = branch.group("body")
+
+    assert "PutServiceAccount(CarriedAccount)" in body, \
+        "the block read off the previous install is talked about and never written into the file"
+    assert "the service keeps the account the previous install chose" in body, \
+        "the sentence a tester is told to look for on this row has gone missing"
+    assert "LocalSystem" in body, \
+        "a carry-over that could not be written must say the service went back to the default"
+
+
+def test_the_wrapper_can_write_its_own_log_files_under_any_account():
+    r"""The wrapper gives the daemon two files and keeps one for itself, and where those land
+    is not free of consequence. They used to sit beside the exe under Program Files, and on
+    2026-11-30 a service registered as a named local account died there inside a second of
+    starting, twice: `System.UnauthorizedAccessException: Access to the path
+    'C:\Program Files\muezzin\muezzin-service.out.log' is denied` at 11:09:52 and the same
+    for `muezzin-service.err.log` at 11:10:06, each thrown inside WinSW's
+    SizeBasedRollingLogAppender, each taking the wrapper down and leaving the daemon running
+    with nothing left that could stop it. The files were there from an earlier install that
+    had run as LocalSystem, and `icacls` on them gives `BUILTIN\Users:(I)(RX)` - read and
+    execute, no write. So the definition now points the logs at the household's own folder,
+    and the installer creates that folder with write access for whoever the service turns out
+    to run as, because the account that makes a folder is otherwise the only one that can
+    write in it. Two things are taken from the pinned wrapper rather than from the docs: a
+    logpath whose folder does not exist is created by WinSW itself, and the %VAR% spelling in
+    it is expanded - both measured by running the pinned exe against a throwaway definition
+    whose logpath named a folder under %TEMP% that had never existed. `<logname>` and
+    `<logmode>` stay absent on purpose, because the defaults name the files after the exe and
+    every UAT row cites those names by hand."""
+    xml = re.sub(r"<!--.*?-->", "", (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8"),
+                 flags=re.S)
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+
+    assert re.findall(r"(?m)^\s*<logpath>([^<]*)</logpath>", xml) == [r"%ProgramData%\muezzin\logs"], \
+        "the log folder is either absent, so it is the install folder again, or named twice"
+    assert not re.search(r"(?m)^\s*<(logname|logmode)>", xml), \
+        "the names every UAT row tells a person to open would change underneath them"
+
+    dirs = re.search(r"(?m)^\[Dirs\][ \t]*\r?\n(.*?)^\[Files\]", setup, re.S)
+    assert dirs, "the installer creates no folders at all"
+    logs = [line for line in dirs.group(1).splitlines() if r"\logs" in line]
+    assert len(logs) == 1, f"the log folder is named {len(logs)} times where it should be named once"
+    assert "users-modify" in logs[0], \
+        "the folder the service writes its logs into grants no account write access"
+    assert "uninsneveruninstall" in logs[0], \
+        "an uninstall would take the log history away with the program that wrote it"
 

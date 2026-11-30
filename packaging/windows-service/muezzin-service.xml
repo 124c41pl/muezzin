@@ -49,6 +49,27 @@
        undefined name is left alone rather than replaced by an empty string. -->
   <workingdirectory>%ProgramData%\muezzin</workingdirectory>
 
+  <!-- Where the wrapper's own three files go. They used to sit beside the exe
+       under Program Files, and that is a place a service running as a named
+       account cannot write: measured on 2026-11-30 on a real install, the
+       service registered as DESKTOP-AJCABAA\s_muezzin threw two .NET unhandled
+       exceptions within a minute of starting, `System.UnauthorizedAccessException:
+       Access to the path 'C:\Program Files\muezzin\muezzin-service.out.log' is
+       denied` at 11:09:52 and the same for `muezzin-service.err.log` at
+       11:10:06, each one thrown inside WinSW's SizeBasedRollingLogAppender and
+       each one taking the wrapper down and leaving the daemon behind with
+       nothing able to stop it. Those two files belonged to an earlier install
+       that had run as LocalSystem, and the folder gives everyone else read and
+       execute. The profile, the tiles and the media already live under
+       ProgramData, in folders this program made for the household, so the logs
+       go there too. WinSW makes the folder itself: measured against the pinned
+       2.12 wrapper the same morning with a throwaway definition whose logpath
+       named a folder that did not exist, the folder appeared and the %TEMP%
+       written in it was expanded on the way. `<logname>` and `<logmode>` are
+       left at their defaults, which name the files after this exe, so the names
+       every UAT row cites do not change; only the folder they sit in does. -->
+  <logpath>%ProgramData%\muezzin\logs</logpath>
+
   <!-- The environment is the second way to name a port, exactly as in the
        image (README, "Ports"): the bare web flag on the startarguments line above
        means these have something to fill in, and a number typed on the

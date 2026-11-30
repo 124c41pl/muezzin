@@ -1,4 +1,4 @@
-﻿; muezzin: the Windows installer. One file, double-clicked, Next until it is
+; muezzin: the Windows installer. One file, double-clicked, Next until it is
 ; over: the service is registered, the page answers, and the household's
 ; folders are where they will stay.
 ;
@@ -111,14 +111,28 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "{commonappdata}\muezzin"; Flags: uninsneveruninstall
 Name: "{commonappdata}\muezzin\media"; Flags: uninsneveruninstall
 Name: "{commonappdata}\muezzin\out"; Flags: uninsneveruninstall
+Name: "{commonappdata}\muezzin\logs"; Flags: uninsneveruninstall; Permissions: users-modify
 ; The flag is not decoration: Inno removes a folder it created as soon as that
 ; folder is empty at uninstall time. Measured on 2026-11-28, an uninstall on the
 ; author's own machine took a household's `out` folder away for exactly that
 ; reason - it held nothing at that moment, so it went, while the two folders
 ; that still held something stayed. The opening note at the top of this file
-; says the household is not this program's to remove, so all three are marked:
+; says the household is not this program's to remove, so all four are marked:
 ; a folder that is empty today may be where somebody put their own recordings
 ; tomorrow, and "empty" is not the same as "mine".
+;
+; `Permissions: users-modify` is on the logs folder alone, and it is there
+; because of what an account that is not LocalSystem met on 2026-11-30: the
+; service's own log files, created in Program Files by an earlier install that
+; ran as LocalSystem, grant everyone else read and execute, and a wrapper
+; pointed at files it cannot open dies - `Access to the path
+; 'C:\Program Files\muezzin\muezzin-service.err.log' is denied`, twice inside a
+; minute, each time leaving the daemon running with no wrapper to stop it. The
+; definition now points those files at this folder. WinSW would create the
+; folder by itself, but the account that creates it is the account that happens
+; to start first, and an upgrade that switches accounts must not be stopped by
+; the rights the previous one left behind: this line says anybody the service
+; may run as can write here, whoever made the folder.
 
 [Files]
 ; The payload: the frozen app, the service wrapper (renamed at install time,
@@ -432,7 +446,7 @@ begin
   Log('muezzin: the service in this folder runs as a named account; carrying it over');
 end;
 
-procedure PutServiceAccount(const block: AnsiString);
+function PutServiceAccount(const block: AnsiString): Boolean;
 var
   xmlPath: String;
   xmlText, pre, post: AnsiString;
@@ -448,6 +462,7 @@ begin
   // it is also why {app} is safe to expand on this line and not in
   // InitializeWizard.
   xmlPath := ServiceDefinition();
+  Result := False;
   if not LoadStringFromFile(xmlPath, xmlText) then
   begin
     Log('muezzin: no service definition at ' + xmlPath + '; the account was not set');
@@ -467,7 +482,10 @@ begin
   post := Copy(xmlText, at, Length(xmlText) - at + 1);
   inserted := '  ' + block + #13#10;
   if SaveStringToFile(xmlPath, pre + inserted + post, False) then
-    Log('muezzin: the service definition now names the account to run as')
+  begin
+    Log('muezzin: the service definition now names the account to run as');
+    Result := True;
+  end
   else
     Log('muezzin: could not write the account into ' + xmlPath);
 end;
@@ -877,13 +895,36 @@ begin
     user := LogonPage.Values[0];
     password := LogonPage.Values[1];
   end;
+  // What the account ends up being, written into the definition in all three
+  // cases that have one. 0.1.6-r19 wrote it in two of them and only said the
+  // words in the third: the block was read off the definition the previous
+  // install left on disk, and this step logged the carry-over and wrote
+  // nothing back. Measured on 2026-11-30: install one at 11:09:50 wrote the
+  // account and the service came up as s_muezzin; install two at 11:11:10
+  // found that same block, logged `the service in this folder runs as a named
+  // account; carrying it over` and then `the service keeps the account the
+  // previous install chose`, and the definition on disk afterwards was byte for
+  // byte the pristine one this setup ships, SHA256 D49A329E with no
+  // <serviceaccount> anywhere in it, and the service was back on LocalSystem.
+  // A sentence in a log is not a log-on account, so the block is written here
+  // exactly as any other would be, and the sentence now follows the write
+  // rather than running ahead of it.
   if user <> '' then
   begin
-    PutServiceAccount(ServiceAccountBlock(user, password));
-    Log('muezzin: the service will run as ' + user);
+    if PutServiceAccount(ServiceAccountBlock(user, password)) then
+      Log('muezzin: the service will run as ' + user)
+    else
+      Log('muezzin: the service will run as the Windows default (LocalSystem), ' +
+        'because that account could not be written into the definition');
   end
   else if CarriedAccount <> '' then
-    Log('muezzin: the service keeps the account the previous install chose')
+  begin
+    if PutServiceAccount(CarriedAccount) then
+      Log('muezzin: the service keeps the account the previous install chose')
+    else
+      Log('muezzin: the service will run as the Windows default (LocalSystem), ' +
+        'because the carried account could not be written into the definition');
+  end
   else
     Log('muezzin: the service will run as the Windows default (LocalSystem)');
 
