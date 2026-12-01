@@ -200,11 +200,13 @@ log says which ones went out. `library: exclude:` keeps a recording out of the d
 without deleting it, which is the answer to the recitation you own but would not want
 heard by accident.
 
-The **Recordings in the folder** card is that folder on the page: every file and how big it
-is, then two columns you work with. The **Random** switch keeps a recording out of the drawing
+The **Recordings** card is that folder on the page: every file and how big it
+is, then three columns you work with. The **Random** switch keeps a recording out of the drawing
 and writes the name under `library: exclude:`; the **Event** column names an event and puts the
 recording at the *end* of its list, which is where a dua after the adhan goes; taking it back off
-an event is a line in the profile, which the card below edits; and **delete** refuses while an
+an event is a line in the profile, which the card below edits; and **delete**, standing in a
+column of its own so the buttons line up down the page instead of falling wherever the longest
+name left them, refuses while an
 event still names it, because that is the one thing on the page you cannot undo — the answer says
 which event was in the way.
 
@@ -271,7 +273,7 @@ section with a map on it; and the profile YAML itself with a save button. A band
 it says out loud whatever is still missing — a location nobody chose, no speakers, or
 every speaker switched off.
 
-None of that needs a config file. Type numbers and press **check these numbers** to
+None of that needs a config file. Type numbers and press **check** to
 be told the nearest names and what clock they would keep, with nobody being asked
 anything; type words and press **find it**, which asks OpenStreetMap once. The box
 beside it is a postal code, and a code answers better than the name of a town does: the

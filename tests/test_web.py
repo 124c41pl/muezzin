@@ -1185,7 +1185,7 @@ def test_the_page_has_a_transport_and_no_way_to_move_a_computers_level(panel):
     length - not a 0 to 1 thing."""
     web, _, _ = panel
     _, html = call(web.port, "/", raw=True)
-    assert "/api/clip" in html and "play it here" in html
+    assert "/api/clip" in html and '<button id="hear">play</button>' in html
     script = html.split("<script>", 1)[1]
     assert "new Audio(" in script, "the preview has to be the browser making the sound"
     assert not re.search(r"\b\w+\.volume\s*=(?!=)", script), \
@@ -2431,39 +2431,53 @@ def test_the_recordings_card_is_a_table_that_fits_its_card(panel):
     """The Outputs card is the one that had a button fall outside it, and this card has the
     same shape - names nobody controls, then the buttons - so it is built the same way on
     purpose. A recording is called whatever whoever put it in the folder called it, and a
-    table left to size itself lets that name push the delete button past the border. Four
-    columns, not five: which events hold a recording's name used to be said twice, once as a
-    column of words and once by the Event column whose dropdown is the event the recording
-    gets put on - and a column that can only agree with its neighbour or fall behind it is a
-    fifth of the card spent repeating itself, when the delete underneath already says which
-    event is in the way. The switch column is weighed at both ends of its range, because a
+    table left to size itself lets that name push the delete button past the border. Five
+    columns, and the last of them is the delete on its own: which events hold a recording's
+    name used to be said twice, once as a column of words and once by the Event column whose
+    dropdown is the event the recording gets put on - and a column that can only agree with
+    its neighbour or fall behind it is part of the card spent repeating itself, when the
+    delete already says which event is in the way. A button worth finding is one that lines
+    up down the page, not one the longest name in the row leaves wherever it happens to fall.
+    The switch column is weighed at both ends of its range, because a
     percentage is a width only against a window: the phone's, and the narrowest desk window
     this set serves."""
     web, _, _ = panel
     _, html = call(web.port, "/", raw=True)
-    assert '<section class="wide"><h2>Recordings in the folder</h2>' in html, \
-        "four columns of names take the width of the page, not one column of it"
+    assert '<section class="wide"><h2>Recordings</h2>' in html, \
+        "five columns of names take the width of the page, not one column of it"
     assert "#libtbl { table-layout:fixed }" in html, \
         "the columns are told their widths instead of growing to their words"
     widths, phone = column_widths(html, "#libtbl")
-    assert len(widths) == 4, "every column is given a width"
+    assert len(widths) == 5, "every column is given a width"
     assert sum(widths) == 100, f"the columns add up to {sum(widths)}%"
-    assert len(phone) == 4, "every column is given a width for a phone as well"
+    assert len(phone) == 5, "every column is given a width for a phone as well"
     assert sum(phone) == 100, f"the phone's columns add up to {sum(phone)}%"
-    assert "<th>name</th><th>size</th><th>Random</th><th>Event</th>" in html, \
-        "the two columns a person works with are called what they are for: the random drawing, " \
-        "and the event the recording goes on"
+    assert "<th>name</th><th>size</th><th>Random</th><th>Event</th><th>delete</th>" in html, \
+        "the columns a person works with are called what they are for: the random drawing, " \
+        "the event the recording goes on, and the delete that takes the file out of the folder"
     assert "<th>played by</th>" not in html and "<th>in the drawing</th>" not in html, \
         "the column of words that said which events play a recording is gone, because the " \
         "Event column is where that is done, and the daemon names the event that is in the way " \
         "of a delete that would leave one behind"
-    assert "<td colspan=4>nothing in" in html, \
-        "the row that says the folder is empty spans the four columns this table has"
+    assert "<td colspan=5>nothing in" in html, \
+        "the row that says the folder is empty spans the five columns this table has"
+    assert "<td>${put}</td><td>${rm}</td>" in html, \
+        "the row builds the Event cell and the delete cell apart, so delete is a column and " \
+        "not the tail of a cell that already holds a dropdown and a button"
+    assert '<button data-put-go="${esc(f.name)}">add to</button>`;' in html and \
+        "const rm=f.missing?'':`<button data-rm=" in html, \
+        "a name whose file has already gone leaves the delete column empty instead of " \
+        "offering to delete the same file twice"
     desk = 621 - 44 - 32          # the narrowest window this set of widths serves
     px = desk * widths[2] / 100
     assert px >= 38 + 8, \
         f"the switch column of this card is {px:.0f}px at the narrow end of its range, and the " \
         f"switch standing in it is 38px across, plus the 8px a cell keeps on its right"
+    dpx = desk * widths[4] / 100
+    assert dpx >= 61 + 8, \
+        f"the delete column of this card is {dpx:.0f}px at the narrow end of its range, and the " \
+        f"button in it says delete, which is six letters at this page's 14px with the padding a " \
+        f"button carries - about 61px - plus the 8px a cell keeps on its right"
     assert "#libtbl td { overflow-wrap:break-word }" in html, \
         "a long name breaks at the edge of its own cell rather than leaving the card"
     assert "#libtbl th:nth-child(3), #libtbl td:nth-child(3) { text-align:center }" in html and \
@@ -2616,7 +2630,7 @@ def test_no_table_the_page_draws_is_left_to_size_itself(panel):
     assert '<table id="hitstbl">' in html, \
         "the list of places that answered a search builds a table with no name to be told"
     for table, columns in (("#uptbl", 4), ("#outputstbl", 6), ("#soundtbl", 4),
-                           ("#libtbl", 4), ("#foundtbl", 5)):
+                           ("#libtbl", 5), ("#foundtbl", 5)):
         assert f"{table} {{ table-layout:fixed }}" in html, \
             f"{table} still sizes itself to its words"
         widths, phone = column_widths(html, table)

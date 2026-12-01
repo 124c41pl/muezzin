@@ -207,10 +207,11 @@ PAGE = ("""<!doctype html>
     thing standing in a column far wider than itself, and buttons that begin at a different
     place in every row look like a list that has lost its edge. */
  #libtbl { table-layout:fixed }
- #libtbl th:nth-child(1) { width:26% }
+ #libtbl th:nth-child(1) { width:24% }
  #libtbl th:nth-child(2) { width:9% }
  #libtbl th:nth-child(3) { width:11% }
- #libtbl th:nth-child(4) { width:54% }
+ #libtbl th:nth-child(4) { width:41% }
+ #libtbl th:nth-child(5) { width:15% }
  #libtbl td { overflow-wrap:break-word }
  #libtbl select { max-width:100% }
  #libtbl th:nth-child(3), #libtbl td:nth-child(3) { text-align:center }
@@ -366,10 +367,11 @@ PAGE = ("""<!doctype html>
      and the only other place it can break is inside the number: three digits at this page's
      own 14px are about 24px across, and a cell keeps 8px of its column for itself, so below
      a thirteenth of a phone the reading comes out 84 / 2 KB, which is nobody's size. */
-  #libtbl th:nth-child(1) { width:24% }
+  #libtbl th:nth-child(1) { width:21% }
   #libtbl th:nth-child(2) { width:13% }
-  #libtbl th:nth-child(3) { width:19% }
-  #libtbl th:nth-child(4) { width:44% }
+  #libtbl th:nth-child(3) { width:17% }
+  #libtbl th:nth-child(4) { width:30% }
+  #libtbl th:nth-child(5) { width:19% }
   /* The eighth of a column a cell keeps for itself on the right is what puts a 44px switch
      over the edge of a narrow column: the switch is that column's whole content, so on a
      phone the edge is given back and the switch stands in the middle of the column it
@@ -456,7 +458,7 @@ PAGE = ("""<!doctype html>
   <div class="row"><label>latitude <input id="lat" type="number" step="any" size="10"></label>
    <label>longitude <input id="lon" type="number" step="any" size="10"></label>
    <label>time zone <input id="zone" type="text" size="18"></label>
-   <button id="check">check these numbers</button><button id="writewhere">write these</button></div>
+   <button id="check">check</button><button id="writewhere">apply</button></div>
   <div id="where"></div>
   <div class="row"><input id="place" type="text" size="26" placeholder="the street, and the number on it">
    <label>postal code <input id="zip" type="text" size="8"></label>
@@ -504,8 +506,8 @@ PAGE = ("""<!doctype html>
  <section class="wide"><h2>Sound</h2>
   <table id="soundtbl"><thead><tr><th>time</th><th></th><th>every day</th><th>Friday</th></tr></thead><tbody id="sound"></tbody></table>
   <div class="row"><button id="applysound">apply these clips</button><span class="tag" id="soundsay">nothing changed</span></div>
-  <div class="row"><input type="file" id="file" multiple accept=".mp3,.m4a,.wav,.ogg,.oga,.flac,.aac,.opus,audio/*"><button id="upload">add this recording</button><span class="tag" id="uploadsay"></span></div>
-  <div class="row"><select id="preview"></select><button id="hear">play it here</button><button id="hush" disabled>pause</button><button id="halt" disabled>stop</button><input id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="how far into it you are"><span class="tag" id="hearsay">nothing playing</span></div>
+  <div class="row"><input type="file" id="file" multiple accept=".mp3,.m4a,.wav,.ogg,.oga,.flac,.aac,.opus,audio/*"><button id="upload">add</button><span class="tag" id="uploadsay"></span></div>
+  <div class="row"><select id="preview"></select><button id="hear">play</button><button id="hush" disabled>pause</button><button id="halt" disabled>stop</button><input id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="how far into it you are"><span class="tag" id="hearsay">nothing playing</span></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">That plays in this browser, out of the computer this page is open on, at the level
    that computer is already set to. There is no volume control here on purpose: the level on a computer
@@ -534,9 +536,9 @@ PAGE = ("""<!doctype html>
     not there.</div>
   </details>
  </section>
- <section class="wide"><h2>Recordings in the folder</h2>
+ <section class="wide"><h2>Recordings</h2>
   <div class="row"><span class="tag" id="libdir"></span></div>
-  <table id="libtbl"><thead><tr><th>name</th><th>size</th><th>Random</th><th>Event</th></tr></thead><tbody id="library"></tbody></table>
+  <table id="libtbl"><thead><tr><th>name</th><th>size</th><th>Random</th><th>Event</th><th>delete</th></tr></thead><tbody id="library"></tbody></table>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">Every row is a file in <code>media_dir</code>, and that folder is the whole library:
    there is no second list of recordings to keep in step with it. <b>Event</b> puts the recording at the
@@ -1038,10 +1040,13 @@ function renderLibrary(){
   // only the hold to let go, and the switch beside it is how.
   const put=f.missing?'<span class="unknown">the file is gone from the folder</span>'
    :`<select data-put="${esc(f.name)}">${(st.events||[]).map(e=>`<option>${esc(e.name)}</option>`).join('')||'<option value="">(no events yet)</option>'}</select>`
-   +`<button data-put-go="${esc(f.name)}">add to</button><button data-rm="${esc(f.name)}">delete</button>`;
-  return `<tr><td>${esc(f.name)}</td><td>${size(f.bytes)}</td><td>${on}</td><td>${put}</td></tr>`;
+   +`<button data-put-go="${esc(f.name)}">add to</button>`;
+  // delete is a column of its own, so the names lined up down the page and a row whose
+  // file has already gone leaves that cell empty rather than offering to delete it twice
+  const rm=f.missing?'':`<button data-rm="${esc(f.name)}">delete</button>`;
+  return `<tr><td>${esc(f.name)}</td><td>${size(f.bytes)}</td><td>${on}</td><td>${put}</td><td>${rm}</td></tr>`;
  }).join('');
- box.innerHTML=rows||`<tr><td colspan=4>nothing in ${esc(st.media_dir)} yet</td></tr>`;
+ box.innerHTML=rows||`<tr><td colspan=5>nothing in ${esc(st.media_dir)} yet</td></tr>`;
  $('#libdir').textContent=lib.length+(lib.length===1?' recording in ':' recordings in ')+st.media_dir;
  // aria-checked is "in the drawing", so a switch that is on and gets pressed is being
  // switched off: the ask is to hold it back.
@@ -1432,9 +1437,9 @@ $('#upload').onclick=()=>act(async()=>{ up=await uploadFile(); },
       // the box lets go of what it was holding, so the number beside the button
       // counts what is still waiting and a second press cannot quietly offer the
       // daemon the recordings that are already in the folder
-      $('#file').value=''; $('#upload').textContent='add this recording'; });
+      $('#file').value=''; $('#upload').textContent='add'; });
 $('#file').onchange=()=>{ const n=$('#file').files.length;
- $('#upload').textContent=n>1?'add all '+n+' recordings':'add this recording'; };
+ $('#upload').textContent=n>1?'add all '+n+' recordings':'add'; };
 let player=null, track='', drag=null;
 // The preview is the browser asking for the bytes and making the sound itself: no
 // speaker on the network is involved, and no level is set anywhere, because the
