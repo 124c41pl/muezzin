@@ -277,6 +277,18 @@ section with a map on it; and the profile YAML itself with a save button. A band
 it says out loud whatever is still missing — a location nobody chose, no speakers, or
 every speaker switched off.
 
+The **test** button on an output's row, and the **stop** that appears beside it while
+something is playing, are the pair to watch. The stop is there because the daemon says which
+row it is holding, and that same word keeps the row's **test** button out of reach until the
+rooms have really let go — a stop press adds a five-second breath on top of that, so the next
+press cannot turn into a fresh recitation over the house. A receiver takes a few seconds
+longer than the ask to fall silent, so the page looks again twice inside that stretch instead
+of waiting for its minute refresh to notice. And anything the card refuses — a second test
+while one is still playing — is said on a line under that table, where the buttons are. The
+status line at the foot of the page repeats it, but the page is long enough that its foot is
+off the screen in a desk window as often as on a phone, so a card that answers only down there
+says nothing where the hand already is.
+
 None of that needs a config file. Type numbers and press **check** to
 be told the nearest names and what clock they would keep, with nobody being asked
 anything; type words and press **find it**, which asks OpenStreetMap once. The box

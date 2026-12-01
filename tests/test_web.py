@@ -643,7 +643,7 @@ def test_the_page_has_room_for_the_three_new_answers(panel):
         assert f"<h2>{heading}</h2>" in html, f"no {heading} section"
     for id_ in ("preset", "asr", "applymethod", "overrides", "hijridays", "hijminus",
                 "hijplus", "sound", "applysound", "file", "upload", "scan", "found",
-                "scansay", "uploadsay", "uploadwhy"):
+                "scansay", "uploadsay", "uploadwhy", "outswhy"):
         assert f'id="{id_}"' in html, f"the page has no {id_}"
     assert "unknown: they did not answer" in html
     assert "still in force" in html
@@ -1105,7 +1105,10 @@ def test_the_page_is_told_which_speaker_a_test_is_playing_on(panel):
 
     _, html = call(web.port, "/", raw=True)
     script = html.split("<script>", 1)[1]
-    assert "o.name===st.testing" in script, "the row builds its stop button without the daemon's word"
+    assert "function is_busy(name){ return name===st.testing || name===testing; }" in script, \
+        "the daemon's word about which row it is holding is not the one place the page takes it from"
+    assert "is_busy(o.name)" in script[script.index("const outbtns"):], \
+        "the row builds its stop button without the daemon's word"
     assert script.index("let testing=null;") < script.index("function render("), \
         "the page's note about which row is under test is declared inside render, which throws it away"
 
@@ -1147,6 +1150,80 @@ def test_a_row_that_was_just_stopped_cannot_be_tested_by_accident(panel):
         "the row never says, where the finger already is, that the press landed"
     assert script.index("if(at_rest(b.dataset.test||b.dataset.stop))") > script.index("b.disabled=st.read_only"), \
         "the panel's permissions are applied after the rest, and switch it off again"
+
+
+def test_the_daemons_own_word_keeps_the_test_button_out_of_reach(panel):
+    """A five-second breath is not as long as a receiver taking its time.
+
+    Followed by hand on the household machine on 2026-12-01, in a second window this time:
+    a recording started in one window, the other window was refreshed and pressed stop, and
+    the row dimmed and said `stopping` for its breath - then went bright again, `test`
+    pressable once more with `stop` still standing there and the recitation still winding
+    down out loud, because the breath is a timer and the receiver lets go when it has
+    finished letting go. The daemon knows which row it is still holding and says so in every
+    state it hands out, so its word, not the timer, is what keeps the button that starts a
+    call out of reach. The stop button is left alone: a row that is still playing is a row
+    you still have to be able to stop.
+    """
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    assert "function is_busy(name){ return name===st.testing || name===testing; }" in script, \
+        "the page has no single answer to which row the daemon says it is holding"
+    btns = script[script.index("const outbtns"):].split("};")[0]
+    assert "is_busy(o.name)" in btns and "(r||busy)?' disabled'" in btns, \
+        "the row's test button is dimmed only by the timer, not by the daemon holding the row"
+    assert "${r?' disabled':''}>${r?'stopping':'stop'}" in btns, \
+        "a row the daemon is holding lost the stop button it still needs"
+    assert script.index("if(b.dataset.test&&is_busy(b.dataset.test))") > script.index("b.disabled=st.read_only"), \
+        "the panel's permissions re-arm the button the daemon says is busy"
+
+
+def test_the_page_looks_again_after_a_stop_rather_than_waiting_the_minute(panel):
+    """The row went on promising `stop` for the better part of a minute after the rooms had
+    gone quiet, and the tester timed it. A page hears about a row it has not pressed at three
+    moments only: when it is opened, right after something is pressed on it, and once a
+    minute. So the last of those is too far away to be the thing that puts a row back, and
+    after a stop ask the page now looks twice more on its own - inside the stretch a lookup
+    and teardown measured at three to four seconds on this kind of LAN, and again after a
+    breath. Both looks are pinned under the minute, because a look that arrives later than
+    that is the lag this exists to remove.
+    """
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    stop = script[script.index("querySelectorAll('[data-stop]')"):
+                  script.index("querySelectorAll('.rename')")]
+    for ms in (2500, 7000):
+        assert f"setTimeout(()=>load().catch(()=>{{}}),{ms})" in stop, \
+            f"nothing asks the daemon what it is holding again {ms/1000} seconds after a stop"
+    assert stop.count("setTimeout(") == 2, "a stop press queues more looks than it should"
+
+
+def test_a_refused_test_answers_on_the_card_it_was_refused_on(panel):
+    """The tester has never once seen a refusal, and on 2026-12-01 said so about a second one.
+    The daemon does refuse - a test is still playing, wait for it to finish - and the page does
+    print it, into the single status line at the foot of the page. That is where the fault is:
+    the page is long, and by the time a browser window has the Outputs card in it the line is
+    off the screen below, at a desk as much as on a phone, so a refusal happens and nothing
+    seems to have been said. The card now answers inside itself, on a line under its own table,
+    and keeps the status line as well for whoever reads that far. The ask is caught where it is
+    made rather than left to throw, because a throw skips the state refresh that puts the row's
+    buttons back.
+    """
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    assert '<div class="fine warn" id="outswhy"></div>' in html, \
+        "the Outputs card has no line of its own to refuse into"
+    script = html.split("<script>", 1)[1]
+    press = script[script.index("querySelectorAll('[data-test]')"):
+                   script.index("querySelectorAll('[data-stop]')")]
+    assert "$('#outswhy').textContent='';" in press, \
+        "a test press leaves the last refusal standing under the table"
+    assert "catch(refused){ bad=refused.message" in press, \
+        "a refused test throws, which skips the refresh that re-arms the row"
+    assert "'not tested: '+out+': '+bad" in press, \
+        "the refusal is still said only at the foot of the page"
 
 
 def test_the_page_leaves_the_table_alone_when_nothing_in_it_changed(panel):

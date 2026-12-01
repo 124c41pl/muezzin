@@ -448,6 +448,7 @@ PAGE = ("""<!doctype html>
  </details>
  </section>
  <section class="wide"><h2>Outputs</h2><table id="outputstbl"><thead><tr><th>name</th><th>kind</th><th>target</th><th>on</th><th>level</th><th></th></tr></thead><tbody id="outputs"></tbody></table>
+  <div class="fine warn" id="outswhy"></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">A speaker muezzin has to find on the network gets the recording a few seconds before the time it belongs to, so the first note is already in the air when that time arrives; the number in brackets is that head start. A profile sets it per speaker with lead_seconds, and 0 means exactly on the minute. Everywhere else on this page the times shown are the computed ones.</div>
   <div class="fine">The level is what muezzin asks a speaker for the moment it starts playing, so a test comes out at the same loudness as an adhan instead of at whatever the room happened to be left at. It is muezzin's to ask only of a speaker it casts to: the level of the computer running this program, or of a box on the LAN, belongs to whoever is sitting at that machine, and this page never touches it. A speaker with nothing written in the profile is asked for 50%. A row whose target is a speaker group is several rooms wearing one name, and a group has no level of its own that anybody hears: the number written there is what every room inside it is asked for while a call is playing, and each room goes back to wherever its owner had left it the moment the call ends. Rooms at levels of their own - the kitchen at 50% while the study stays at 40% - get a slider of their own on the line under the group's row, which writes one members: line per room into the profile; a room with no line of its own is asked for the group's number. One prayer can want different numbers from the rest of the day, and that goes under the prayer rather than here: see the levels line in the Sound card.</div>
@@ -606,6 +607,14 @@ let testing=null;
 const REST_MS=5000;
 let rested=null;        // [output name, the moment its row may be pressed again]
 function at_rest(name){ return rested!==null && rested[0]===name && Date.now()<rested[1]; }
+// Which row the daemon itself says it is holding, as distinct from which row this window
+// decided to rest. They are not one clock, and that difference is what bit on the household
+// machine on 2026-12-01: the breath is a timer that expires five seconds after a press,
+// while a receiver lets go when it has finished letting go, so a row whose stop had been
+// pressed in another window went bright again with `stop` still standing there and a
+// recitation still coming out of the rooms. The daemon's word is the one that outlasts the
+// timer, so it is the one that keeps `test` out of reach.
+function is_busy(name){ return name===st.testing || name===testing; }
 function rest_row(name){
  rested=[name,Date.now()+REST_MS];
  // The row has to stand up again even if nothing else on the page ever asks for anything:
@@ -770,9 +779,13 @@ function render(){
   // While a row rests, stop stays exactly where it was and says `stopping` instead of
   // promising anything, and test cannot be pressed. The disabled button is left standing
   // rather than taken away, because a button that vanished would change the row's shape
-  // under a thumb that is already on its way down.
-  const outbtns=o=>{ const r=at_rest(o.name);
-   return `<button data-test="${esc(o.name)}"${r?' disabled':''}>test</button><button data-stop="${esc(o.name)}"${(r||o.name===st.testing||o.name===testing)?'':' hidden'}${r?' disabled':''}>${r?'stopping':'stop'}</button>`; };
+  // under a thumb that is already on its way down. And the daemon's own busy mark dims
+  // test by itself, with no rest involved: the breath is a floor under the dim, not the
+  // whole rule, because it runs out while a receiver is still letting go - which is how a
+  // row on the household machine came to offer a bright, pressable test with a recitation
+  // still winding down in four rooms.
+  const outbtns=o=>{ const r=at_rest(o.name), busy=is_busy(o.name);
+   return `<button data-test="${esc(o.name)}"${(r||busy)?' disabled':''}>test</button><button data-stop="${esc(o.name)}"${(r||busy)?'':' hidden'}${r?' disabled':''}>${r?'stopping':'stop'}</button>`; };
  const rows=st.outputs.map(o=>`<tr><td><input type="text" class="rename" data-was="${esc(o.name)}" value="${esc(o.name)}" aria-label="what this speaker is called by"></td><td>${esc(o.lead?o.kind+' ('+o.lead+'s early)':o.kind)}</td><td>${esc(o.target||o.host||'-')}</td><td><button class="switch" data-name="${esc(o.name)}" aria-checked="${o.enabled}"></button></td><td>${o.takes_volume?`<input type="range" min="0" max="1" step="0.05" data-level="${esc(o.name)}" value="${o.volume==null?0.5:o.volume}" aria-label="how loud to ask ${esc(o.name)} for"> <span class="tag">${o.volume==null?'not set':Math.round(o.volume*100)+'%'}</span>${o.target_kind=='group'?' <span class="unknown roomnote">every room inside, each back after</span>'+(o.rooms_known?'':' <span class="unknown why">no speaker would say which rooms are inside</span>'):''}`:'<span class="unknown why">not ours to ask</span>'}</td><td>${outbtns(o)}</td></tr>${o.target_kind=='group'?roomrow(o):''}`).join('');
  // Only redraw the table when there is something new in it. Every ask on this page ends
  // with a fresh state, and the minute refresh arrives on its own, so most drawings of it
@@ -810,15 +823,25 @@ function render(){
  // same look, because "let the random drawing pick this" is a different ask and needs
  // its own handler - one selector, one meaning.
  document.querySelectorAll('.switch[data-name]').forEach(b=>b.onclick=()=>act(()=>api('/api/output',{name:b.dataset.name,enabled:b.getAttribute('aria-checked')!=='true'})));
- document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const out=b.dataset.test;
-  act(async()=>{ testing=out; b.nextElementSibling.hidden=false;
+ document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const out=b.dataset.test; let bad=null;
+  // The answer to a refused test went to the one status line at the foot of the page, and the
+  // tester says they have never once seen it: the page is long enough that the line sits off
+  // the screen in a desk window as much as on a phone, which is the same reason a recording
+  // that was already in the folder was refused in silence two cards away. So this card answers
+  // inside itself, under its own table. And the ask is caught here rather than left to throw,
+  // because a throw skips the state refresh that puts the row's buttons back.
+  $('#outswhy').textContent='';
+  act(async()=>{ testing=out; b.disabled=true; b.nextElementSibling.hidden=false;
    // The button goes up in the same beat as the click, because the daemon has not had a
    // turn to say it yet; from the next redraw on, the row takes it from st.testing, which
    // survives the table being rebuilt underneath it. And whatever becomes of the ask,
    // this row has nothing left to stop: a test that failed part way is as finished as one
    // that played all the way through.
    try{ return await api('/api/test',{output:out,media:$('#media').value?[$('#media').value]:[]}); }
-   finally{ testing=null; } }); });
+   catch(refused){ bad=refused.message; return null; }
+   finally{ testing=null; } },
+   ()=>{ if(bad){ $('#outswhy').textContent='not tested: '+out+': '+bad;
+    say('not tested: '+out+': '+bad,'err'); } }); });
  // The ask goes to the output rather than to whatever is busy playing, because the
  // output is the thing making the sound. Nothing playing is not an error: it is the
  // honest answer to what was asked, and the schedule is untouched either way.
@@ -831,9 +854,16 @@ function render(){
   rest_row(out); b.textContent='stopping'; b.disabled=true;
   const tb=b.closest('td').querySelector('[data-test]'); if(tb) tb.disabled=true;
   act(async()=>{ sp=await api('/api/test/stop',{output:out}); },
-   ()=>say(sp.stopped.length()
+   ()=>{ say(sp.stopped.length()
     ?('asked '+out+' to stop; that row rests for '+REST_MS/1000+' seconds, so the next press there cannot start a new call')
-    :(out+' was not playing anything of ours; that row rests for '+REST_MS/1000+' seconds'),'ok')); });
+    :(out+' was not playing anything of ours; that row rests for '+REST_MS/1000+' seconds'),'ok');
+    // The ask landing is not the same as the rooms having let go. A lookup and teardown on a
+    // LAN like this one measured at three to four seconds, and a page that has just pressed
+    // something hears nothing more about the row until the minute refresh - which is how a row
+    // on the household machine went on promising `stop`, and offering nothing else beside it,
+    // for the better part of a minute after the sound had ended. So it looks again twice inside
+    // that stretch, both times well inside the minute it would otherwise have waited.
+    setTimeout(()=>load().catch(()=>{}),2500); setTimeout(()=>load().catch(()=>{}),7000); } ); });
  // The name is the box you type in, not a label: events point at speakers by that word,
  // so a rename rewrites the events too and says which ones moved. Names are flattened to
  // one safe word, and the reply is the word that actually got written.
@@ -860,11 +890,13 @@ function render(){
 // that cannot write should still be able to say what a prayer will be asked for, and the
 // sliders inside it are disabled the moment it is open.
 document.querySelectorAll('.switch,[data-test],[data-stop],.rename,[data-level],[data-room],[data-room-clear],[data-lv-set],[data-lv-clear],[data-hold],[data-put],[data-put-go],[data-rm]').forEach(b=>b.disabled=st.read_only);
-  // A row at rest stays at rest. The line above turns the buttons back on for a panel that
-  // is allowed to write, and a rest has nothing to do with what this panel may write: it is
-  // about where a thumb is a breath after a stop. So the rest is put back after the
-  // permissions are.
-  document.querySelectorAll('[data-test],[data-stop]').forEach(b=>{ if(at_rest(b.dataset.test||b.dataset.stop)) b.disabled=true; });
+  // A row at rest stays at rest, and a row the daemon says it is holding stays dimmed. The
+  // line above turns the buttons back on for a panel that is allowed to write, and neither fact
+  // has anything to do with what this panel may write: one is about where a thumb is a breath
+  // after a stop, the other about a recitation that has not finished coming out of the rooms.
+  // So both are put back after the permissions are - and the busy one dims only its test
+  // button, because a row that is playing is a row you still have to be able to stop.
+  document.querySelectorAll('[data-test],[data-stop]').forEach(b=>{ if(at_rest(b.dataset.test||b.dataset.stop)) b.disabled=true; if(b.dataset.test&&is_busy(b.dataset.test)) b.disabled=true; });
  // Checking numbers and finding a place stay live on a read-only panel: looking
  // changes nothing. Only the buttons that write a line into the profile go dark.
  ['#preset','#asr','#applymethod','#hijminus','#hijplus','#applysound','#upload','#file','#writewhere'].forEach(s=>{ $(s).disabled=st.read_only; });
