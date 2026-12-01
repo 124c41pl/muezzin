@@ -112,6 +112,8 @@ PAGE = ("""<!doctype html>
   border-left:3px solid var(--gold); border-radius:8px; padding:9px 13px;
   margin:10px 0 0; font-size:13.5px; max-width:1200px }
  .fine.warn { color:var(--bad) }
+ .fine.said { color:var(--dim) }
+ .fine.said.err { color:var(--bad) } .fine.said.ok { color:var(--turq) }
  /* The long fine print under a card folds under one line on a phone-width window,
     where the explanations - not the tables - are most of the scrolling. The fold is
     written open in the markup, so the words stand on the page before any script has
@@ -443,12 +445,13 @@ PAGE = ("""<!doctype html>
  <section><h2>Events</h2>
   <div class="daynav"><button id="upprev" aria-label="the day before">&larr;</button><span id="upday"></span><button id="upnext" aria-label="the day after">&rarr;</button><button id="upalldays">all the days</button></div>
   <table id="uptbl"><thead><tr><th>when</th><th>event</th><th>speakers</th><th>media</th></tr></thead><tbody id="upcoming"></tbody></table>
+  <div class="fine said" id="evwhy"></div>
   <details class="finefold" open><summary>more info</summary>
  <div class="fine">This is the timetable, one day at a time, and it opens on today. The arrows, or the left and right keys of a keyboard as long as nothing is being typed, walk through the days that have been planned; every day is the same list with nothing taken out of it, and a day's own occasions ride beside its name.</div>
  </details>
  </section>
  <section class="wide"><h2>Outputs</h2><table id="outputstbl"><thead><tr><th>name</th><th>kind</th><th>target</th><th>on</th><th>level</th><th></th></tr></thead><tbody id="outputs"></tbody></table>
-  <div class="fine warn" id="outswhy"></div>
+  <div class="fine said" id="outswhy"></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">A speaker muezzin has to find on the network gets the recording a few seconds before the time it belongs to, so the first note is already in the air when that time arrives; the number in brackets is that head start. A profile sets it per speaker with lead_seconds, and 0 means exactly on the minute. Everywhere else on this page the times shown are the computed ones.</div>
   <div class="fine">The level is what muezzin asks a speaker for the moment it starts playing, so a test comes out at the same loudness as an adhan instead of at whatever the room happened to be left at. It is muezzin's to ask only of a speaker it casts to: the level of the computer running this program, or of a box on the LAN, belongs to whoever is sitting at that machine, and this page never touches it. A speaker with nothing written in the profile is asked for 50%. A row whose target is a speaker group is several rooms wearing one name, and a group has no level of its own that anybody hears: the number written there is what every room inside it is asked for while a call is playing, and each room goes back to wherever its owner had left it the moment the call ends. Rooms at levels of their own - the kitchen at 50% while the study stays at 40% - get a slider of their own on the line under the group's row, which writes one members: line per room into the profile; a room with no line of its own is asked for the group's number. One prayer can want different numbers from the rest of the day, and that goes under the prayer rather than here: see the levels line in the Sound card.</div>
@@ -469,6 +472,7 @@ PAGE = ("""<!doctype html>
    two things wearing one name meant the scan ran, the tag beside it said a newer time,
    and the table of speakers never changed. -->
   <div id="hits"></div>
+  <div class="fine said" id="wherewhy"></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">Checking numbers happens on this machine, against the town centres
    muezzin carries, and asks nobody anything. Finding a place by its words sends what you
@@ -493,6 +497,7 @@ PAGE = ("""<!doctype html>
  <section><h2>Method</h2>
   <div class="row"><select id="preset"></select><select id="asr"></select><button id="applymethod">apply method</button></div>
   <div class="fine" id="overrides"></div>
+  <div class="fine said" id="methodwhy"></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">That list is every method muezzin ships with, in two groups by where
    the night is taken to end. The Sunni methods end it at sunrise; the Ja'fari ones end
@@ -508,7 +513,7 @@ PAGE = ("""<!doctype html>
   <table id="soundtbl"><thead><tr><th>time</th><th></th><th>every day</th><th>Friday</th></tr></thead><tbody id="sound"></tbody></table>
   <div class="row"><button id="applysound">apply these clips</button><span class="tag" id="soundsay">nothing changed</span></div>
   <div class="row"><input type="file" id="file" multiple accept=".mp3,.m4a,.wav,.ogg,.oga,.flac,.aac,.opus,audio/*"><button id="upload">add</button><span class="tag" id="uploadsay"></span></div>
-  <div class="fine warn" id="uploadwhy"></div>
+  <div class="fine said" id="uploadwhy"></div>
   <div class="row"><select id="preview"></select><button id="hear">play</button><button id="hush" disabled>pause</button><button id="halt" disabled>stop</button><input id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="how far into it you are"><span class="tag" id="hearsay">nothing playing</span></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">That plays in this browser, out of the computer this page is open on, at the level
@@ -541,6 +546,7 @@ PAGE = ("""<!doctype html>
  <section class="wide"><h2>Recordings</h2>
   <div class="row"><span class="tag" id="libdir"></span></div>
   <table id="libtbl"><thead><tr><th>name</th><th>size</th><th>Random</th><th>Event</th><th>delete</th></tr></thead><tbody id="library"></tbody></table>
+  <div class="fine said" id="libwhy"></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">Every row is a file in <code>media_dir</code>, and that folder is the whole library:
    there is no second list of recordings to keep in step with it. <b>Event</b> puts the recording at the
@@ -557,6 +563,7 @@ PAGE = ("""<!doctype html>
  <section class="wide"><h2>Speakers on the network</h2>
   <div class="row"><button id="scan">look again</button><span class="tag" id="scansay">not looked yet</span></div>
   <table id="foundtbl"><thead><tr><th>name</th><th>what</th><th>where</th><th>members</th><th></th></tr></thead><tbody id="found"></tbody></table>
+  <div class="fine said" id="foundwhy"></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">A group's members are read back from the speakers themselves: the group record
    out on the network only names the one speaker in charge of it. A speaker that will not answer
@@ -672,7 +679,21 @@ async function api(path,body){
   return j;
  } finally { ended(); }
 }
-function say(t,kind){ const m=$('#msg'); m.textContent=t; m.className=kind||''; }
+ // Every ask on this page comes from a control that sits inside the card it belongs to, so
+ // the card that was just touched can be found by walking up from the thing that was
+ // pressed. The page is longer than most screens, in a desk window as much as on a phone,
+ // and on 2026-12-01 a refusal was pressed three times on the household machine and nothing
+ // appeared anywhere: the only place the page kept a word was the status line at the foot of
+ // it, off the screen. So a card now says what happened under its own controls, and the line
+ // at the foot repeats the same words for whoever reads that far. A press inside a card
+ // clears that card's line first, so what stands there is the answer to the last thing that
+ // card was asked.
+let lastask=null;
+function saidline(el){ const s=el&&el.closest?el.closest('section'):null; return s?s.querySelector('.said'):$('#msg'); }
+function noted(e){ lastask=e.target; const d=saidline(e.target); if(d&&d!==$('#msg')){ d.textContent=''; d.className='fine said'; } }
+document.addEventListener('click',noted,true); document.addEventListener('change',noted,true);
+function say(t,kind){ const m=$('#msg'); m.textContent=t; m.className=kind||'';
+ const d=saidline(lastask); if(d&&d!==m){ d.textContent=t; d.className='fine said '+(kind||''); } }
 // The YAML box is the one place where you might be mid-edit, and a 60 second
 // refresh must never throw your draft away - so the guard is "dirty", not
 // "has focus": clicking test, or the phone keyboard closing, keeps your text.
@@ -823,25 +844,21 @@ function render(){
  // same look, because "let the random drawing pick this" is a different ask and needs
  // its own handler - one selector, one meaning.
  document.querySelectorAll('.switch[data-name]').forEach(b=>b.onclick=()=>act(()=>api('/api/output',{name:b.dataset.name,enabled:b.getAttribute('aria-checked')!=='true'})));
- document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const out=b.dataset.test; let bad=null;
-  // The answer to a refused test went to the one status line at the foot of the page, and the
-  // tester says they have never once seen it: the page is long enough that the line sits off
-  // the screen in a desk window as much as on a phone, which is the same reason a recording
-  // that was already in the folder was refused in silence two cards away. So this card answers
-  // inside itself, under its own table. And the ask is caught here rather than left to throw,
-  // because a throw skips the state refresh that puts the row's buttons back.
-  $('#outswhy').textContent='';
+ document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const out=b.dataset.test;
+  // The button goes up in the same beat as the click, because the daemon has not had a turn
+  // to say it yet; from the next redraw on, the row takes it from st.testing, which survives
+  // the table being rebuilt underneath it. And whatever becomes of the ask, this row has
+  // nothing left to stop: a test that failed part way is as finished as one that played all
+  // the way through. A refusal is named for the row it was refused on, because the daemon's
+  // own sentence never says which row it meant, and it lands on a line this card owns - on
+  // the household machine the foot-of-page sentence was lived with for two days and never
+  // once seen, and `act` now takes the state back after a failure as well as after a
+  // success, so the row's buttons go back to what the daemon says rather than what they
+  // were when the press happened.
   act(async()=>{ testing=out; b.disabled=true; b.nextElementSibling.hidden=false;
-   // The button goes up in the same beat as the click, because the daemon has not had a
-   // turn to say it yet; from the next redraw on, the row takes it from st.testing, which
-   // survives the table being rebuilt underneath it. And whatever becomes of the ask,
-   // this row has nothing left to stop: a test that failed part way is as finished as one
-   // that played all the way through.
    try{ return await api('/api/test',{output:out,media:$('#media').value?[$('#media').value]:[]}); }
-   catch(refused){ bad=refused.message; return null; }
-   finally{ testing=null; } },
-   ()=>{ if(bad){ $('#outswhy').textContent='not tested: '+out+': '+bad;
-    say('not tested: '+out+': '+bad,'err'); } }); });
+   catch(refused){ throw new Error('not tested: '+out+': '+refused.message); }
+   finally{ testing=null; } }); });
  // The ask goes to the output rather than to whatever is busy playing, because the
  // output is the thing making the sound. Nothing playing is not an error: it is the
  // honest answer to what was asked, and the schedule is untouched either way.
@@ -1200,7 +1217,10 @@ async function uploadOne(f){
  if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
  return j;
 }
-async function act(fn,after){ try{ await fn(); say('',''); if(after)await after(); await load(); }catch(e){ say(e.message,'err'); } }
+// A refusal changes what the daemon will let the next press do - a row it is holding, a
+// name it will not take twice - so the state is asked for after a failure as well as after
+// a success. Without that the buttons keep the shape they had before the ask that failed.
+async function act(fn,after){ try{ await fn(); say('',''); if(after)await after(); await load(); }catch(e){ say(e.message,'err'); await load(); } }
 // The position, said three ways: the numbers themselves, the towns this machine
 // knows with the way each of them lies, and - only if the profile asked for a map -
 // squares of somebody else's map, credited where they appear. The diagram is drawn
@@ -1461,18 +1481,16 @@ $('#scan').onclick=()=>act(async()=>{ SC=await api('/api/speakers?refresh=1'); }
    +((SC.found.boxes||[]).length)+' boxes','ok'));
 $('#upload').onclick=()=>act(async()=>{ up=await uploadFile(); },
  ()=>{ const a=up.added, bad=up.refused;
-      // The answer belongs where the hand already is. Measured on the household machine on
+      // The tag beside the button counts what happened - one in, two refused - and the
+      // sentence with the reasons goes through say, which puts it on a line this card owns
+      // as well as at the foot of the page. Measured on the household machine on
       // 2026-12-01: a recording refused because its name was already in the folder left the
       // tester looking at this row for a word about it and getting none, because the only
-      // word the page kept was the status line under the YAML box - three cards further
-      // down, which nobody reads after pressing a button up here. So the tag beside the
-      // button says what happened, and the line under it says why, in the red the page
-      // already uses for a refusal. The status line at the foot of the page keeps the same
-      // words for whoever reads that far.
+      // word the page kept was the status line under the YAML box, three cards further down,
+      // which nobody reads after pressing a button up here.
       $('#uploadsay').textContent=bad.length?(!a.length?'nothing added'
        :a.length+' in, '+bad.length+' refused')
        :(a.length==1?a[0].uploaded+' in media_dir':a.length+' recordings in media_dir');
-      $('#uploadwhy').textContent=bad.map(b=>'not added: '+b.name+': '+b.why).join('  ·  ');
       say((a.length?'added '+a.map(u=>u.uploaded).join(', ')
         +(a.some(u=>u.url)?' · a speaker can reach them at the media server':''):'')
        +(bad.length?(a.length?' · not added: ':'not added: ')

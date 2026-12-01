@@ -283,11 +283,14 @@ row it is holding, and that same word keeps the row's **test** button out of rea
 rooms have really let go — a stop press adds a five-second breath on top of that, so the next
 press cannot turn into a fresh recitation over the house. A receiver takes a few seconds
 longer than the ask to fall silent, so the page looks again twice inside that stretch instead
-of waiting for its minute refresh to notice. And anything the card refuses — a second test
-while one is still playing — is said on a line under that table, where the buttons are. The
-status line at the foot of the page repeats it, but the page is long enough that its foot is
-off the screen in a desk window as often as on a phone, so a card that answers only down there
-says nothing where the hand already is.
+of waiting for its minute refresh to notice. And every card answers about itself, on a line of
+its own under its controls: a refused test, a recording whose name was already in the folder, a
+rename that was not allowed, a profile that did not take. The status line at the foot of the
+page repeats the same words, but the page is long enough that its foot sits off the screen in a
+desk window as often as on a phone — on one machine a refusal was lived with for two days and
+never once seen — so a card that answers only down there says nothing where the hand already
+is. A card also forgets its last answer the moment it is asked again, so what is standing under
+a table is the answer to the last thing that table was asked.
 
 None of that needs a config file. Type numbers and press **check** to
 be told the nearest names and what clock they would keep, with nobody being asked

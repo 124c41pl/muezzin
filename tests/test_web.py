@@ -643,7 +643,8 @@ def test_the_page_has_room_for_the_three_new_answers(panel):
         assert f"<h2>{heading}</h2>" in html, f"no {heading} section"
     for id_ in ("preset", "asr", "applymethod", "overrides", "hijridays", "hijminus",
                 "hijplus", "sound", "applysound", "file", "upload", "scan", "found",
-                "scansay", "uploadsay", "uploadwhy", "outswhy"):
+                "scansay", "uploadsay", "uploadwhy", "outswhy", "evwhy", "wherewhy",
+                "methodwhy", "libwhy", "foundwhy"):
         assert f'id="{id_}"' in html, f"the page has no {id_}"
     assert "unknown: they did not answer" in html
     assert "still in force" in html
@@ -1204,26 +1205,18 @@ def test_a_refused_test_answers_on_the_card_it_was_refused_on(panel):
     """The tester has never once seen a refusal, and on 2026-12-01 said so about a second one.
     The daemon does refuse - a test is still playing, wait for it to finish - and the page does
     print it, into the single status line at the foot of the page. That is where the fault is:
-    the page is long, and by the time a browser window has the Outputs card in it the line is
-    off the screen below, at a desk as much as on a phone, so a refusal happens and nothing
-    seems to have been said. The card now answers inside itself, on a line under its own table,
-    and keeps the status line as well for whoever reads that far. The ask is caught where it is
-    made rather than left to throw, because a throw skips the state refresh that puts the row's
-    buttons back.
-    """
+    the page is long, and by the time a browser window has the Outputs card in it that line sits
+    off the screen below, at a desk as much as on a phone, so a refusal happens and nothing seems
+    to have been said. Which card answers where is the page-wide rule pinned by
+    test_every_card_keeps_its_own_answer_where_the_hand_is; what is specific to a test is that
+    the daemon's own sentence never says which row it meant, so the page has to name it."""
     web, _, _ = panel
     _, html = call(web.port, "/", raw=True)
-    assert '<div class="fine warn" id="outswhy"></div>' in html, \
-        "the Outputs card has no line of its own to refuse into"
     script = html.split("<script>", 1)[1]
     press = script[script.index("querySelectorAll('[data-test]')"):
                    script.index("querySelectorAll('[data-stop]')")]
-    assert "$('#outswhy').textContent='';" in press, \
-        "a test press leaves the last refusal standing under the table"
-    assert "catch(refused){ bad=refused.message" in press, \
-        "a refused test throws, which skips the refresh that re-arms the row"
-    assert "'not tested: '+out+': '+bad" in press, \
-        "the refusal is still said only at the foot of the page"
+    assert "catch(refused){ throw new Error('not tested: '+out+': '+refused.message); }" in press, \
+        "a refusal arrives in the daemon's words, which never name the row it was refused on"
 
 
 def test_the_page_leaves_the_table_alone_when_nothing_in_it_changed(panel):
@@ -2788,22 +2781,91 @@ def test_the_page_offers_exactly_the_recordings_the_daemon_accepts(panel):
 
 
 def test_a_refused_upload_answers_where_the_button_was(panel):
-    """On the household machine on 2026-12-01 a recording was offered twice. The daemon
-    refused the second one, as it must, and the tester saw no word of it anywhere: not in
-    the tag beside the button, which said only that nothing new was in the folder, and not
-    at the foot of the page either, three cards below the button that had been pressed,
-    where the sentence actually was. So the refusal is now said where the hand is, and this
-    pins both halves of that: a line of the picker's own, directly under it and wearing the
-    page's own warn class, carries the daemon's reason for every refused name, and the tag
-    beside the button counts what went in and what did not.
-    """
+    """On the household machine on 2026-12-01 a recording was offered twice. The daemon refused
+    the second one, as it must, and the tester saw no word of it anywhere: not in the tag beside
+    the button, which said only that nothing new was in the folder, and not at the foot of the
+    page either, three cards below the button that had been pressed, where the sentence actually
+    was. So this pins the two halves of the answer as it now reads. The tag beside the button
+    counts what went in and what did not, and the sentence naming every refused name with the
+    daemon's reason for it goes through the page's one route for an answer, which lays it on the
+    Sound card's own line as well as at the foot of the page. Nothing else writes that line: a
+    handler keeping its own private route into it is how an answer starts hiding again."""
     web, _, _ = panel
     _, html = call(web.port, "/", raw=True)
-    assert '<div class="fine warn" id="uploadwhy"></div>' in html, \
-        "the picker has no line of its own to refuse into"
-    assert "$('#uploadwhy').textContent=bad.map(b=>'not added: '+b.name+': '+b.why)" in html
     assert "'nothing added'" in html and "+' refused'" in html, \
         "the tag beside the button still has nothing to say about a refusal"
+    assert "+(bad.length?(a.length?' · not added: ':'not added: ')" in html, \
+        "a refused name is left out of what the card is told"
+    assert "+bad.map(b=>b.name+': '+b.why).join(' · '):''), bad.length?'err':'ok');" in html, \
+        "the daemon's reason for refusing a name never reaches the answer"
+    assert "$('#uploadwhy')" not in html, "a handler writes the card's line behind say's back"
+
+
+def test_every_card_keeps_its_own_answer_where_the_hand_is(panel):
+    """A page longer than the window hides what it says. On 2026-12-01 a refusal was pressed
+    three times on the household machine and the tester reported nothing at all - no red line at
+    the bottom of the page, no warning about a duplicate filename - because the page had put its
+    one sentence in the status line at the foot, below the Profile card, off the screen in a desk
+    window as readily as on a phone. Levels, renames, switches, an event added or removed and a
+    refused delete all answered there, out of sight of the control that asked. The answer is not a
+    shorter page: every card now carries one line of its own under its own controls, and an ask is
+    said there as well as at the foot. Which card to answer in is read from the control that was
+    pressed, so no handler has to remember it and none can get it wrong."""
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    cards = re.findall(r"<section[^>]*>(.*?)</section>", html, re.S)
+    assert len(cards) >= 7, "the page has fewer cards than this test has heard of"
+    lines = {}
+    for card in cards:
+        heading = re.search(r"<h2>([^<]*)", card)
+        assert heading, "a card on the page has no heading to tell it from the others"
+        name = heading.group(1).strip()
+        if name == "Profile":
+            assert 'id="msg"' in card, "the line at the foot of the page is no longer inside a card"
+            continue
+        own = re.findall(r'<div class="fine said" id="(\w+)">', card)
+        assert len(own) == 1, \
+            f"the {name} card has {len(own)} answer lines, where one was expected"
+        lines[name] = own[0]
+    assert set(lines) == {"Events", "Outputs", "Where", "Method", "Sound", "Recordings",
+                          "Speakers on the network"}, \
+        "a card gained or lost controls and nobody gave its answers a home"
+    assert html.count('class="fine said"') == len(lines), \
+        "an answer line is sitting outside every card, where nothing can route to it"
+    assert ".fine.said.err { color:var(--bad) }" in html, "a refusal inside a card is not red"
+    script = html.split("<script>", 1)[1]
+    assert "function saidline(el){ const s=el&&el.closest?el.closest('section'):null;" in script, \
+        "an answer is no longer routed by walking up from the thing that was pressed"
+    assert "document.addEventListener('click',noted,true);" in script, \
+        "the page never notices which control was pressed, so it cannot answer in its card"
+    assert "const d=saidline(lastask); if(d&&d!==m){ d.textContent=t;" in script, \
+        "an answer goes to one place only"
+
+
+def test_a_card_forgets_its_last_answer_when_it_is_asked_again(panel):
+    """A card's line is only honest while it is about the last thing that card was asked. A
+    refusal left standing under a table through three things going right there reads as a fresh
+    one, which is how this page came to be misread: the tester saw a row shut, took it for the
+    answer to the press they had just made, and pressed again. So a press or a change inside a
+    card wipes that card's line before the ask is even sent, and anything standing there
+    afterwards is an answer to that ask."""
+    _, html = call(panel[0].port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    noted = script[script.index("function noted(e){"):script.index("document.addEventListener")]
+    assert "lastask=e.target;" in noted, "the page does not remember which control was pressed"
+    assert "d.textContent=''; d.className='fine said';" in noted, \
+        "the card keeps answering an earlier ask while a new one is on its way"
+
+
+def test_a_refusal_asks_the_page_for_the_state_again(panel):
+    """A refusal is not a no-op. The daemon may be holding the row the press was aimed at, or may
+    already have the name the write was offering, and the page drew its buttons from the state as
+    it stood before the press. After a failure the page kept showing that older picture, so a row
+    stayed shut with nothing left to stop and the hand that pressed the dead button concluded the
+    page had hung. The words are said either way, and the state is asked for again either way."""
+    _, html = call(panel[0].port, "/", raw=True)
+    assert "}catch(e){ say(e.message,'err'); await load(); }" in html, \
+        "after a refusal the page goes on showing the buttons it drew before the press"
 
 
 # ---- who the page answers to, and in what order it says no ------------------
