@@ -643,7 +643,7 @@ def test_the_page_has_room_for_the_three_new_answers(panel):
         assert f"<h2>{heading}</h2>" in html, f"no {heading} section"
     for id_ in ("preset", "asr", "applymethod", "overrides", "hijridays", "hijminus",
                 "hijplus", "sound", "applysound", "file", "upload", "scan", "found",
-                "scansay", "uploadsay"):
+                "scansay", "uploadsay", "uploadwhy"):
         assert f'id="{id_}"' in html, f"the page has no {id_}"
     assert "unknown: they did not answer" in html
     assert "still in force" in html
@@ -2708,6 +2708,25 @@ def test_the_page_offers_exactly_the_recordings_the_daemon_accepts(panel):
     assert offered == set(AUDIO_SUFFIXES), (
         f"the file picker and the daemon disagree about "
         f"{sorted(offered ^ set(AUDIO_SUFFIXES))}")
+
+
+def test_a_refused_upload_answers_where_the_button_was(panel):
+    """On the household machine on 2026-12-01 a recording was offered twice. The daemon
+    refused the second one, as it must, and the tester saw no word of it anywhere: not in
+    the tag beside the button, which said only that nothing new was in the folder, and not
+    at the foot of the page either, three cards below the button that had been pressed,
+    where the sentence actually was. So the refusal is now said where the hand is, and this
+    pins both halves of that: a line of the picker's own, directly under it and wearing the
+    page's own warn class, carries the daemon's reason for every refused name, and the tag
+    beside the button counts what went in and what did not.
+    """
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    assert '<div class="fine warn" id="uploadwhy"></div>' in html, \
+        "the picker has no line of its own to refuse into"
+    assert "$('#uploadwhy').textContent=bad.map(b=>'not added: '+b.name+': '+b.why)" in html
+    assert "'nothing added'" in html and "+' refused'" in html, \
+        "the tag beside the button still has nothing to say about a refusal"
 
 
 # ---- who the page answers to, and in what order it says no ------------------

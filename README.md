@@ -181,8 +181,12 @@ event would have played, naming the folder it looked in.
 
 The page gives every prayer its own clip, plus a second column for Fridays, and a
 file picker that puts a new recording into `media_dir` (judged by its first bytes,
-and never overwriting a file that already exists). Before you assign one, press
-**hear it here** beside the list: that plays the clip out of the computer you are
+and never overwriting a file that already exists — and when a name is refused, for
+already being in the folder or for bytes that disagree with the suffix it wears, the
+reason is said in the line directly under the picker and not only in the status line at
+the foot of the page, which sits three cards below the button you just pressed). Before
+you assign one, press **play** beside the list: that plays the clip out of the computer
+you are
 looking at, at whatever level that computer is already at, and nothing on the
 network hears it — so you can compare recitations with the speakers silent. The
 level on your computer is yours to set and muezzin never touches it; a level in the

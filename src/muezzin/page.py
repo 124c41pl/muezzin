@@ -507,6 +507,7 @@ PAGE = ("""<!doctype html>
   <table id="soundtbl"><thead><tr><th>time</th><th></th><th>every day</th><th>Friday</th></tr></thead><tbody id="sound"></tbody></table>
   <div class="row"><button id="applysound">apply these clips</button><span class="tag" id="soundsay">nothing changed</span></div>
   <div class="row"><input type="file" id="file" multiple accept=".mp3,.m4a,.wav,.ogg,.oga,.flac,.aac,.opus,audio/*"><button id="upload">add</button><span class="tag" id="uploadsay"></span></div>
+  <div class="fine warn" id="uploadwhy"></div>
   <div class="row"><select id="preview"></select><button id="hear">play</button><button id="hush" disabled>pause</button><button id="halt" disabled>stop</button><input id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="how far into it you are"><span class="tag" id="hearsay">nothing playing</span></div>
   <details class="finefold" open><summary>more info</summary>
   <div class="fine">That plays in this browser, out of the computer this page is open on, at the level
@@ -1428,8 +1429,18 @@ $('#scan').onclick=()=>act(async()=>{ SC=await api('/api/speakers?refresh=1'); }
    +((SC.found.boxes||[]).length)+' boxes','ok'));
 $('#upload').onclick=()=>act(async()=>{ up=await uploadFile(); },
  ()=>{ const a=up.added, bad=up.refused;
-      $('#uploadsay').textContent=a.length?(a.length==1?a[0].uploaded+' in media_dir'
-       :a.length+' recordings in media_dir'):'nothing in media_dir';
+      // The answer belongs where the hand already is. Measured on the household machine on
+      // 2026-12-01: a recording refused because its name was already in the folder left the
+      // tester looking at this row for a word about it and getting none, because the only
+      // word the page kept was the status line under the YAML box - three cards further
+      // down, which nobody reads after pressing a button up here. So the tag beside the
+      // button says what happened, and the line under it says why, in the red the page
+      // already uses for a refusal. The status line at the foot of the page keeps the same
+      // words for whoever reads that far.
+      $('#uploadsay').textContent=bad.length?(!a.length?'nothing added'
+       :a.length+' in, '+bad.length+' refused')
+       :(a.length==1?a[0].uploaded+' in media_dir':a.length+' recordings in media_dir');
+      $('#uploadwhy').textContent=bad.map(b=>'not added: '+b.name+': '+b.why).join('  ·  ');
       say((a.length?'added '+a.map(u=>u.uploaded).join(', ')
         +(a.some(u=>u.url)?' · a speaker can reach them at the media server':''):'')
        +(bad.length?(a.length?' · not added: ':'not added: ')
