@@ -878,7 +878,7 @@ function render(){
   rest_row(out); b.textContent='stopping'; b.disabled=true;
   const tb=b.closest('td').querySelector('[data-test]'); if(tb) tb.disabled=true;
   act(async()=>{ sp=await api('/api/test/stop',{output:out}); },
-   ()=>{ say(sp.stopped.length()
+   ()=>{ say(sp.stopped.length
     ?('asked '+out+' to stop; that row rests for '+REST_MS/1000+' seconds, so the next press there cannot start a new call')
     :(out+' was not playing anything of ours; that row rests for '+REST_MS/1000+' seconds'),'ok');
     // The ask landing is not the same as the rooms having let go. A lookup and teardown on a

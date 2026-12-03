@@ -1436,6 +1436,32 @@ def test_the_page_looks_again_after_a_stop_rather_than_waiting_the_minute(panel)
     assert stop.count("setTimeout(") == 2, "a stop press queues more looks than it should"
 
 
+def test_the_stop_press_prints_its_sentence_instead_of_a_type_error(panel):
+    """The tester pressed **stop** on `r28`, 2026-12-03, and read `sp.stopped.length is not a
+    function` in red where the sentence about the stop was supposed to be. `length` is a
+    property in JavaScript, not a method, so the very first statement of the answer callback
+    threw: the daemon had already been asked and had answered, and the ask really worked, but
+    the page printed a type error instead of what it meant to say - and because the throw was
+    the first statement of that callback, the two re-looks this same callback queues, which
+    are the whole point of it, never ran either. The row-rest commit of 2026-11-28 put the
+    sentence in, so `r19` through `r28` all shipped it broken, and C17 had closed on `r18`,
+    before that commit existed, which is why nothing in these tests had seen it. Nothing here
+    can run the page's JavaScript, so the cheap thing that catches this class of mistake is to
+    refuse the call form anywhere in the script and to insist the stop sentence is built the
+    way the daemon's reply is actually shaped."""
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    assert ".length()" not in script, \
+        "something calls length as a function; it is a property, so that press throws"
+    stop = script[script.index("querySelectorAll('[data-stop]')"):
+                  script.index("querySelectorAll('.rename')")]
+    assert re.search(r"sp\.stopped\.length\s*\?", stop), \
+        "the stop sentence does not ask how many recordings the daemon named"
+    assert "asked '+out+' to stop" in stop and "was not playing anything of ours" in stop, \
+        "one of the two answers the stop press owes has no sentence to say it with"
+
+
 def test_a_refused_test_answers_on_the_card_it_was_refused_on(panel):
     """The tester has never once seen a refusal, and on 2026-12-01 said so about a second one.
     The daemon does refuse - a test is still playing, wait for it to finish - and the page does
