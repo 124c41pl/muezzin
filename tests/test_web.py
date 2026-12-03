@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -16,6 +17,7 @@ import pytest
 
 import muezzin
 from muezzin import RELEASE_FILE, geocode
+from muezzin import web as webmod
 from muezzin.cli import STARTER
 from muezzin.config import AUDIO_SUFFIXES, load_profile
 from muezzin.scheduler import PRAYER_KEYS, Runner
@@ -315,6 +317,159 @@ def test_a_valid_edit_is_saved_and_the_running_daemon_picks_it_up(panel):
     # validated the edit against
     assert st["config_text"] == edited
     assert st["config_path"].endswith("muezzin.yaml")
+
+
+def test_a_profile_the_operating_system_will_not_let_go_answers_with_words(panel, monkeypatch):
+    """On the household machine on 2026-12-01 the service was running as a named local account
+    and nothing on the page could be saved any more. Seven asks landed and the daemon answered
+    every one of them with the same bare 500, `something went wrong on the daemon; its log has
+    the detail`: four `POST /api/speaker/add` at 16:35:59, 16:36:05, 16:36:06 and 16:36:09, three
+    `POST /api/output/remove` at 16:36:12, 16:36:13 and 16:36:18, each one a
+    `PermissionError: [WinError 5] Access is denied` renaming
+    `C:\\ProgramData\\muezzin\\muezzin.yaml.<random>.webtmp` over `muezzin.yaml`. The account
+    could make its own copy beside the profile and could not displace the profile, which a
+    LocalSystem install had laid down and had granted everyone else read and execute. The
+    tester's words for that answer were buttons that "do not seem to do anything", and they were
+    fair: the file, the attempt and the reason were all in a log a person on a phone cannot
+    open. So a refused save comes back as a 400 naming the profile, the attempt and the
+    operating system's own words, on both of the two roads a person takes to that one door - the
+    YAML editor and a speaker's **use** button - and the profile is left exactly as it was. The
+    refusal is forced here rather than arranged: this test process is elevated, and a deny ACE
+    measured out on a scratch file here did not stop `os.replace` at all, so an ACL-shaped test
+    would only pass by accident on a machine like this one. The real ACL is row C20's to settle
+    on the machine that carries the named account."""
+    web, _, tmp_path = panel
+    profile_file = tmp_path / "muezzin.yaml"
+    before = profile_file.read_text(encoding="utf-8")
+    monkeypatch.setattr(webmod, "_replace_config", lambda tmp, path: (_ for _ in ()).throw(
+        PermissionError(5, "Access is denied", str(tmp), 5, None)))
+
+    _, st = call(web.port, "/api/state")
+    status, res = call(web.port, "/api/config", {"text": st["config_text"]})
+    assert status == 400, "an unwritable profile is not a broken daemon, and was answered as one"
+    message = res["error"]
+    assert "muezzin could not save the profile" in message, message
+    assert "muezzin.yaml" in message, "the sentence does not name the file to go and fix"
+    assert "Access is denied" in message and "Windows error 5" in message, \
+        "the operating system's own words are left out, and only the log has them"
+    assert "write access" in message and "the service" in message, \
+        "the person reading it is left with no move to make"
+    assert "webtmp" not in message, "a scratch filename is no use to anybody"
+    assert profile_file.read_text(encoding="utf-8") == before, "a refused save changed the file"
+    assert not list(tmp_path.glob("*.webtmp")), "the copy it could not move was left behind"
+
+    # The same door the Speakers card knocks on: a 400 with the reason, not a 500
+    # with a shrug, because it is a row's **use** button that reaches it first.
+    status, res = call(web.port, "/api/speaker/add", {"target": "Kitchen"})
+    assert status == 400 and "muezzin could not save the profile" in res["error"], res
+    assert profile_file.read_text(encoding="utf-8") == before
+
+    status, res = call(web.port, "/api/output/remove", {"name": "outbox"})
+    assert status == 400 and "Windows error 5" in res["error"], res
+    _, st = call(web.port, "/api/state")
+    assert st["outputs"], "the page is still serving after a save the operating system refused"
+
+
+@pytest.mark.skipif(sys.platform != "win32",
+                    reason="access rules on one file are a Windows idea")
+def test_a_save_leaves_alone_the_rights_somebody_else_put_on_the_profile(panel):
+    """The install grants the service the right to write its own profile, and an
+    ordinary save used to take that grant away again. Measured on the household
+    machine on 2026-12-02, minutes after `0.1.6-r26` was installed: the setup
+    logged `muezzin: the profile can now be replaced by whoever the service runs
+    as` and `icacls C:\\ProgramData\\muezzin\\muezzin.yaml` then read
+    `BUILTIN\\Users:(M)` above the inherited rules. Saves went through all
+    afternoon - `/api/speaker/add`, `/api/output/remove`, `/api/config`, each
+    `200`, each followed by `profile reloaded from ...` - and later in the same
+    afternoon that listing showed `BUILTIN\\Users:(M)` gone, with no error in any
+    log anywhere. Nothing had removed the rule: a save does not update the
+    profile, it retires it and moves a scratch copy into its place, and the
+    scratch copy carries its own rights, which are the defaults of the folder the
+    profile sits in. So every rule somebody else laid on the profile leaves with
+    the old file, and the one rule that matters most is the one an installer
+    lays. That machine did not notice, because the service's account also held
+    full control by inheritance; a machine relying on the granted rule alone
+    would have saved once and then met `muezzin could not save the profile`
+    forever, on the same build that had just promised it could.
+
+    The rule here is laid the way an installer lays one - explicit, on this one
+    file, for the Users group, and not inherited - because an inherited rule
+    would come back on its own and the test would pass for the wrong reason. The
+    assertion is that the rights text is word for word what it was after a save
+    that really changed the file."""
+    web, _, tmp_path = panel
+    profile_file = tmp_path / "muezzin.yaml"
+    # SYSTEM full, Administrators full, Users modify, creator owner full, and no
+    # inheritance: the shape a setup leaves behind, minus the inheritance that
+    # would hide the bug this is looking for.
+    granted = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x1201bf;;;BU)(A;;GA;;;CO)"
+    assert webmod._lay_a_rule_for_a_test(profile_file, granted), \
+        "this machine will not let a test lay an access rule, so it cannot say "\
+        "whether a save keeps one"
+
+    before = webmod._profile_rights(profile_file)
+    assert "BU" in before, f"the grant did not land: {before}"
+
+    _, st = call(web.port, "/api/state")
+    edited = st["config_text"].replace("preset: isna", "preset: qom")
+    assert edited != st["config_text"]
+    status, res = call(web.port, "/api/config", {"text": edited})
+    assert status == 200, res
+    assert "preset: qom" in profile_file.read_text(encoding="utf-8"), \
+        "the save did not happen, so the rights have not been tested"
+
+    after = webmod._profile_rights(profile_file)
+    assert after == before, (
+        "the save moved the profile's rights off the profile: it reads\n"
+        f"  {after}\nwhere the install left it\n  {before}")
+    assert "BU" in after, "the granted rule is gone, and the next save will fail"
+    assert not list(tmp_path.glob("*.webtmp")), "the copy it moved in was left behind"
+
+
+@pytest.mark.skipif(sys.platform != "win32",
+                    reason="access rules on one file are a Windows idea")
+def test_an_owner_a_service_cannot_take_does_not_take_the_rules_with_it(panel, caplog):
+    """A profile from the r25-era install is owned by SYSTEM, and the account
+    running muezzin cannot hand that ownership back. Windows lets an account set
+    a file's owner to itself, or to a group it belongs to, and to nothing else
+    without a privilege no service has - so when a save puts the profile's rights
+    back onto the file that arrived, the part it most wants to restore is the part
+    it may be refused, and the whole write would fail over it if the call asked
+    for all three parts at once. That is worth its own test because it is the
+    exact shape of the machine that started this: `C:\\ProgramData\\muezzin\\muezzin.yaml`
+    came from an install running as LocalSystem, and the service on it runs as
+    `s_muezzin`. The access list is what decides whether the next save works;
+    the owner is not. So the access list has to go back even when the owner
+    cannot, and the log has to say which half happened.
+
+    A machine that does hold the privilege - a developer's, running elevated -
+    would take the owner and this test has nothing to say, so it says so."""
+    web, _, tmp_path = panel
+    profile_file = tmp_path / "muezzin.yaml"
+    assert webmod._lay_a_rule_for_a_test(
+        profile_file, "D:P(A;;GA;;;SY)(A;;FA;;;CO)"), \
+        "this machine will not let a test lay an access rule, so it cannot say "\
+        "whether a save keeps one"
+
+    # The rights of a profile this program did not create: SYSTEM owns it, and
+    # the Users group holds the grant an installer laid. The rule under test is
+    # the grant, which is not on the file yet, so the only way it can appear is
+    # the access list going back on its own.
+    asked_for = "O:SYG:SYD:P(A;;GA;;;SY)(A;;0x1201bf;;;BU)(A;;FA;;;CO)"
+    assert "0x1201bf;;;BU" not in webmod._profile_rights(profile_file)
+    with caplog.at_level("WARNING"):
+        webmod._put_rights_back(profile_file, asked_for)
+    back = webmod._profile_rights(profile_file)
+    if "O:S-1-5-18" in back:
+        pytest.skip("this machine let the test hand ownership of the file to "
+                    "SYSTEM, so the refusal this test is about cannot be reached")
+
+    assert "0x1201bf;;;BU" in back, (
+        "the grant went missing along with the owner, and the next save will be "\
+        f"refused: {back}")
+    assert "owner" in caplog.text, (
+        "the access list went back without the owner and nothing said so: "
+        f"{caplog.text}")
 
 
 def test_a_read_only_panel_can_look_but_not_touch(tmp_path):

@@ -389,3 +389,45 @@ def test_the_wrapper_can_write_its_own_log_files_under_any_account():
     assert "uninsneveruninstall" in logs[0], \
         "an uninstall would take the log history away with the program that wrote it"
 
+
+def test_the_installer_lets_the_service_replace_its_own_profile():
+    r"""An account that can write beside the profile still cannot save it, because a save moves
+    a fresh copy **over** the old one and Windows asks for DELETE on the file being moved away.
+    Measured on the household machine on 2026-12-01, one upgrade after row C12 typed an account
+    and the next one carried it over: `PermissionError: [WinError 5] Access is denied` on
+    `C:\ProgramData\muezzin\muezzin.yaml.<random>.webtmp` -> `muezzin.yaml`, seven times between
+    **16:35:59** and **16:36:18** - four `POST /api/speaker/add`, three `POST /api/output/remove` -
+    all raised in `save_config`. That profile had been laid down in 2026-11 by an install running
+    as LocalSystem and grants everyone but its owner `BUILTIN\Users:(I)(RX)`, so on a machine
+    whose service ran as `.\s_muezzin` nothing on the page could be saved: not a speaker, not a
+    method, not the YAML editor, not the location's **write it**. The tester reported the buttons
+    as doing nothing, which is what a refused save looks like when the only word about it is a
+    sentence at the foot of a page four cards long. So the setup grants Modify on that one file
+    to the Users group - as a SID, because `Users` is not called `Users` on every Windows, and
+    icacls fails on a name it cannot resolve - before the account is written into the definition
+    and the service is registered, and it grants without `/inheritance:r`, because the rights
+    already on a household's profile are not this install's to throw away."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+
+    grant = re.search(r"(?ms)procedure GrantProfileRights\(const profilePath: String\);.*?"
+                      r"^procedure FindSources", setup)
+    assert grant, "the installer no longer grants any rights on the profile"
+    # Only the lines icacls and the wizard actually run: this file's prose explains
+    # what a replace-away asks Windows for, and an assertion over the prose would
+    # pass on a comment while the grant itself went missing.
+    body = "\n".join(line for line in grant.group(0).splitlines()
+                     if not line.strip().startswith("//"))
+    assert "icacls" in body and '*S-1-5-32-545:M' in body, \
+        "the grant is not the Users group as a SID, or is not Modify, which is what a " \
+        "replace-away needs"
+    assert "/inheritance" not in body, \
+        "the grant would strip rights the household's file already carries"
+    assert "FileExists(profilePath)" in body, \
+        "a machine with no profile is icacls'd anyway, and the log says nothing useful"
+
+    called = re.search(r"(?ms)GrantProfileRights\(profilePath\);.*?user := '';", setup)
+    assert called, "no install step grants rights on the profile, so the grant never happens"
+    assert "PutServiceAccount" not in called.group(0), \
+        "the rights are handed out after the account is written, so the service starts " \
+        "unable to save the file it was pointed at"
+

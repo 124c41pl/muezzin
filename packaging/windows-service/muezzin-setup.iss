@@ -490,6 +490,51 @@ begin
     Log('muezzin: could not write the account into ' + xmlPath);
 end;
 
+procedure GrantProfileRights(const profilePath: String);
+var
+  resultCode: Integer;
+begin
+  // The household's profile has to be a file the service can replace, whoever the
+  // service turns out to run as. Measured on the household machine on 2026-12-01,
+  // one upgrade later: the service was running as a named local account - row C12
+  // having typed it and then carried it over - and every write the page asked for
+  // died inside the daemon. `PermissionError: [WinError 5] Access is denied` on
+  // `C:\ProgramData\muezzin\muezzin.yaml.<random>.webtmp` -> `muezzin.yaml`, seven
+  // times between 16:35:59 and 16:36:18, four adds of a speaker and three removals,
+  // all raised in save_config. The account could create its own copy beside the
+  // profile; moving that copy OVER the profile asks Windows for DELETE on the
+  // profile itself, and this profile - laid down in 2026-11 by an install running
+  // as LocalSystem - grants everyone but its owner `ReadAndExecute`. On that
+  // machine not one thing on the page could be saved, and the page's only word was
+  // a sentence four cards below the button that had been pressed.
+  //
+  // The rights go on the file, not on the folder: the profile sits in a folder
+  // whose other contents are recordings and logs, and the one thing that has to be
+  // replaceable is the timetable. `*S-1-5-32-545` is the Users group written as its
+  // SID because this file may be compiled and run on a Windows that has no group
+  // called Users in its own language, and icacls fails on a name it cannot resolve.
+  // `M` is Modify - read, write and delete, which is what a replace-away asks for.
+  // An uninstall never reaches this folder, so the grant outlives the program, and
+  // the page the household logs into has no login of its own: whatever the house can
+  // already change through it, it can now also change through the service.
+  if not FileExists(profilePath) then
+  begin
+    Log('muezzin: no profile at ' + profilePath + '; nothing to grant rights on');
+    Exit;
+  end;
+  // One grant rule, added to whatever is already there: no /inheritance:r, because
+  // the file's existing rights belong to the household and this install did not
+  // make them.
+  if not Exec('icacls', '"' + profilePath + '" /grant "*S-1-5-32-545:M"', '',
+              SW_HIDE, ewWaitUntilTerminated, resultCode) then
+    Log('muezzin: icacls could not be run; the profile keeps the rights it came with')
+  else if resultCode <> 0 then
+    Log('muezzin: icacls left the profile alone (exit ' + IntToStr(resultCode) +
+        '); a named account may not be able to save it')
+  else
+    Log('muezzin: the profile can now be replaced by whoever the service runs as');
+end;
+
 procedure FindSources();
 var
   candidates: TArrayOfString;
@@ -871,6 +916,15 @@ begin
         ' - the page finishes it, and no later install rewrites it')
   else
     Log('muezzin: a profile is already there; init left it alone');
+
+  // Either way that file now gets rights for the account that is about to be
+  // asked to run the service. A starter written by this install is owned by
+  // whoever ran the setup; one that has been on the machine since an install
+  // that ran as LocalSystem belongs to that install's owner and grants everyone
+  // else read and execute. Both cases are the same repair, and doing it before
+  // the account is written below means the service starts able to save the file
+  // it was pointed at.
+  GrantProfileRights(profilePath);
 
   // The account, last of the three writes: what was typed wins; otherwise what
   // the previous install had, carried over; otherwise the shipped definition,

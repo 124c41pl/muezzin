@@ -517,6 +517,71 @@ No `targets:` means every enabled output. A config typo (`at: fagr`, a target
 that does not exist, an event with nothing to play) is rejected when the file is loaded,
 because the worst time to discover it is 5 am.
 
+### Saving a change back, and what it says when the file will not be written
+
+Everything the page writes goes through one door: the whole profile is re-rendered,
+written to a scratch copy beside the real file, loaded back and checked, and only then
+moved over the original. A line ending the file already uses is kept, and the copy
+inherits the original's modes, so a rename is one changed line and not a rewritten
+file.
+
+Moving it over the original is the one step an operating system can refuse, and on
+Windows it asks for more than write access to the folder: a move over an existing file
+needs DELETE on that file. That distinction cost a household its page on 2026-12-01.
+The service had been installed with a named account (row C12), the next upgrade carried
+that account over, and the profile it was pointed at had been laid down in 2026-11 by an
+install running as LocalSystem, which grants everyone but its owner read and execute.
+The service could write its scratch copy beside the profile and could not move it over
+the profile, so **nothing** on the page could be saved — a speaker, a method, the YAML
+editor, the location's **apply** — and the daemon answered all seven asks with the
+same 500, "something went wrong on the daemon; its log has the detail". The tester's
+words for that were buttons that "do not seem to do anything", which is a fair reading
+of a page whose only sentence about the refusal sits four cards below the button that
+was pressed.
+
+From **r25** two things are different. The installer grants Modify on that one file to
+the Users group — written as the group's SID, because `Users` is not spelled `Users` on
+every Windows — before it writes the account into the service definition, and it grants
+without touching the rights the file already carries; the grant is on the profile alone,
+not on the recordings or the logs beside it. And a save the operating system refuses
+comes back as a 400 that names the file, the step that failed and the system's own
+words, and the page lays that sentence in the card whose button was pressed:
+
+```
+muezzin could not save the profile at C:\ProgramData\muezzin\muezzin.yaml: it could not
+replace it with the copy muezzin had just written. The operating system said: Access is
+denied (Windows error 5): C:\ProgramData\muezzin\muezzin.yaml. The file is still as it
+was. Whoever runs muezzin needs write access to that file, so either give this program
+that access or run the service as an account that already has it, and press the button
+again.
+```
+
+The scratch copy's own name never appears there, for the same reason a refused YAML edit
+names your file rather than the parser's: `muezzin.yaml.yg0gojyt.webtmp` is not a name
+anybody can act on. The traceback still goes to the daemon's log, because whoever reads
+a log wants the whole call stack and whoever stands at the page wants a move to make.
+
+One more thing travels with that move, and it took a day to notice: the file that leaves
+is the one somebody laid rules on, and the one that arrives is the scratch copy, carrying
+the rights of the folder it was written in. So the grant the installer lays is gone again
+after the first save. On the household machine at 12:47 on 2026-12-02
+`icacls C:\ProgramData\muezzin\muezzin.yaml` listed `BUILTIN\Users:(M)` above the
+inherited rules; by 13:06 it did not, and no log anywhere said so. Nothing had removed
+the rule — the first save had, and each save after it removed it again. That machine did
+not notice, because the service's own account also holds full control by inheritance; a
+machine relying on that one grant would have saved once and then read `muezzin could not
+save the profile` forever, on the build that had just promised it could. A save now reads
+the profile's rights while the old file is still there and lays them on the file that
+arrives, and says in the log if it could not. The owner is the half a service often cannot
+hand back — a profile laid down by an install running as LocalSystem is owned by SYSTEM,
+and Windows only lets an account set an owner it is or belongs to — so when the whole
+descriptor is refused the access rules go back on their own, with one line in the log
+saying which half happened. `tests/test_web.py` lays the installer's
+rule on a scratch profile, saves through the page, and asks Windows what the profile's
+rights are afterwards. **r26** carries this loss; **r27** is the first build that does not,
+and on the machine where it went wrong the rule the setup granted is still on the profile
+after two saves through the page.
+
 ### The media folder is the library, and an event can draw from it
 
 There is no database of recordings and no copy of anything: what is in `media_dir` is

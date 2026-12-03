@@ -14,6 +14,7 @@ to visit from editing the profile - it is a guard, not access control.
 """
 from __future__ import annotations
 
+import ctypes
 import datetime as dt
 import http.server
 import json
@@ -21,11 +22,13 @@ import logging
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -180,6 +183,255 @@ def _asked_level(asked):
         raise ValueError(f"{level} is not a level: a speaker level is a number "
                          "between 0 and 1, like 0.6")
     return level
+
+
+# The three marks Windows uses to say which part of a file's security it is being
+# asked about, and the revision of the text form those parts travel in. The values
+# are fixed by the operating system and appear in every example of these calls
+# ever written; naming them here is what keeps the calls below readable.
+OWNER_SECURITY = 0x00000001
+GROUP_SECURITY = 0x00000002
+DACL_SECURITY = 0x00000004
+ALL_THE_RIGHTS = OWNER_SECURITY | GROUP_SECURITY | DACL_SECURITY
+SDDL_REVISION = 1
+
+
+def _profile_rights(path: Path) -> str | None:
+    r"""The rights on the profile, as text an operating system can put back.
+
+    Windows keeps a file's access rules in one object - the owner, the primary
+    group, and the access list - and the call for it takes the file's name:
+    `GetFileSecurityW` reads that object, `SetFileSecurityW` writes it. (The text
+    form, an SDDL string, is what `icacls` and every PowerShell example on the
+    internet show, and it is what a person reads in a bug report; going between
+    the two forms is what `Convert*SecurityDescriptor*` calls are for.)
+
+    The name of the file matters more than it sounds. The same job can be done
+    through an open handle, with `GetSecurityInfo`, and that version is the one
+    most code on the internet shows - and on the household machine it was tried on
+    on 2026-12-02 it answered `5`, refused, on a file the same process could open,
+    read and replace. Asking by name has no such snag, and needs no handle to
+    close afterwards.
+
+    None means there is nothing to put back, and the save goes ahead without it.
+    Everywhere that is not Windows has no such object on an ordinary file, and a
+    file whose rights cannot be read - a profile on a share, a caller with no
+    right to ask - is not ours to rewrite either.
+
+    Why this is worth two ctypes calls: a replace does not update a file, it
+    retires it, and what takes its place is muezzin's scratch copy with
+    muezzin's own rights, inherited from whatever folder the profile sits in.
+    Every rule somebody else laid on the profile goes with the old file, and the
+    rule an installer grants so the service can write its profile at all is the
+    most important rule anybody lays on it. On the household machine on
+    2026-12-02 that arrived as a mystery: `BUILTIN\Users:(M)` was on
+    `C:\ProgramData\muezzin\muezzin.yaml` after the r26 setup, ordinary saves went
+    through all afternoon, and the listing showed the rule gone afterwards with no
+    error anywhere - because the first save had quietly taken it off. The machine
+    did not notice, because the service's own account also held full control by
+    inheritance; a machine that was relying on that one rule would have met
+    `muezzin could not save the profile` the morning after its own first save.
+    """
+    windows = _windows_rights_calls()
+    if windows is None:
+        return None
+    advapi32 = windows.advapi32
+    # The first call is a question, not a request: pass no buffer, and Windows
+    # says how many bytes the answer would need.
+    needed = ctypes.c_uint32(0)
+    advapi32.GetFileSecurityW(str(path), ALL_THE_RIGHTS, None, 0,
+                              ctypes.byref(needed))
+    if not needed.value:
+        return None
+    buffer = ctypes.create_string_buffer(needed.value)
+    written = ctypes.c_uint32(0)
+    if not advapi32.GetFileSecurityW(str(path), ALL_THE_RIGHTS, buffer,
+                                     needed.value, ctypes.byref(written)):
+        return None
+    text = ctypes.c_wchar_p()
+    if not advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            buffer, SDDL_REVISION, ALL_THE_RIGHTS, ctypes.byref(text), None):
+        return None
+    rights = text.value
+    windows.kernel32.LocalFree(ctypes.cast(text, windows.handle))
+    return rights
+
+
+def _put_rights_back(path: Path, rights: str) -> None:
+    """Hand the profile the rights it had, after the replace moved a new file in.
+
+    Best effort by design, and loud when it fails: the save the person pressed a
+    button for has already happened by this point, and losing their change to
+    rescue a rule is the worse of the two mistakes. The profile that is left is
+    the one muezzin would have created itself, which is a profile the next
+    install's grant fixes, so the log says what to look at rather than leaving a
+    silent difference between the listing and the installer's promise.
+
+    The owner is the part a service often cannot hand back. Windows only lets an
+    account set an owner it is, or belongs to, and a profile laid down by an
+    install running as LocalSystem is owned by SYSTEM - which is exactly the
+    profile in this story. So the whole descriptor is tried first, and if Windows
+    refuses it the access list goes back on its own, because the access list is
+    what the incident was about and ownership is not what makes a save fail.
+    """
+    windows = _windows_rights_calls()
+    if windows is None:
+        return
+    advapi32 = windows.advapi32
+    descriptor = ctypes.c_void_p()
+    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            rights, SDDL_REVISION, ctypes.byref(descriptor), None):
+        log.warning("the profile at %s was saved but the access rules it had "
+                    "could not be read back as text; if muezzin later says it "
+                    "cannot save the profile, its rights need checking", path)
+        return
+    if not advapi32.SetFileSecurityW(str(path), ALL_THE_RIGHTS, descriptor):
+        said = windows.kernel32.GetLastError()
+        if not advapi32.SetFileSecurityW(str(path), DACL_SECURITY, descriptor):
+            windows.kernel32.LocalFree(descriptor)
+            log.warning("the profile at %s was saved but its access rules could "
+                        "not be put back (Windows said %d); if muezzin later says "
+                        "it cannot save the profile, its rights need checking",
+                        path, said)
+            return
+        windows.kernel32.LocalFree(descriptor)
+        log.warning("the profile at %s kept its access rules but not its owner "
+                    "(Windows said %d): whoever runs muezzin is not allowed to "
+                    "hand ownership of the file back to whoever had it", path, said)
+        return
+    windows.kernel32.LocalFree(descriptor)
+
+
+def _windows_rights_calls():
+    r"""The handful of Windows calls that read and write a file's access rules.
+
+    They live in one place for two reasons. A test needs to lay an access rule on
+    a scratch file and read it back, and a test running on any operating system
+    should not have to reach through this much ctypes to do it; and the argument
+    types matter enough that declaring them once, correctly, beats trusting each
+    caller to remember them. The buffer is where it bites: the object holding a
+    file's rights has no size until Windows has been asked for it, so the read is
+    two calls and one allocation, and passing a buffer the wrong size in the
+    second call is answered by a refusal that reads like a permissions problem.
+
+    Returns None anywhere that is not Windows, so a caller has one question to
+    ask. advapi32 owns the four security calls; kernel32 owns the memory those
+    calls hand back, which has to be handed back to it, and the number it keeps
+    for why a call was refused.
+    """
+    if sys.platform != "win32" or not hasattr(ctypes, "windll"):
+        return None
+    advapi32 = ctypes.windll.advapi32
+    kernel32 = ctypes.windll.kernel32
+    handle_type = ctypes.c_void_p
+    out_handle = ctypes.POINTER(ctypes.c_void_p)
+    size_type = ctypes.c_uint32
+    out_size = ctypes.POINTER(size_type)
+
+    advapi32.GetFileSecurityW.restype = ctypes.c_bool
+    advapi32.GetFileSecurityW.argtypes = [ctypes.c_wchar_p, size_type, handle_type,
+                                          size_type, out_size]
+    advapi32.SetFileSecurityW.restype = ctypes.c_bool
+    advapi32.SetFileSecurityW.argtypes = [ctypes.c_wchar_p, size_type, handle_type]
+    advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = ctypes.c_bool
+    advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        handle_type, size_type, size_type, ctypes.POINTER(ctypes.c_wchar_p),
+        handle_type]
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = ctypes.c_bool
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        ctypes.c_wchar_p, size_type, out_handle, handle_type]
+    kernel32.LocalFree.argtypes = [handle_type]
+    kernel32.GetLastError.argtypes = []
+    return SimpleNamespace(advapi32=advapi32, kernel32=kernel32,
+                           handle=handle_type)
+
+
+def _lay_a_rule_for_a_test(path: Path, rule: str) -> bool:
+    """Put an access rule on a file the way `icacls` would, from inside a test.
+
+    Only a test has any use for this, so it is named for that: the point is a
+    rule no ordinary file would ever have - the Users group allowed to change one
+    particular file - which is what an installer grants, and what a save must
+    not quietly take away. It answers whether it managed, rather than raising, so
+    the test that cannot do it on the machine it is running on can say so and be
+    skipped instead of failing over a thing Windows refused to let the test set
+    up.
+    """
+    windows = _windows_rights_calls()
+    if windows is None:
+        return False
+    security = ctypes.c_void_p()
+    if not windows.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            rule, SDDL_REVISION, ctypes.byref(security), None):
+        return False
+    laid = windows.advapi32.SetFileSecurityW(str(path), DACL_SECURITY, security)
+    windows.kernel32.LocalFree(security)
+    return bool(laid)
+
+
+def _replace_config(tmp: Path, path: Path) -> None:
+    r"""Move the written copy over the profile, keeping the profile's rights.
+
+    A seam rather than a habit: `os.replace` is the one call in a save that the
+    operating system can refuse over a file it will not let go of, and a test has
+    to be able to refuse it without pretending to be somebody else.
+
+    Worth knowing what Windows asks of the target: a move over an existing file
+    needs DELETE on that file, not merely write in its folder. On the household
+    machine on 2026-12-01 the service ran as a named local account, could create
+    its own copy beside the profile, and was refused here seven times over -
+    `PermissionError: [WinError 5] Access is denied` on
+    `C:\ProgramData\muezzin\muezzin.yaml.<random>.webtmp` -> `muezzin.yaml` -
+    because the profile had been laid down by an earlier install running as
+    LocalSystem and gave everyone but its owner read and execute.
+
+    And what the move takes with it: the file that leaves is the one somebody may
+    have laid rules on, and the one that arrives is muezzin's scratch copy with
+    the rights of the folder it was made in. The fix for the paragraph above - an
+    installer granting the service the right to replace its own profile - was
+    therefore undone by the first save afterwards, silently. Hence the two lines
+    below the move: read the rights while the old file is still there, put them on
+    the new one. `_profile_rights` says why that is worth the ctypes.
+    """
+    rights = _profile_rights(path)
+    os.replace(tmp, path)
+    if rights is not None:
+        _put_rights_back(path, rights)
+
+
+def _save_refused(path: Path, attempted: str, exc: OSError) -> ValueError:
+    """The sentence for a save the operating system would not carry out.
+
+    The daemon's log gets the traceback, which is the right thing for whoever
+    reads a log; a person standing at the page needs the file, the thing that was
+    tried, and what the operating system actually said. On 2026-12-01 seven
+    profile writes on an installed machine came back as the bare 500 - "something
+    went wrong on the daemon; its log has the detail" - and the tester's words
+    for that were buttons that "do not seem to do anything": a name they could
+    not see, a reason they could not see, and a log file they had no way to open
+    from a phone.
+
+    A permission refusal is spelled from the operating system's own words rather
+    than from the exception's, because `PermissionError`'s string names the two
+    files a replace was juggling - and a scratch name like
+    `muezzin.yaml.yg0gojyt.webtmp` is nobody's to read, the same reason a refused
+    YAML edit is made to name the person's file instead. Other refusals - a full
+    disk, a volume that went away - keep the exception's words, because there is
+    no scratch name in them to hide and their message is the useful part.
+    """
+    if isinstance(exc, PermissionError):
+        detail = exc.strerror or "it was denied access"
+        if getattr(exc, "winerror", None):
+            detail = f"{detail} (Windows error {exc.winerror})"
+        detail = f"{detail}: {path}"
+    else:
+        detail = str(exc)
+    return ValueError(
+        f"muezzin could not save the profile at {path}: it could not {attempted}. "
+        f"The operating system said: {detail}. The file is still as it was. Whoever "
+        f"runs muezzin needs write access to that file, so either give this "
+        f"program that access or run the service as an account that already has "
+        f"it, and press the button again.")
 
 
 class WebPanel:
@@ -658,34 +910,49 @@ class WebPanel:
                              "write the values out, or edit the file and press reload")
         # The lock is taken first and held across the whole change, so this is the
         # only door through which the file moves.
+        #
+        # Everything inside this try is a file the daemon is trying to make the
+        # household's, and the operating system can refuse any of it on rights.
+        # An OSError leaving this function arrives at the page as a bare 500 and
+        # reads as a broken program; it is turned into a sentence naming the file,
+        # the attempt and the OS's own words instead.
         with self.lock, self.saving:
-            if path.exists() and b"\r\n" in path.read_bytes():
-                # A browser sends LF. A profile that already uses CRLF - the
-                # usual thing when it is checked out on Windows - keeps its line
-                # endings, so renaming a speaker is one changed line in git
-                # instead of the whole file.
-                data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-            fd, name = tempfile.mkstemp(dir=str(path.parent or "."),
-                                        prefix=path.name + ".", suffix=".webtmp")
-            tmp = Path(name)
             try:
-                with os.fdopen(fd, "wb") as fh:
-                    fh.write(data)                          # no newline translation
+                if path.exists() and b"\r\n" in path.read_bytes():
+                    # A browser sends LF. A profile that already uses CRLF - the
+                    # usual thing when it is checked out on Windows - keeps its
+                    # line endings, so renaming a speaker is one changed line in
+                    # git instead of the whole file.
+                    data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                fd, name = tempfile.mkstemp(dir=str(path.parent or "."),
+                                            prefix=path.name + ".", suffix=".webtmp")
+                tmp = Path(name)
                 try:
-                    load_profile(tmp)
-                except (KeyError, ValueError, TypeError, yaml.YAMLError) as exc:
-                    # name the file the person is editing, not our scratch copy.
-                    # A YAML parse error says '<unicode string>', which tells them
-                    # nothing about which of their own files to go and fix.
-                    message = str(exc).replace(str(tmp), str(path))
-                    raise ValueError(message.replace("<unicode string>", path.name)) from None
-                if path.exists():
-                    shutil.copymode(str(path), str(tmp))   # keep the file's modes
-                # replace(), not write_text(): a crash or a full disk mid-write
-                # must leave the old profile intact, not a half-written YAML
-                os.replace(tmp, path)
-            finally:
-                tmp.unlink(missing_ok=True)             # already gone if the move won
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(data)                      # no newline translation
+                    try:
+                        load_profile(tmp)
+                    except (KeyError, ValueError, TypeError, yaml.YAMLError) as exc:
+                        # name the file the person is editing, not our scratch copy.
+                        # A YAML parse error says '<unicode string>', which tells them
+                        # nothing about which of their own files to go and fix.
+                        message = str(exc).replace(str(tmp), str(path))
+                        raise ValueError(message.replace("<unicode string>", path.name)) from None
+                    if path.exists():
+                        shutil.copymode(str(path), str(tmp))   # keep the file's modes
+                    # _replace_config, not write_text(): a crash or a full disk
+                    # mid-write must leave the old profile intact, not a
+                    # half-written YAML
+                    _replace_config(tmp, path)
+                finally:
+                    tmp.unlink(missing_ok=True)         # already gone if the move won
+            except PermissionError as exc:
+                raise _save_refused(path, "replace it with the copy muezzin had just written",
+                                    exc) from None
+            except OSError as exc:
+                # A copy that never got made has no name worth printing, so this
+                # one speaks through the exception's own words.
+                raise _save_refused(path, "write a new copy beside it", exc) from None
             # re-read from the real path, not the scratch copy we validated: the
             # daemon must end up running exactly what is on disk, with the right
             # path on it (the page reads that file back to show you the editor).
