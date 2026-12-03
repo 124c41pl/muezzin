@@ -310,7 +310,7 @@ ask and it is yours to decide. When the answer is a street rather than a door, p
 the road, and a mark a kilometre off moves a prayer time by under a second, so it is
 the street that has to be right rather than the dot. Clicking the map from scratch does
 the same thing, refills the two boxes above it and redraws the dial of nearby towns —
-and still changes nothing on disk until **write it**, because a click is a look. Speakers work
+and still changes nothing on disk until **apply**, because a click is a look. Speakers work
 the same way: **look again**, **use**, and a name you type into the row. The YAML is
 still the only thing that persists, and every write is validated before it lands,
 but it is a window rather than a prerequisite.

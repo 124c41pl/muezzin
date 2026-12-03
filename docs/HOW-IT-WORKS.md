@@ -381,7 +381,7 @@ as wide as the squares in it.
 
 Clicking that map is a look, not a write. It moves the mark, refills the latitude and
 longitude boxes and redraws the dial of nearby towns from the numbers, and the profile
-changes only when **write it** is pressed. Two reasons: a click is easy to make by
+changes only when **apply** is pressed. Two reasons: a click is easy to make by
 accident, and the position a household settles on is the one thing that should be
 deliberate, because every time in this program is downstream of it.
 
