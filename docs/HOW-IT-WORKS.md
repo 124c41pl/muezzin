@@ -633,7 +633,13 @@ column and its button are where a name gets put onto an event, taking one back o
 of YAML you can edit in the card below, and the delete says which event is in the way when one
 would be left behind. `POST /api/library/hold`
 writes the switch into `library: exclude:` — into the profile, because the drawing reads
-the profile, so a hold kept as page state would be forgotten by the next Fajr.
+the profile, so a hold kept as page state would be forgotten by the next Fajr. When the
+last name comes off that list, whether the switch let it go or a delete took it, the list
+leaves the file altogether, and `library:` leaves with it if nothing else is written under
+it. A list that has run empty says only that nothing is held back, which is what having no
+list says, and a row like that is one nobody can undo from the page: pressed on the
+household machine on 2026-12-03, putting every recording back into the drawing left
+`library:` sitting over `exclude: []` where the file had carried neither line before.
 `POST /api/library/insert` appends a recording to the end of one event's playlist, which
 is where a dua after the adhan goes, and the answer says the order out loud.
 `POST /api/library/delete` refuses while any event still holds the name — `dua.mp3 is

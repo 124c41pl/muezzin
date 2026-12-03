@@ -2620,8 +2620,9 @@ def test_a_hold_whose_file_is_gone_is_listed_and_can_be_let_go(tmp_path):
 def test_holding_a_recording_out_of_the_drawing_lands_in_the_profile(panel):
     """The hold has to be a line in the file, because the drawing reads the file: a
     checkbox that lived only in the page would be forgotten the next time an event drew
-    at random, which is the next morning. Letting go leaves an empty list rather than a
-    key with nothing under it, which is what a person would have written by hand."""
+    at random, which is the next morning. Letting a name go leaves the rest of the list
+    written the same way it was found; what happens when the list runs out of names is the
+    next test's business, because an empty list says no more than no list at all."""
     web, _, tmp_path = panel
     status, reply = call(web.port, "/api/library/hold", {"name": "dua.mp3", "excluded": True})
     assert status == 200, reply
@@ -2641,6 +2642,54 @@ def test_holding_a_recording_out_of_the_drawing_lands_in_the_profile(panel):
     assert status == 200 and reply.get("unchanged") is True, \
         "pressing a switch that is already where you want it writes nothing"
     assert "exclude: [fajr.mp3]" in (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+
+
+def test_the_last_name_let_go_takes_the_hold_list_and_its_heading_with_it(panel):
+    """Pressed on the household machine on 2026-12-03, with every recording in the folder
+    held out to see what an empty drawing answers: once they were all put back, the profile
+    carried `library:` sitting over `exclude: []` where it had carried neither line before.
+    Nothing on the page takes a row like that out, so a household that tries the page's
+    edges ends up with a file it cannot read back to how it started, and a line the next
+    release would have to explain to itself."""
+    web, _, tmp_path = panel
+    for name in ("dua.mp3", "fajr.mp3"):
+        assert call(web.port, "/api/library/hold", {"name": name, "excluded": True})[0] == 200
+    assert "exclude: [dua.mp3, fajr.mp3]" in (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    for name in ("dua.mp3", "fajr.mp3"):
+        status, reply = call(web.port, "/api/library/hold",
+                             {"name": name, "excluded": False})
+        assert status == 200, reply
+    assert reply["held_back"] == [], "the switch that let the last name go says so"
+    text = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    assert "exclude" not in text and "library" not in text, text
+    _, st = call(web.port, "/api/state")
+    assert all(not r["excluded"] for r in st["media_library"]), \
+        "the switches are back where a person left them, not stuck"
+    assert st["media_files"] == ["dua.mp3", "fajr.mp3"], "letting go deleted nothing"
+    assert sorted(web.runner.profile.random_picks(2)) == ["dua.mp3", "fajr.mp3"], \
+        "the daemon already running can draw both again"
+
+
+def test_a_hold_list_written_one_name_to_a_line_empties_the_same_way(tmp_path):
+    """A person who keeps the hold list in a text editor writes the names one to a line,
+    which is the shape the format suggests. Letting the last of them go from the page has
+    to leave the same file the page leaves for a list it wrote itself, or one press means
+    two different things depending on who wrote the list first."""
+    profile, _ = profile_for(tmp_path, BASE + "\nlibrary:\n  exclude:\n    - dua.mp3\n")
+    runner = Runner(profile)
+    web = WebPanel(runner, port=0)
+    web.start()
+    try:
+        status, reply = call(web.port, "/api/library/hold",
+                             {"name": "dua.mp3", "excluded": False})
+        assert status == 200 and reply["held_back"] == [], reply
+        text = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+        assert "exclude" not in text and "library" not in text, text
+        assert "fajr.mp3" in text, "the events above the block were not disturbed"
+        load_profile(tmp_path / "muezzin.yaml")
+    finally:
+        web.stop()
+        runner.shutdown()
 
 
 def test_a_hold_from_the_page_reaches_the_daemon_that_is_running(panel):
@@ -2704,7 +2753,10 @@ def test_a_recording_nothing_plays_can_be_deleted_and_the_listing_follows(panel)
 def test_deleting_a_recording_lets_its_hold_go_with_it(panel):
     """A hold is a name, and a name with no file behind it can never mean anything again.
     Leaving it in the profile would be a line about a recording that does not exist, with
-    nothing left to explain why it was ever written."""
+    nothing left to explain why it was ever written. This is also the case that used to
+    leave `exclude: []` behind - see the test above about the last name let go, which is
+    what the household machine was left holding on 2026-12-03: a list whose last name has
+    gone has nothing left to list, and neither has the word written over it."""
     web, _, tmp_path = panel
     status, _ = post_raw(web.port, "/api/media/upload?name=spare.mp3", b"ID3\x03fake")
     assert status == 200
@@ -2714,7 +2766,9 @@ def test_deleting_a_recording_lets_its_hold_go_with_it(panel):
     assert "exclude: [spare.mp3]" in text, text
     status, reply = call(web.port, "/api/library/delete", {"name": "spare.mp3"})
     assert status == 200 and reply["was_held_back"] is True, reply
-    assert "exclude: []" in (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    after = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    assert "exclude" not in after and "library" not in after, \
+        "the list went with the name, and the heading over it went with the list"
 
 
 def test_putting_a_recording_on_an_event_adds_it_after_what_it_already_plays(panel):

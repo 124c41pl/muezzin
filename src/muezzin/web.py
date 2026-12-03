@@ -1401,9 +1401,17 @@ class WebPanel:
             wanted = sorted(set(held) | {name}) if excluded else [h for h in held if h != name]
             if wanted == held:
                 return {"name": name, "excluded": excluded, "unchanged": True}
-            if yamledit.find_block(text, "library") is None:
-                text = yamledit.set_block(text, "library", [])
-            saved = self.save_config(yamledit.set_in_block(text, "library", {"exclude": wanted}))
+            if wanted:
+                if yamledit.find_block(text, "library") is None:
+                    text = yamledit.set_block(text, "library", [])
+                text = yamledit.set_in_block(text, "library", {"exclude": wanted})
+            else:
+                # The last name is back in the drawing, so the list has nothing left to
+                # say and the block written around it has nothing left to hold. Leaving
+                # `exclude: []` behind is what the household machine was left with on
+                # 2026-12-03, and no control on the page could take it back out.
+                text = yamledit.drop_block_field(text, "library", "exclude")
+            saved = self.save_config(text)
         saved["name"] = name
         saved["excluded"] = excluded
         saved["held_back"] = wanted
@@ -1430,8 +1438,12 @@ class WebPanel:
         with self._editing() as text:
             held = [str(h) for h in (yamledit.block_list(text, "library", "exclude") or [])]
             if name in held:
-                self.save_config(yamledit.set_in_block(text, "library",
-                                                       {"exclude": [h for h in held if h != name]}))
+                rest = [h for h in held if h != name]
+                if rest:
+                    text = yamledit.set_in_block(text, "library", {"exclude": rest})
+                else:
+                    text = yamledit.drop_block_field(text, "library", "exclude")
+                self.save_config(text)
         try:
             full.unlink()
         except FileNotFoundError:

@@ -367,6 +367,89 @@ def set_in_block(text, key, edits):
     return "".join(lines)
 
 
+def drop_block_field(text: str, key: str, field: str) -> str:
+    """Take one field out of a block, and the block too if that field was all it held.
+
+    A list that has run empty says only that nothing is held back, which is what no
+    line at all already says. Left in place it is a line a person reads and cannot
+    explain, and nothing on the page takes it away - on the household machine on
+    2026-12-03, releasing the last recording that had been held out left `library:`
+    sitting over `exclude: []` with no button anywhere to get back to the file as it
+    started. So the field goes, and a block left with nothing of its own goes with it,
+    heading and all, rather than leaving a word over an empty page. What a person
+    annotated in that block stays: removing a field has never been permission to
+    remove the words written around it, the same rule `drop_field` keeps nearby.
+
+    A block written on one line (`library: {exclude: [x]}`) is re-rendered as lines
+    when the field comes out of it, which is the shape the page writes anyway.
+    """
+    found = find_block(text, key)
+    if found is None:
+        return text
+    lines = _split(text)
+    start, end = found
+    if lines[start].split(":", 1)[1].strip().startswith("{"):
+        try:
+            parsed = (yaml.safe_load("\n".join(lines[start:end])) or {}).get(key) or {}
+        except yaml.YAMLError:
+            return text
+        if not isinstance(parsed, dict) or field not in parsed:
+            return text
+        rest = {name: value for name, value in parsed.items() if name != field}
+        if not rest:
+            return _drop_block_head(text, key)
+        body = [f"  {name}: {scalar(value)}" for name, value in rest.items()]
+        return "\n".join(lines[:start] + [lines[start].split(":", 1)[0] + ":"]
+                         + body + lines[end:])
+    own, at = None, None
+    for i in range(start + 1, end):
+        raw = lines[i]
+        body = raw.lstrip(" \t")
+        if not body.strip() or body.startswith("#"):
+            continue                       # a commented field is not a field
+        lead = len(raw) - len(body)
+        if own is None:
+            own = lead
+        if lead == own and re.match(_kpat(field) + r":(\s|$)", body):
+            at = i
+            break
+    if at is None:
+        return text
+    stop = at + 1
+    while stop < end:
+        body = lines[stop].lstrip(" \t")
+        if not body.strip():
+            stop += 1
+            continue
+        if not body.startswith("#") and len(lines[stop]) - len(body) <= own:
+            break                          # the next field of the same block
+        stop += 1                          # the value's own lines, and notes on them
+    kept = "\n".join(lines[:at] + lines[stop:])
+    if block_fields(kept, key):
+        return kept
+    return _drop_block_head(kept, key)
+
+
+def _drop_block_head(text: str, key: str) -> str:
+    """Take the block's own line out, and leave whatever a person wrote inside it.
+
+    A heading with no field under it is a word pointing at an empty page, and that is
+    exactly the line the household machine was left holding on 2026-12-03: `library:`
+    over nothing once its only list had gone. Anything annotated in the block stays,
+    because removing a field has never been permission to remove the words around it -
+    the same rule `drop_field` already keeps, a few lines above.
+    """
+    found = find_block(text, key)
+    if found is None:
+        return text
+    lines = _split(text)
+    start, end = found
+    body = lines[:start] + lines[start + 1:end] + lines[end:]
+    while body and not body[-1].strip():
+        body.pop()
+    return "\n".join(body) + "\n"
+
+
 def set_scalar(text, key, value):
     """Keep the trailing comment, the way set_in_block already does."""
     found = find_block(text, key)

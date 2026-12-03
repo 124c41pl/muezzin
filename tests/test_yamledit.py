@@ -574,3 +574,38 @@ def test_dropping_a_field_that_is_not_there_changes_nothing():
     field; a second pass over a file that no longer holds it must be a no-op."""
     text = 'events:\n  - name: fajr-adhan\n    at: fajr\n    media: [fajr.mp3]\n'
     assert ye.drop_field(text, "events", 0, "random") == text
+
+
+def test_a_block_field_with_nothing_left_around_it_takes_the_heading_with_it():
+    """`library:` exists to hold one list, so once that list is gone the word over it is
+    a heading pointing at an empty page, and the blank line that set the block apart
+    would leave the file ending in an empty line it never asked for. Measured on the
+    household machine on 2026-12-03: releasing the last recording that had been held out
+    of the drawing left `library:` over `exclude: []`, and no control on the page can
+    take it back out. A block with a second field in it keeps that field, and a note a
+    person wrote stays, as it does for `drop_field` above."""
+    held = ('events:\n  - name: maghrib-dua\n    at: maghrib\n'
+            '\nlibrary:\n  exclude:\n    - one.mp3\n    - two.mp3\n')
+    assert ye.drop_block_field(held, "library", "exclude") == \
+        'events:\n  - name: maghrib-dua\n    at: maghrib\n', "the list, the heading, the gap"
+
+    noted = held.replace('  exclude:', '  # nobody wants these at 5 am\n  exclude:')
+    after = ye.drop_block_field(noted, "library", "exclude")
+    assert "exclude" not in after and "library:" not in after
+    assert "# nobody wants these at 5 am" in after, "the note outlives the line again"
+
+    two = 'library:\n  exclude: [one.mp3]\n  window: 5\n'
+    assert ye.drop_block_field(two, "library", "exclude") == 'library:\n  window: 5\n'
+
+    flow = 'location: {latitude: 1, longitude: 2}\nlibrary: {exclude: [one.mp3]}\n'
+    assert ye.drop_block_field(flow, "library", "exclude") == \
+        'location: {latitude: 1, longitude: 2}\n'
+
+    plain = 'location: {latitude: 1, longitude: 2}\n'
+    assert ye.drop_block_field(plain, "library", "exclude") == plain, \
+        "a file with no such block is left exactly as it was found"
+
+    dos = 'location: {latitude: 1, longitude: 2}\r\n\r\nlibrary:\r\n  exclude: []\r\n'
+    assert ye.drop_block_field(dos, "library", "exclude") == \
+        'location: {latitude: 1, longitude: 2}\r\n', \
+        "the file a Windows service writes keeps its own line endings"
