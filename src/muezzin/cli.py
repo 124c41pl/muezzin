@@ -258,7 +258,10 @@ def _fmt(h):
         day, h = "+1", h - 24.0
     elif h < 0:
         day, h = "-1", h + 24.0
-    m = int(round((h % 1) * 60))
+    # Nearest minute, halves up: the same rule `scheduler.printed_minute` applies to an
+    # instant, so a table row and the appointment line for that call cannot name two
+    # minutes. `round()` would send an exact half-minute whichever way its float landed.
+    m = int((h % 1) * 60 + 0.5)
     if m == 60:
         # 23.9999 rounds up to a whole hour: the clock rolls over to 00:00 and the
         # day marker has to follow it, or the table says today at midnight
@@ -725,7 +728,7 @@ def cmd_next(profile: Profile, days: int) -> int:
     """Show what the daemon would actually do: events, wall clock, targets, media."""
     from zoneinfo import ZoneInfo
 
-    from .scheduler import lead_of, upcoming
+    from .scheduler import lead_of, printed_minute, upcoming
 
     rows = upcoming(profile, days=days)
     tz = profile.location.timezone
@@ -753,8 +756,11 @@ def cmd_next(profile: Profile, days: int) -> int:
         picks = " ".join(sev.event.media)
         if sev.event.random:
             picks = (picks + " + " if picks else "") + f"{sev.event.random} at random"
-        print(f"{sev.when:%a %d %b %H:%M}  {sev.event.name:<16} -> {names}{note}"
-              f"   [{picks}]")
+        # The same minute the table prints for this call, not the raw instant: a row
+        # naming 16:48 beside a table row naming 16:49 left a person choosing which one
+        # to listen for.
+        print(f"{printed_minute(sev.when):%a %d %b %H:%M}  {sev.event.name:<16}"
+              f" -> {names}{note}   [{picks}]")
     return 0
 
 

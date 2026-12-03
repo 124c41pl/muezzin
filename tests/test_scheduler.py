@@ -14,7 +14,7 @@ import pytest
 from muezzin import calc
 from muezzin.config import load_profile
 from muezzin.scheduler import (PRAYER_KEYS, ScheduledEvent, _wall_clock, clock_hours,
-                               events_for_date, upcoming)
+                               events_for_date, printed_minute, upcoming)
 
 # 2026-11-09 is a Monday; 2026-11-10 is a Tuesday.
 MONDAY = dt.date(2026, 11, 9)
@@ -1028,4 +1028,74 @@ def test_the_line_the_daemon_opens_with_says_which_build_it_is(tmp_path, caplog)
             f"the daemon opens without saying which build it is: {caplog.messages[0]!r}"
     finally:
         runner.shutdown()
+
+
+def test_an_appointment_is_named_by_the_minute_it_is_nearest_to():
+    """A6, measured in a real house on 2026-12-03: maghrib's moment fell at 16:48:52, so
+    the page's prayer table printed 16:49 while the page's own list of what is coming
+    printed 16:48. One profile, one screen, two minutes, and nothing on it saying which
+    minute the rooms would start making noise in. A table has always rounded a decimal
+    hour; an appointment line used to cut the seconds off instead. Both say the nearest
+    minute now, and this is the reading of that minute kept honest about hours and days.
+    """
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("America/New_York")
+    at = dt.datetime(2026, 12, 3, 16, 48, 52, tzinfo=zone)
+    assert printed_minute(at).strftime("%H:%M") == "16:49"
+    assert printed_minute(at.replace(second=29)).strftime("%H:%M") == "16:48"
+    # Exactly on the half-minute goes up, whichever way a float happened to land: true
+    # night on this same day fell at 23:28:30.6 and the tables were saying 23:29.
+    assert printed_minute(at.replace(minute=28, second=30)).strftime("%H:%M") == "16:29"
+    # The nearest minute can be in the next hour, and for a late isha the next day: 16:59:41
+    # is a five o'clock call, and 23:59:41 belongs to tomorrow's date.
+    next_hour = at.replace(minute=59, second=41)
+    next_day = dt.datetime(2026, 12, 3, 23, 59, 41, tzinfo=zone)
+    assert printed_minute(next_hour).strftime("%H:%M") == "17:00"
+    moved = printed_minute(next_day)
+    assert (moved.day, moved.strftime("%H:%M")) == (4, "00:00")
+    for moment in (at, next_hour, next_day):
+        shifted = (printed_minute(moment) - moment).total_seconds()
+        assert abs(shifted) <= 30.0, "a reading moved the call it was meant to describe"
+
+
+def test_the_table_and_the_appointment_line_cannot_name_two_minutes_for_one_call():
+    """The disagreement was between two surfaces, so the pin goes between two surfaces: for
+    every prayer a table row prints, that row's minute is the minute the appointment line
+    prints, and the table's day marker agrees with the date the line lands on. Sweeping
+    ordinary days and one where the zone moved its own clock, and counting so the sweep
+    cannot quietly stop covering the cases that used to disagree - a moment whose seconds
+    reached 30, like this house's maghrib at :52 on 2026-12-03.
+    """
+    from muezzin import cli, web
+
+    swept = 0
+    half_past = 0
+    for loc, day, preset in ((ERIE, dt.date(2026, 12, 3), "isna"),
+                             (ERIE, dt.date(2026, 6, 21), "isna"),
+                             (SANTIAGO, dt.date(2026, 9, 5), "isna"),
+                             (SANTIAGO, dt.date(2026, 12, 21), "isna")):
+        times = calc.compute_times(loc, day, calc.PRESETS[preset])
+        hours = clock_hours(times, loc.timezone)
+        for key in PRAYER_KEYS:
+            raw = getattr(times, key, None)
+            if raw is None or key not in hours:
+                continue
+            swept += 1
+            when = _wall_clock(day, raw, loc.timezone, times.utc_offset_hours)
+            half_past += 1 if when.second * 1_000_000 + when.microsecond >= 30_000_000 else 0
+            line = printed_minute(when)
+            table = cli._fmt(hours[key])
+            # The page's own table is the other half of the original pair.
+            assert web._fmt(hours[key])[:5] == table[:5], f"{loc.timezone} {day} {key}"
+            assert line.strftime("%H:%M") == table[:5], (
+                f"{loc.timezone} {day} {key}: a table row says {table} while the "
+                f"appointment line says {line.strftime('%H:%M')}")
+            marker = "+" if "+1" in table else "-" if "-1" in table else ""
+            off = (line.date() - day).days
+            assert marker == ("+" if off > 0 else "-" if off < 0 else ""), (
+                f"{loc.timezone} {day} {key}: the table marks it {table!r} but the line "
+                f"lands on {line.date()}")
+    assert swept > 20, f"the sweep stopped covering days: {swept} rows"
+    assert half_past > 4, f"the sweep stopped reaching the half-minute cases: {half_past}"
 

@@ -116,6 +116,34 @@ def clock_hours(times: calc.PrayerTimes, tzname: str) -> dict:
     return out
 
 
+def printed_minute(when: dt.datetime) -> dt.datetime:
+    """The minute to tell a person about, taken from the instant the speakers sound at.
+
+    Most of what a person reads about an appointment is a decimal hour that has been
+    through `clock_hours` and rounded to the nearest minute: the page's prayer table,
+    `muezzin times`. The appointment lines used to print the instant itself with `%H:%M`,
+    which cuts the seconds off instead of rounding them, so one screen could name the same
+    call by two different minutes. Measured on 2026-12-03: this house's maghrib fell at
+    16:48:52, the page's own table said 16:49 and the page's own list of what is coming
+    said 16:48, with nothing on the screen to say which minute to listen for. Which minute
+    a call belongs to is not a thing a person should have to work out, so every appointment
+    that gets printed or put in the page's state comes through here.
+
+    The rule is the one the tables use, spelled out: the nearest minute, and a moment
+    sitting on the half-minute belongs to the minute after it. `cli._fmt` and `web._fmt`
+    now say the same thing about the decimal hours `clock_hours` hands them, because the
+    float there used to decide which way an exact half-minute went: on that same day true
+    night fell at 23:28:30.6, the tables said 23:29 and rounding the instant carefully
+    said 23:28, which is how this was caught. The instant itself is left alone: the
+    recording is still handed to the speakers a few seconds ahead of it, and lateness is
+    still measured against the true moment.
+    """
+    base = when.replace(second=0, microsecond=0)
+    if when.second * 1_000_000 + when.microsecond >= 30_000_000:
+        return base + dt.timedelta(minutes=1)
+    return base
+
+
 def _day_names_to_index(names: Iterable[str]) -> set[int]:
     table = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
     return {table[str(n).lower()[:3]] for n in names}
@@ -642,7 +670,8 @@ class Runner:
                 left.append(sev)
             elif sev.when <= now:
                 log.info("%s at %s was dealt with already; not saying it again",
-                         sev.event.name, sev.when.strftime("%Y-%m-%d %H:%M %Z"))
+                         sev.event.name,
+                         printed_minute(sev.when).strftime("%Y-%m-%d %H:%M %Z"))
         return left
 
     def _still_worth_saying(self, sev: ScheduledEvent, now=None) -> bool:
@@ -691,7 +720,7 @@ class Runner:
             delay = (start - dt.datetime.now(dt.timezone.utc)).total_seconds()
             if delay >= 0:
                 log.info("next: %s at %s (%.0f min%s)", sev.event.name,
-                         sev.when.strftime("%Y-%m-%d %H:%M %Z"), delay / 60.0,
+                         printed_minute(sev.when).strftime("%Y-%m-%d %H:%M %Z"), delay / 60.0,
                          f", handed to the speakers {lead:g} s early" if lead > 0 else "")
                 while delay > 0:
                     if self._sleep(min(delay, 3600.0), generation):
@@ -707,7 +736,7 @@ class Runner:
                 # Late enough that playing it would say something untrue about the
                 # time, so say so loudly rather than pretend nothing happened.
                 log.error("%s was due at %s and the speakers were still busy: skipped",
-                          sev.event.name, sev.when.strftime("%H:%M"))
+                          sev.event.name, printed_minute(sev.when).strftime("%H:%M"))
                 self._note_settled(sev)
                 continue
             self._note_said(sev)

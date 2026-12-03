@@ -39,7 +39,7 @@ from .backends import KINDS, call_level, lead_for, scan_speakers
 from .config import (AUDIO_SUFFIXES, MAX_RANDOM_PICKS, STARTER_LATITUDE, STARTER_LONGITUDE,
                      STARTER_TIMEZONE, load_profile, uses_starter_location, valid_host)
 from .page import PAGE
-from .scheduler import PRAYER_KEYS, Runner, clock_hours, upcoming
+from .scheduler import PRAYER_KEYS, Runner, clock_hours, printed_minute, upcoming
 
 log = logging.getLogger("muezzin.web")
 
@@ -127,7 +127,10 @@ def _fmt(hours) -> str:
     elif hours < 0:
         day, hours = " -1", hours + 24.0
     h = int(hours)
-    m = int(round((hours - h) * 60))
+    # Nearest minute, halves up - the same rule `scheduler.printed_minute` uses for the
+    # instant a call is actually handed over at, so the table row here and the "what is
+    # coming" row below cannot name two different minutes for one appointment.
+    m = int((hours - h) * 60 + 0.5)
     if m == 60:
         h, m = h + 1, 0
         if h == 24:                      # 23:59.6 rounds up into tomorrow, so mark it
@@ -576,8 +579,12 @@ class WebPanel:
         next_events = []
         for sev in upcoming(p, now, days=2):
             ev = sev.event
-            next_events.append({"when": sev.when.strftime("%a %d %b %H:%M"),
-                                "date": sev.when.date().isoformat(),
+            # One rounding for the whole row. A call whose moment falls at 23:59:30 is put
+            # at 00:00 by the table, so its own date field has to move with it or the page
+            # files tonight's late isha under today and tomorrow's under the day before.
+            stamp = printed_minute(sev.when)
+            next_events.append({"when": stamp.strftime("%a %d %b %H:%M"),
+                                "date": stamp.date().isoformat(),
                                 "name": ev.name,
                                 "at": ev.at,
                                 "offset_min": ev.offset_min,
