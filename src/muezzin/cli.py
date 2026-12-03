@@ -6,6 +6,7 @@ import datetime as dt
 import errno
 import logging
 import os
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -774,6 +775,37 @@ def panel_address(host: str, port: int, read_only: bool) -> str:
     return where
 
 
+def stop_on_sigterm() -> None:
+    """Let SIGTERM end a long run the way Ctrl-C already ends it.
+
+    Measured on the published 0.1.6 container image on 2026-12-03: `docker stop`
+    waited out its whole 30 second grace and came back exited 137, which is the
+    SIGKILL Docker sends when nothing stopped in time. The entrypoint is not at
+    fault - it execs, and `/proc/1/comm` inside the container reads `muezzin`, so
+    the daemon is PID 1 - but PID 1 is the one process that is not given the
+    default action for a signal it has no handler for. Pressing the signals by
+    hand on the same container said it plainly: SIGTERM left it running, SIGINT
+    ended it with exit code 0. So `docker stop`, `docker compose down` and a
+    container restart waited ten seconds by default and then cut the adhan off
+    mid-play, with nothing in the log to say why.
+
+    Raising KeyboardInterrupt from the handler takes the stop path Ctrl-C is
+    already on: the panel and the media server are let go of, "stopping" is
+    printed, and the exit code is the one a supervisor reads as asked for.
+    """
+
+    def stop(_signum, _frame):
+        raise KeyboardInterrupt
+
+    try:
+        signal.signal(signal.SIGTERM, stop)
+    except (ValueError, OSError):
+        # No handler can be set outside the main thread, and a platform without
+        # the signal has nothing to set it on. A Windows service is stopped by
+        # the service control manager, which does not send this signal at all.
+        pass
+
+
 def cmd_daemon(config_path: Path, web_port=None, read_only: bool = False,
                allow_hosts: tuple[str, ...] = ()) -> int:
     from .scheduler import Runner
@@ -806,6 +838,9 @@ def cmd_daemon(config_path: Path, web_port=None, read_only: bool = False,
     if panel:
         host = runner.media.host_ip if runner.media else "127.0.0.1"
         print(f"control panel: {panel_address(host, panel.port, read_only)}")
+    # Put in only now: a stop asked for before the ports are bound has nothing
+    # yet to let go of, and this is the loop the stop is meant to leave.
+    stop_on_sigterm()
     try:
         runner.run_forever()
     except KeyboardInterrupt:
@@ -849,6 +884,7 @@ def cmd_web(config_path: Path, port: int, read_only: bool,
     print(f"muezzin {release_version()}: {profile.params.label} at http://{host}:{panel.port}"
           f"{' (read-only)' if read_only else ''}")
     print("no scheduler here - use `muezzin daemon --web` to also play the adhan")
+    stop_on_sigterm()
     try:
         panel.serve_forever()
     except KeyboardInterrupt:

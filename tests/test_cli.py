@@ -3,11 +3,12 @@ on rather than a stack trace."""
 from __future__ import annotations
 
 import errno
+import signal
 import socket
 
 import pytest
 
-from muezzin import cli, net, web
+from muezzin import cli, net, scheduler, web
 from muezzin.cli import STARTER, _fmt, main, panel_address, starter_warnings
 from muezzin.config import load_profile
 
@@ -441,3 +442,59 @@ def test_the_second_container_on_a_machine_is_told_what_it_clashed_into(tmp_path
     err = capsys.readouterr().err
     assert "control panel" in err and "MUEZZIN_WEB_PORT" in err, err
     assert "Traceback" not in err, "two containers on one machine is a normal day, not a crash"
+
+
+def test_sigterm_raises_the_stop_ctrl_c_is_already_on():
+    """Measured on the published ghcr.io/124c41pl/muezzin:0.1.6 image on
+    2026-12-03: `docker stop -t 30` took 30.34 s and the container came back
+    exited (137), which is the SIGKILL Docker sends when nothing stopped in time,
+    and `docker kill --signal=TERM` left a fresh container running with nothing new
+    in its log while `--signal=INT` ended the same container with exit code 0. The
+    entrypoint execs - its bytes in the image match the repo's copy - and
+    /proc/1/comm inside the container reads `muezzin`, so the daemon is PID 1, and
+    PID 1 is the one process that is not handed the default action for a signal it
+    has no handler for. Nothing in src/muezzin named SIGTERM at all that day, so
+    every `docker stop`, `docker compose down` and container restart waited the
+    default ten seconds and then cut the adhan off mid-play with no sentence in the
+    log to say why. The fix joins the path Ctrl-C already takes, so this asks that
+    the handler raise what that path catches."""
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        cli.stop_on_sigterm()
+        handler = signal.getsignal(signal.SIGTERM)
+        assert handler is not before, "the long run has to put its own stop in place"
+        assert callable(handler)
+        with pytest.raises(KeyboardInterrupt):
+            handler(signal.SIGTERM, None)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
+def test_both_long_runs_put_the_stop_before_the_loop_they_mean_to_leave(tmp_path, monkeypatch,
+                                                                       capsys):
+    """A handler installed after the loop has started is one nobody reaches, and
+    one installed before the ports are bound has nothing yet to let go of. So both
+    long runs - the daemon, and the page on its own - ask for the stop directly
+    before the loop they are meant to be stopped out of. Neither run is reached by a
+    real SIGTERM in a test on Windows, where the signal is not sent, so what is
+    checked here is that each run asks once, with a handler that stops the way
+    Ctrl-C does, and that the run still gets to the end of itself after that."""
+    path = _starter(tmp_path)
+    seen = []
+    real_signal = signal.signal          # the finally has to put the handler back
+    monkeypatch.setattr(signal, "signal", lambda signum, handler: seen.append((signum, handler)))
+    monkeypatch.setattr(scheduler.Runner, "run_forever", lambda self: None)
+    monkeypatch.setattr(web.WebPanel, "serve_forever", lambda self: None)
+    monkeypatch.setenv("MUEZZIN_HTTP_PORT", "0")       # the household daemon has 8010
+    try:
+        assert main(["daemon", "-c", str(path), "--web", "0"]) == 0
+        assert main(["web", "-c", str(path), "--port", "0"]) == 0
+    finally:
+        real_signal(signal.SIGTERM, signal.SIG_DFL)
+    term = [handler for signum, handler in seen if signum == signal.SIGTERM]
+    assert len(term) == 2, f"the daemon and the page each ask once, saw {len(term)}"
+    for handler in term:
+        with pytest.raises(KeyboardInterrupt):
+            handler(signal.SIGTERM, None)
+    assert "control panel:" in capsys.readouterr().out, "the daemon still says where its page is"
+
