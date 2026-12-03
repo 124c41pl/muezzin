@@ -611,6 +611,20 @@ anything would leave the recording playing. An event that names nothing and draw
 nothing is refused at load time, and an event that asks for more than the folder can
 offer plays what the folder has and says how short it was, rather than going quiet.
 
+A test can draw from that pool too. Until 2026-12-02 the drawing was audible only at the
+minute a prayer fired, and no test button could reach it - which is not a moment you can
+stand in front of a speaker for. The picker at the bottom of the Outputs card now offers
+**(one at random from the library)** above its recordings, and pressing **test** on a
+speaker's row with that choice sends the ask to `Panel.test_play` with `draw: 1`, which
+goes through the same `Profile.random_picks` the schedule uses: the same folder, the same
+`library: exclude:` list, and one recording, because how many drawings a moment wants is
+that prayer's own line in the profile while a test is one person by one speaker listening
+for one thing. Naming a recording and asking for a draw in the same ask is refused rather
+than guessed. What was picked goes back in `played` and up on the page by name, since a
+recitation nobody has heard arriving out of a speaker is a question on its own otherwise,
+and a folder with nothing to draw - empty, or every recording held out - answers in words
+instead of leaving a silent speaker and a log line nobody is reading.
+
 The page has a card for that folder rather than a form for it: **Recordings in the
 folder** lists every file `media_dir` holds, and beside each row a **Random** switch and
 an **Event** column — a dropdown naming an event, an **add to** that puts the recording on

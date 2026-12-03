@@ -457,6 +457,7 @@ PAGE = ("""<!doctype html>
   <div class="fine">The level is what muezzin asks a speaker for the moment it starts playing, so a test comes out at the same loudness as an adhan instead of at whatever the room happened to be left at. It is muezzin's to ask only of a speaker it casts to: the level of the computer running this program, or of a box on the LAN, belongs to whoever is sitting at that machine, and this page never touches it. A speaker with nothing written in the profile is asked for 50%. A row whose target is a speaker group is several rooms wearing one name, and a group has no level of its own that anybody hears: the number written there is what every room inside it is asked for while a call is playing, and each room goes back to wherever its owner had left it the moment the call ends. Rooms at levels of their own - the kitchen at 50% while the study stays at 40% - get a slider of their own on the line under the group's row, which writes one members: line per room into the profile; a room with no line of its own is asked for the group's number. One prayer can want different numbers from the rest of the day, and that goes under the prayer rather than here: see the levels line in the Sound card.</div>
   </details>
   <div class="row"><select id="media"></select><span class="tag" id="mediaurl"></span></div>
+  <div class="fine">What a row's <b>test</b> button sends: the recording chosen just above, or - with <b>(one at random from the library)</b> - one recording picked by the same drawing a prayer uses at its time, which is the whole media folder except what the Recordings card holds back. Either way the page says out loud what the speaker was sent.</div>
  </section>
  <section class="wide"><h2>Where</h2>
   <div class="row"><label>latitude <input id="lat" type="number" step="any" size="10"></label>
@@ -845,6 +846,7 @@ function render(){
  // its own handler - one selector, one meaning.
  document.querySelectorAll('.switch[data-name]').forEach(b=>b.onclick=()=>act(()=>api('/api/output',{name:b.dataset.name,enabled:b.getAttribute('aria-checked')!=='true'})));
  document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const out=b.dataset.test;
+  const picked=$('#media').value, drew=(picked==='random'); let heard=null;
   // The button goes up in the same beat as the click, because the daemon has not had a turn
   // to say it yet; from the next redraw on, the row takes it from st.testing, which survives
   // the table being rebuilt underneath it. And whatever becomes of the ask, this row has
@@ -856,9 +858,14 @@ function render(){
   // success, so the row's buttons go back to what the daemon says rather than what they
   // were when the press happened.
   act(async()=>{ testing=out; b.disabled=true; b.nextElementSibling.hidden=false;
-   try{ return await api('/api/test',{output:out,media:$('#media').value?[$('#media').value]:[]}); }
+   try{ const j=await api('/api/test',{output:out, draw:drew?1:0,
+     media:(drew||!picked)?[]:[picked]});
+    if(drew&&j.played) heard=j.played.join(' + '); return j; }
    catch(refused){ throw new Error('not tested: '+out+': '+refused.message); }
-   finally{ testing=null; } }); });
+   finally{ testing=null; } },
+   // The log names what the drawing handed out, and so does the page: a recording nobody
+   // has ever heard arriving out of a speaker is a question on its own otherwise.
+   ()=>{ if(heard) say('the drawing picked '+heard+' for that test on '+out,'ok'); }); });
  // The ask goes to the output rather than to whatever is busy playing, because the
  // output is the thing making the sound. Nothing playing is not an error: it is the
  // honest answer to what was asked, and the schedule is untouched either way.
@@ -889,7 +896,13 @@ function render(){
   act(async()=>{ rn=await api('/api/output/rename',{from:was,to:to}); },
    ()=>say('now called '+rn.renamed+(rn.events_rewritten.length?', and '+rn.events_rewritten.join(', ')+' asks for it by the new name':', and no event named it yet'),'ok')); });
  const pick=$('#media'), want=pick.value;
- pick.innerHTML=st.media_files.map(f=>`<option>${esc(f)}</option>`).join('')||'<option value="">(no audio in media_dir)</option>';
+ // The first choice asks the drawing instead of naming a recording, and it appears only when
+ // there is a pool to draw from: an empty folder would promise a recording and give nothing
+ // but a sentence about itself.
+ pick.innerHTML=(st.media_files.length
+  ?'<option value="random">(one at random from the library)</option>':'')
+  +st.media_files.map(f=>`<option>${esc(f)}</option>`).join('')
+  ||'<option value="">(no audio in media_dir)</option>';
  if(want&&[...pick.options].some(o=>o.value===want)) pick.value=want;
  const pv=$('#preview'), pvwant=pv.value;
  pv.innerHTML=st.media_files.map(f=>`<option>${esc(f)}</option>`).join('')||'<option value="">(no audio in media_dir)</option>';

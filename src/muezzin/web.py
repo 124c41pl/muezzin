@@ -841,7 +841,46 @@ class WebPanel:
                 raise ValueError(f"{item} is outside media_dir ({root}); "
                                  f"put the file there and pick it from the list")
 
-    def test_play(self, name: str, media: list[str]) -> dict:
+    def _draw_from_library(self, count: int) -> list[str]:
+        """What the random drawing would hand out right now, or words about why it cannot.
+
+        This is the schedule's own picker, not a second one: `library()` is the media
+        folder and `library: exclude:` holds names out of the draw, so a test hears the
+        same pool a prayer would hear at its time. A folder that is empty, or one whose
+        every recording is held back, is an answer the person at the page needs in words -
+        otherwise the test is a speaker that stays quiet and a log nobody is looking at.
+        """
+        profile = self.runner.profile
+        picked = profile.random_picks(count)
+        if picked:
+            log.info("test drew %d from the library: %s", len(picked), ", ".join(picked))
+            return picked
+        in_folder = len(profile.library())
+        raise ValueError(
+            f"the drawing had nothing to pick in {profile.media_dir}: "
+            + (f"all {in_folder} recording(s) there are held out of the drawing"
+               if in_folder else "there are no recordings in it to draw from"))
+
+    def test_play(self, name: str, media: list[str], draw: object = 0) -> dict:
+        """Play something through one output now, because someone wants to hear it.
+
+        `draw` is what the page sends when the person did not choose a recording but asked
+        what the random drawing would give them - which is the one thing a test could not
+        do before 2026-12-02, leaving the drawing audible only at the moment a prayer
+        fired. It goes through `_draw_from_library`, so the same exclusions apply, and it
+        answers with the name it picked in `played` so the page can say what came out.
+        One recording at a time: how many a prayer draws is that prayer's own business in
+        the profile, and a test is one person listening for one thing.
+        """
+        draws = self._draw_count(draw)
+        if draws:
+            if draws != 1:
+                raise ValueError("a test draws one recording at a time; how many a prayer "
+                                 "draws is written under that prayer")
+            if media:
+                raise ValueError("a test plays either the recordings you named or one the "
+                                 "library draws, not both at once")
+            media = self._draw_from_library(1)
         if not media:
             raise ValueError("no media file chosen")
         self._inside_media_dir(media)
@@ -864,6 +903,17 @@ class WebPanel:
             self.testing_on = None
             self.testing.release()
         return {"played": media, "output": name}
+
+    @staticmethod
+    def _draw_count(raw: object) -> int:
+        """How many recordings the `draw` field asks for, said in words if it is not a number."""
+        if raw in (None, "", 0, False):
+            return 0
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"'draw' of {raw!r} is not a number of recordings; the page "
+                             "asks for 1, which is one recording picked for you") from None
 
     def stop_test(self, payload: dict) -> dict:
         """End what one output is playing right now.
@@ -2324,7 +2374,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self._json(self.panel.toggle_output(str(body["name"]), bool(body["enabled"])))
             elif self.path == "/api/test":
                 self._json(self.panel.test_play(str(body["output"]),
-                                                [str(m) for m in (body.get("media") or [])]))
+                                                [str(m) for m in (body.get("media") or [])],
+                                                body.get("draw")))
             elif self.path == "/api/test/stop":
                 self._json(self.panel.stop_test(body))
             elif self.path == "/api/config":

@@ -253,6 +253,34 @@ def test_a_test_play_really_reaches_the_output(panel):
     assert (out / "fajr.mp3").read_bytes() == b"ID3\x03fake"
 
 
+def test_a_test_can_ask_the_library_for_one_recording(panel):
+    """The drawing has always belonged to an event, so a test had nothing to draw from and the
+    random choice was only ever audible at the moment a prayer fired - which is not a time you
+    can stand in front of a speaker to listen to. Asking for a draw now goes through the same
+    picker the schedule uses, hands out exactly one recording, and really reaches the output."""
+    web, out, _ = panel
+    status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 1})
+    assert status == 200, res
+    assert len(res["played"]) == 1, "a test draws one recording, not a playlist"
+    assert res["played"][0] in ("fajr.mp3", "dua.mp3"), res["played"]
+    assert (out / res["played"][0]).read_bytes() == b"ID3\x03fake", "the draw never reached the output"
+
+
+def test_a_drawn_test_never_reaches_what_the_library_holds_back(panel):
+    """`library: exclude:` is how a recording stays out of the drawing without being deleted,
+    because "do not play this by accident" and "I do not have this any more" are different
+    intentions. A test is the one place a held-back recording could slip out through a press,
+    so it goes through the same picker and the same exclusions as a prayer."""
+    web, _, _ = panel
+    _, st = call(web.port, "/api/state")
+    status, res = call(web.port, "/api/config",
+                       {"text": st["config_text"] + "library:\n  exclude: [fajr.mp3]\n"})
+    assert status == 200, res
+    for _ in range(8):
+        status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 1})
+        assert status == 200 and res["played"] == ["dua.mp3"], res
+
+
 def test_disabling_an_output_silences_it_and_re_enabling_restores_it(panel):
     web, out, _ = panel
     status, res = call(web.port, "/api/output", {"name": "outbox", "enabled": False})
@@ -269,6 +297,58 @@ def test_disabling_an_output_silences_it_and_re_enabling_restores_it(panel):
     status, _ = call(web.port, "/api/test", {"output": "outbox", "media": ["dua.mp3"]})
     assert status == 200
     assert (out / "dua.mp3").exists()
+
+
+def test_a_draw_with_nothing_to_draw_says_so(panel):
+    """Two ways the pool can be empty, and both need words rather than a speaker that stays
+    quiet: a folder with no recordings in it at all, and a folder where every recording in it
+    is held out of the drawing. The first is a fresh install that has not been given audio
+    yet, which is the state a person is most likely to press the button in."""
+    web, _, _ = panel
+    _, st = call(web.port, "/api/state")
+    status, res = call(web.port, "/api/config",
+                       {"text": st["config_text"] + "library:\n  exclude: [fajr.mp3, dua.mp3]\n"})
+    assert status == 200, res
+    status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 1})
+    assert status == 400 and "held out" in res["error"], res
+
+    _, st = call(web.port, "/api/state")
+    status, res = call(web.port, "/api/config",
+                       {"text": st["config_text"].replace("media_dir: media", "media_dir: nothing_here")})
+    assert status == 200, res
+    status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 1})
+    assert status == 400 and "no recordings" in res["error"], res
+
+
+def test_a_test_refuses_to_draw_and_name_at_the_same_time(panel):
+    """A named recording and a drawing in one ask means one of the two, and which one it means
+    decides what comes out of the speaker - so the answer says the ask is two asks instead of
+    guessing. The count is refused too: how many recordings a prayer draws is that prayer's own
+    line in the profile, and a test is one person listening for one thing. And a `draw` that is
+    not a number is a sentence back, not a traceback."""
+    web, _, _ = panel
+    status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 1, "media": ["fajr.mp3"]})
+    assert status == 400 and "not both" in res["error"], res
+    status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 3})
+    assert status == 400 and "one recording at a time" in res["error"], res
+    status, res = call(web.port, "/api/test", {"output": "outbox", "draw": "yes please"})
+    assert status == 400 and "not a number" in res["error"], res
+
+
+def test_the_test_picker_offers_the_drawing_and_says_what_it_picked(panel):
+    """The ask has to be findable at the page and its answer audible in words: the picker
+    carries the random choice next to the named recordings, the press sends it as a draw
+    rather than as an empty list of names, and the line the page puts up names the recording
+    the drawing chose. A recording nobody has heard arriving out of a speaker is a question
+    on its own otherwise."""
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    assert '(one at random from the library)' in html, "the page never mentions the choice it offers"
+    assert 'value="random"' in script, "the picker has nothing to ask the drawing with"
+    assert "draw:drew?1:0" in script.replace(" ", ""), "the press never tells the daemon to draw"
+    assert "the drawing picked" in script, "the page never says what the drawing sent"
+    assert "st.media_files.length" in script, "the choice is offered even with an empty folder"
 
 
 def test_an_invalid_edit_is_refused_and_the_file_is_untouched(panel):
