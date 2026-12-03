@@ -76,7 +76,7 @@ the installed service are Part C.
 | B5 | Group levels | Asking a group moves rooms for the length of the call and hands each back its owner's level afterwards | |
 | B6 | Volume honesty | The PC's own volume never moves; `volume:` only touches speakers muezzin casts to | |
 | B7 | Reboot | With whatever keep-alive you use, the daemon is back and the next event fires unattended | |
-| B8 | Same profile as Part A | The YAML written in the container loads natively with no edits | |
+| B8 | Same profile as Part A | The YAML written in the container loads natively with no edits | yes - 2026-12-03, the file the container had written, after rows A4, A5, A10, A12 and A15 had edited it, was copied aside and opened by the installed Windows exe with nothing changed in it. times -d 2026-12-04 printed the Dubai table for 40.722237, -74.045608 America/New_York: fajr 05:25, sunrise 07:04, dhuhr 11:51, asr 14:10, maghrib 16:29, isha 17:33, and next named the five events, their output "-> paper-trail" and the playlist the page had appended, [asr.mp3 uat-clip.mp3]. No edits were needed to make it load. The household machine's own profile was not the file opened and stayed 3,036 B from 12:36:08. One oddity shared by both sides, kept here rather than hidden: next exits with 1 while printing its list normally, and the commands beside it exit 0 |
 
 B8 is the one that proves the deployment story: the container, the console run,
 and the service in Part C are the same program over the same folders.
