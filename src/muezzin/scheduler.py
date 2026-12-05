@@ -45,6 +45,13 @@ STATE_NAME = "muezzin-state.json"
 # anyone will ask, and the file does not grow for as long as the machine lives.
 STATE_KEEP = dt.timedelta(days=2)
 
+# The other promise a mid-call restart can leave hanging in the house: speakers still at
+# the level an adhan borrowed, because the hand-back runs when the call ends and the
+# process that promised it may not be there when it does. Measured on 2026-12-05, when
+# an upgrade at 18:08:31 killed the daemon two minutes into isha and all four rooms woke
+# up at the borrowed 0.2. Same folder, same reason as the note above.
+LEVELS_NAME = "muezzin-levels.json"
+
 # How much time an event must still have before the daemon will do housekeeping
 # while it waits - closing the players a reload parked. That work means talking to
 # speakers, and a speaker that has gone quiet answers slowly. Doing it inside the
@@ -254,6 +261,13 @@ class Runner:
         if getattr(profile, "path", None) is not None:
             self._state_path = Path(profile.path).parent / STATE_NAME
         self._read_state()
+        if self._state_path is not None:
+            # The other book a mid-call restart inherits: borrowed speaker levels. Open
+            # it beside the note and settle what it says is still owed, before this
+            # process starts making promises of its own.
+            from . import backends as B
+            B.open_level_ledger(self._state_path.parent / LEVELS_NAME)
+            B.keep_left_promises()
         threading.Thread(target=self._drain, daemon=True, name="muezzin-player").start()
 
     def _needs_urls(self, profile: Profile) -> bool:

@@ -334,12 +334,16 @@ class _LevelLedger:
         # One entry per physical speaker: where it was, who is holding it now, and every
         # level anybody has asked it for while it has been held.
         self._debts: dict = {}
+        # When the daemon gives the book a file, every change is written through to it,
+        # so a service upgraded or restarted mid-call inherits its own promises instead
+        # of losing them with the process. `open` sets this; `reset` clears it.
+        self._path: Optional[Path] = None
 
     def _others(self, debt, skip=None) -> list:
         """Which other outputs are holding this speaker, by the name the profile gives them."""
         return sorted({out for held_by, (out, _) in debt["holders"].items() if held_by != skip})
 
-    def claim(self, key, owner, name, level, observed) -> tuple:
+    def claim(self, key, owner, name, level, observed, where=None) -> tuple:
         """Take this output's place as a holder of one speaker's level.
 
         `observed` is the level just read off that speaker. The answer is the number this
@@ -348,6 +352,9 @@ class _LevelLedger:
         the one that output noted before anybody moved anything. The second answer is who
         else is holding it, which is worth naming in the log because it means the profile
         points at the same speaker twice.
+
+        `where` is how to reach that speaker - address, port, uuid, model, name - written
+        down so a later process reading the book's file can knock on the same door.
         """
         with self._lock:
             debt = self._debts.get(key)
@@ -363,8 +370,11 @@ class _LevelLedger:
                 # never landed and is not worth rolling a deliberate change over.
                 debt["original"] = observed
                 debt["asks"] = [observed]
+            if where is not None:
+                debt["where"] = where
             debt["holders"][owner] = (name, level)
             debt["asks"].append(level)
+            self._save()
             return debt["original"], self._others(debt, skip=owner)
 
     def release(self, key, owner, now) -> tuple:
@@ -394,14 +404,18 @@ class _LevelLedger:
             debt["holders"].pop(owner, None)
             others = self._others(debt)
             if others:
+                self._save()
                 return "held", None, others
             original, asks = debt["original"], debt["asks"]
             if original is None:
                 self._debts.pop(key, None)
+                self._save()
                 return "nothing", None, []
             if now is not None and not any(abs(now - asked) <= LEVEL_TOLERANCE for asked in asks):
                 self._debts.pop(key, None)
+                self._save()
                 return "moved", None, []
+            self._save()
             return "restore", original, []
 
     def unclaim(self, key, owner) -> None:
@@ -418,11 +432,13 @@ class _LevelLedger:
             debt = self._debts.get(key)
             if debt is not None:
                 debt["holders"].pop(owner, None)
+                self._save()
 
     def finish(self, key):
         """The number went back, or was left by a decision: the debt is paid, forget it."""
         with self._lock:
             self._debts.pop(key, None)
+            self._save()
 
     def owed(self) -> dict:
         """What the book still has a number to say about: a speaker being held by somebody,
@@ -432,10 +448,71 @@ class _LevelLedger:
             return {key: sorted({out for out, _ in debt["holders"].values()})
                     for key, debt in self._debts.items()}
 
+    def _save(self) -> None:
+        """Write the book to its file, holders left out. Called with the lock held.
+
+        Holders name claims of a play this process is running right now; a book read by
+        a later process has to answer "what was owed to which speaker, and how do I reach
+        that speaker" without naming owners that no longer exist. A write that falls over
+        is said about once and the book keeps working: the call in front of us still has
+        its numbers in memory, and only a restart would miss what the file did not get.
+        """
+        if self._path is None:
+            return
+        payload = {key: {field: debt[field] for field in ("original", "asks", "where")
+                         if debt.get(field) is not None}
+                   for key, debt in self._debts.items()}
+        try:
+            self._path.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n",
+                                  encoding="utf-8")
+        except OSError as exc:
+            log.warning("cannot write the borrowed-level book to %s: %s. This call still "
+                        "pays its promises from memory; only a restart would lose them",
+                        self._path, exc)
+
+    def open(self, path) -> int:
+        """Give the book a file, and read what an earlier process left in it.
+
+        The answer is how many debts were inherited. Holders are not read: they named
+        claims of a process that is gone. A file that cannot be read or understood is
+        said about and treated as empty - an unreadable book must not stop the daemon
+        from starting, any more than an unreadable schedule note does. Once the file is
+        set, every later change is written through to it.
+        """
+        inherited = 0
+        with self._lock:
+            self._path = Path(path)
+            try:
+                raw = json.loads(self._path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return 0
+            except (OSError, ValueError) as exc:
+                log.warning("cannot read the borrowed-level book at %s: %s. Starting with an "
+                            "empty one, so a promise that file was holding may go unkept "
+                            "until a person puts that level back", self._path, exc)
+                return 0
+            if isinstance(raw, dict):
+                for key, debt in raw.items():
+                    if isinstance(debt, dict):
+                        self._debts[key] = {"original": debt.get("original"), "holders": {},
+                                            "asks": list(debt.get("asks") or []),
+                                            "where": debt.get("where")}
+                        inherited += 1
+        return inherited
+
+    def leftovers(self) -> dict:
+        """Debts nobody is holding: what an inherited book is made of, and what a
+        hand-back that fell over leaves behind."""
+        with self._lock:
+            return {key: dict(debt) for key, debt in self._debts.items() if not debt["holders"]}
+
     def reset(self):
-        """Forget every debt. A process starts knowing nothing, and a test wants that too."""
+        """Forget every debt, and the file the book was writing to. A process starts
+        knowing nothing, and a test wants that too - including not leaving promises
+        written into the previous test's file."""
         with self._lock:
             self._debts.clear()
+            self._path = None
 
 
 # One book per process. The daemon is the only thing that borrows a speaker's level on a
@@ -444,6 +521,94 @@ class _LevelLedger:
 # another window, keep separate books: that is a thing to know, and running both at once
 # is asking for trouble on other grounds anyway.
 LEVELS = _LevelLedger()
+
+
+# Stands in for a play's owner when a restarting daemon settles a debt its predecessor
+# left. No real holder is involved: the point is the entry's other answers, not this one.
+_RESTART_OWNER = ("restart", 0)
+
+
+def open_level_ledger(path) -> int:
+    """Give the process's level book a file, and read what an earlier process left in it.
+
+    Called once at daemon start, beside the schedule's own note, for the same reason: a
+    service that is upgraded, rebooted or crash-restarted in the middle of a call leaves
+    its speakers at the borrowed level, because the end-of-call hand-back ran in the
+    process that just died and its numbers lived in that process's memory. The answer is
+    how many borrowed levels came back with the book; `keep_left_promises` settles them.
+    """
+    inherited = LEVELS.open(path)
+    if inherited:
+        log.info("%s says %d speaker(s) are still at a level a muezzin call borrowed",
+                 Path(path).name, inherited)
+    return inherited
+
+
+def keep_left_promises() -> None:
+    """Hand back levels an earlier muezzin borrowed and never got to put back.
+
+    Each inherited debt is one speaker, still standing where an unfinished call left it.
+    The speaker is asked where it is now, and the book decides, by the same rule the end
+    of a call uses: a number that is one of muezzin's own borrowed asks means nobody else
+    has had a say since, and the level recorded as where the speaker lived goes back; any
+    other number means a person, the Home app or another program moved it more recently,
+    and that ask is the newer promise, so muezzin keeps its hands off. A speaker that
+    will not answer is left alone and said about, and its debt stays in the file for the
+    next start. Nothing here plays sound: the promise being kept is only the one about
+    levels.
+    """
+    import pychromecast
+
+    for key, debt in LEVELS.leftovers().items():
+        where = debt.get("where") or {}
+        name = where.get("name") or key
+        address = where.get("address")
+        if address is None or not where.get("id"):
+            # The book has no way to reach this speaker - no address, or no uuid, which
+            # is what a Cast connection is actually made of. A machine cannot pay this
+            # debt; a person with the Home app can, and the log says which speaker.
+            log.warning("a muezzin call that did not finish left %s at a borrowed level, and "
+                        "the book does not say how to reach that speaker: only a person can "
+                        "put its level back", name)
+            LEVELS.finish(key)
+            continue
+        cast = None
+        try:
+            cast = pychromecast.get_chromecast_from_host(
+                (address, int(where.get("port") or 8009), UUID(where["id"]),
+                 where.get("model") or "", name))
+            cast.wait(10)
+            now = _level_of(cast)
+            if now is None:
+                log.warning("%s would not say where its own level is, so the one an "
+                            "unfinished muezzin call left there is left where it is; this "
+                            "will be asked again at the next start", name)
+                continue
+            action, back, _others = LEVELS.release(key, _RESTART_OWNER, now)
+            if action == "restore":
+                cast.set_volume(back)
+                LEVELS.finish(key)
+                log.info("%s was left at %g by an adhan this program did not get to finish; "
+                         "putting its level back to %g", name, now, back)
+            elif action == "moved":
+                log.info("%s was moved to %g after that unfinished adhan, and that ask is "
+                         "newer than ours: leaving it there", name, now)
+            else:
+                # The book had no number to go back to for this speaker.
+                log.warning("%s never told muezzin what its own level was before the call "
+                            "that borrowed it: there is nothing to put back, and it is left "
+                            "at %g", name, now)
+        except Exception as exc:
+            # pychromecast's family plus the socket under it: a speaker that will not
+            # answer the door now keeps its debt in the book for the next start.
+            log.warning("could not reach %s to settle the level an unfinished adhan left "
+                        "there: %s", name, exc)
+        finally:
+            if cast is not None:
+                try:
+                    cast.disconnect()
+                except Exception:
+                    pass
 
 
 class _Carrying:
@@ -791,7 +956,9 @@ class CastBackend(Backend):
             # Claimed before the write rather than after it, so that an output playing
             # through this same speaker at the same moment finds a level already spoken
             # for rather than a number it thinks nobody moved.
-            back, others = LEVELS.claim(key, owner, self.cfg.name, level, original)
+            back, others = LEVELS.claim(
+                key, owner, self.cfg.name, level, original,
+                where={f: rec.get(f) for f in ("address", "port", "id", "model", "name")})
             claimed = key
             cast.set_volume(level)
             held = _Held(rec["name"], cast, back, level, key, owner)
@@ -823,7 +990,7 @@ class CastBackend(Backend):
                 self._let_go(cast)
             return None
 
-    def _borrow_group_level(self, cast, level, key) -> _Held:
+    def _borrow_group_level(self, cast, level, key, where) -> _Held:
         """Ask a group's own receiver for a level, and hold the number rather than leave it.
 
         This is the one case where the group itself is asked: not one speaker inside it
@@ -838,7 +1005,7 @@ class CastBackend(Backend):
         with self._level_lock:
             owner = (self, self._call_no)
         original = _level_of(cast)
-        back, _others = LEVELS.claim(key, owner, self.cfg.name, level, original)
+        back, _others = LEVELS.claim(key, owner, self.cfg.name, level, original, where=where)
         try:
             cast.set_volume(level)
         except Exception:
@@ -1104,7 +1271,8 @@ class CastBackend(Backend):
                 # because on a Home group it is a figure nobody hears, and a call nobody
                 # can hear has no business leaving a new number in the Google Home app.
                 group_held = self._borrow_group_level(cast, self._call_level(dev["name"], volume, members),
-                                                      _norm_id(dev["id"]))
+                                                      _norm_id(dev["id"]),
+                                                      {f: dev.get(f) for f in ("address", "port", "id", "model", "name")})
             mc = cast.media_controller
             # Held for the length of the playback, because that is the only way to tell
             # this speaker to go quiet: the thread in front of these lines is blocked

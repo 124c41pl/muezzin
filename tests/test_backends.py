@@ -10,6 +10,7 @@ hold the speaker open.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1045,9 +1046,11 @@ def test_two_outputs_naming_the_same_group_move_its_own_number_once(tmp_path, mo
     second = CastBackend(OutputConfig(name="also-house", kind="google_cast",
                                       target="Home group", volume=0.3))
     key = backends._norm_id(GROUP_UUID)
+    where = {"address": "192.0.2.10", "port": 8009, "id": GROUP_UUID,
+             "model": "Home group", "name": "Home group"}
     with caplog.at_level("INFO"):
-        one = first._borrow_group_level(group, 0.6, key)
-        two = second._borrow_group_level(group, 0.3, key)
+        one = first._borrow_group_level(group, 0.6, key, where)
+        two = second._borrow_group_level(group, 0.3, key, where)
         first._return_one(one)
         assert group.levels == [0.6, 0.3], "the other output is still holding this one"
         assert "still being held by also-house" in caplog.text
@@ -1488,3 +1491,137 @@ def test_a_room_that_would_not_say_who_it_belongs_to_is_not_accused(monkeypatch,
         "http://192.0.2.10:8010/fajr.wav"]
     assert "both play through" not in caplog.text
     assert backends.CARRYING.held() == {}, "a call left its carrying behind"
+
+
+# ---- what a restart inherits: borrowed levels a killed call never put back ---------
+#
+# Measured on this house's own speakers on 2026-12-05: an upgrade at 18:08:31 killed
+# the daemon two minutes into isha, and because the end-of-call hand-back runs in the
+# process that died, all four rooms woke up at the borrowed 0.2. The book is written to
+# a file beside the schedule's note for exactly this, and these tests press it from
+# both sides: what the call writes, and what the next process does reading it.
+
+LEVELS_FILE = "muezzin-levels.json"
+_KITCHEN_KEY = "c" * 32
+
+
+class _SpeakerThatAnswers:
+    """A Cast connection that answers where its level is and remembers what it was asked."""
+
+    def __init__(self, level):
+        self.status = SimpleNamespace(volume_level=level, volume_muted=False)
+        self.asked = []
+
+    def wait(self, timeout=None):
+        pass
+
+    def set_volume(self, level):
+        self.asked.append(level)
+
+    def disconnect(self):
+        pass
+
+
+def _a_debt_left_in_a_file(tmp_path, name="Kitchen speaker", where=None):
+    """Write the book the way a daemon killed mid-call leaves it, and hand back the path."""
+    path = tmp_path / LEVELS_FILE
+    debt = {"original": 0.35, "asks": [0.2],
+            "where": {"address": "192.0.2.11", "port": 8009, "id": _KITCHEN_KEY,
+                      "model": "Nest Pilot", "name": name}}
+    if where is not None:
+        debt["where"] = where
+    path.write_text(json.dumps({_KITCHEN_KEY: debt}), encoding="utf-8")
+    return path
+
+
+def _make_reachable(monkeypatch, cast=None, fail=None):
+    """Point the reconnect at a speaker of our own instead of an address on a fake LAN."""
+    import pychromecast
+
+    def go(args):
+        if fail is not None:
+            raise fail
+        return cast
+
+    monkeypatch.setattr(pychromecast, "get_chromecast_from_host", go)
+
+
+def test_a_call_writes_its_book_to_a_file_a_new_process_can_read(tmp_path, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    path = tmp_path / LEVELS_FILE
+    backends.LEVELS.open(path)
+    where = {"address": "192.0.2.11", "port": 8009, "id": _KITCHEN_KEY,
+             "model": "Nest Pilot", "name": "Kitchen speaker"}
+    backends.LEVELS.claim(_KITCHEN_KEY, ("out", 1), "home-group", 0.2, 0.35, where=where)
+    book = json.loads(path.read_text(encoding="utf-8"))
+    assert book[_KITCHEN_KEY]["original"] == 0.35, "the file lost where the speaker lived"
+    assert book[_KITCHEN_KEY]["asks"] == [0.2]
+    assert book[_KITCHEN_KEY]["where"]["address"] == "192.0.2.11"
+    assert "holders" not in book[_KITCHEN_KEY], "holders name a play that only this process knows"
+    backends.LEVELS.reset()  # the process that wrote it is gone
+    assert backends.open_level_ledger(path) == 1
+    assert "still at a level a muezzin call borrowed" in caplog.text
+    left = backends.LEVELS.leftovers()
+    assert left[_KITCHEN_KEY]["where"]["name"] == "Kitchen speaker"
+    assert left[_KITCHEN_KEY]["original"] == 0.35
+
+
+def test_a_restart_puts_back_a_level_still_holding_one_of_our_asks(tmp_path, monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    path = _a_debt_left_in_a_file(tmp_path)
+    speaker = _SpeakerThatAnswers(0.2)  # still at the level the dead call asked for
+    _make_reachable(monkeypatch, cast=speaker)
+    assert backends.open_level_ledger(path) == 1
+    backends.keep_left_promises()
+    assert speaker.asked == [0.35]
+    assert "putting its level back to 0.35" in caplog.text
+    assert backends.LEVELS.leftovers() == {}, "a paid debt still standing would be paid twice"
+    assert json.loads(path.read_text(encoding="utf-8")) == {}
+
+
+def test_a_restart_keeps_its_hands_off_a_level_a_person_moved_after_the_call(tmp_path,
+                                                                             monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    path = _a_debt_left_in_a_file(tmp_path)
+    speaker = _SpeakerThatAnswers(0.6)  # somebody moved it in the Home app since
+    _make_reachable(monkeypatch, cast=speaker)
+    backends.open_level_ledger(path)
+    backends.keep_left_promises()
+    assert speaker.asked == [], "a newer ask by a person is not muezzin's to roll back"
+    assert "newer than ours: leaving it there" in caplog.text
+    assert json.loads(path.read_text(encoding="utf-8")) == {}
+
+
+def test_a_speaker_that_will_not_answer_keeps_its_debt_for_the_next_start(tmp_path,
+                                                                          monkeypatch, caplog):
+    path = _a_debt_left_in_a_file(tmp_path)
+    _make_reachable(monkeypatch, fail=OSError("no route to host"))
+    backends.open_level_ledger(path)
+    backends.keep_left_promises()
+    assert "could not reach Kitchen speaker" in caplog.text
+    assert _KITCHEN_KEY in backends.LEVELS.leftovers()
+    assert _KITCHEN_KEY in json.loads(path.read_text(encoding="utf-8")), "the next start asks too"
+
+
+def test_a_speaker_that_will_not_say_where_its_level_is_is_left_alone(tmp_path,
+                                                                      monkeypatch, caplog):
+    path = _a_debt_left_in_a_file(tmp_path)
+    speaker = _SpeakerThatAnswers(0.2)
+    speaker.status = None  # connects, but answers nothing about itself
+    _make_reachable(monkeypatch, cast=speaker)
+    backends.open_level_ledger(path)
+    backends.keep_left_promises()
+    assert speaker.asked == [], "no number to check means no number to write"
+    assert "would not say where its own level is" in caplog.text
+    assert _KITCHEN_KEY in backends.LEVELS.leftovers()
+
+
+def test_a_debt_that_names_no_way_back_to_its_speaker_says_so_and_clears(tmp_path, caplog):
+    path = _a_debt_left_in_a_file(tmp_path, where={"name": "Cellar speaker"})
+    backends.open_level_ledger(path)
+    backends.keep_left_promises()
+    assert "only a person can put its level back" in caplog.text
+    assert backends.LEVELS.leftovers() == {}, "a debt no machine can pay must not ask forever"
