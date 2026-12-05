@@ -1903,6 +1903,127 @@ def test_a_box_the_panel_cannot_drive_is_not_offered_as_an_output(panel):
     assert status == 400 and "lan_box" in reply["error"]
 
 
+# ---- one room, one ask -------------------------------------------------------
+#
+# A group call lands on every speaker inside it, so pointing an output at a speaker
+# that is also a room of a group the profile plays through hands that one speaker two
+# load commands every adhan. Measured on this house's own speakers on 2026-12-05,
+# after the panel's scan had added an output for a speaker already inside the group
+# output: the speaker reported playing at no adhan at all from the day that output
+# joined the profile, the group itself began failing days later, and the retries
+# poked the speaker with dozens of launch and volume commands per call. So the scan's
+# door refuses the selection; it is the profile that goes wrong silently, and Fajr
+# that finds out.
+
+
+def test_a_speaker_that_already_sounds_through_a_group_is_refused(one_speaker_one_computer):
+    web, _, _ = one_speaker_one_computer
+    # The fixture's profile plays through "Whole-house group" (front-room), and the
+    # network says Study speaker is inside it - so a direct output for it is a double ask.
+    status, reply = call(web.port, "/api/speaker/add", {"target": "Study speaker"})
+    assert status == 400, reply
+    for said in ("Study speaker", "Whole-house group", "front-room", "twice"):
+        assert said in reply["error"], said
+        # the sentence names the speaker, the group, the output to take out, and why
+
+
+def test_a_switched_off_group_leaves_its_speaker_offerable(one_speaker_one_computer,
+                                                           monkeypatch):
+    """A group nobody plays through asks nobody, so its rooms are free again: switching
+    over from a group to its rooms one speaker at a time has to be possible without
+    editing a file. Kitchen speaker is refused while front-room plays through the group
+    and offered the moment the switch is off."""
+    from muezzin import web as web_module
+
+    def fake(timeout=5.0, ask_members=True):
+        found = one_speaker_and_one_group()
+        found["groups"][0]["members"] = ["Kitchen speaker"]
+        found["speakers"].append({"name": "Kitchen speaker", "model": "Nest Mini",
+                                  "address": "192.168.0.31", "port": 8009, "group": False})
+        return found
+
+    monkeypatch.setattr(web_module, "scan_speakers", fake)
+    web, _, _ = one_speaker_one_computer
+    assert call(web.port, "/api/speaker/add", {"target": "Kitchen speaker"})[0] == 400, \
+        "while the group plays through it, the room is not offered"
+    assert call(web.port, "/api/output", {"name": "front-room", "enabled": False})[0] == 200
+    status, reply = call(web.port, "/api/speaker/add", {"target": "Kitchen speaker"})
+    assert status == 200, reply
+
+
+def test_a_group_that_would_double_a_directly_used_speaker_is_refused(one_speaker_one_computer,
+                                                                      monkeypatch):
+    """The same trap arrived at from the other side: the profile already points at a
+    speaker directly, and the scan offers a group that contains it."""
+    from muezzin import web as web_module
+
+    def fake(timeout=5.0, ask_members=True):
+        return {"speakers": [{"name": "Study speaker", "model": "Nest Mini",
+                              "address": "192.168.0.23", "port": 8009, "group": False},
+                             {"name": "Bedroom speaker", "model": "Nest Mini",
+                              "address": "192.168.0.24", "port": 8009, "group": False}],
+                "groups": [{"name": "Downstairs group", "id": "xyz", "group": True,
+                            "members": ["Study speaker", "Bedroom speaker"],
+                            "membership_known": True, "silent": []}],
+                "boxes": [], "asked": 2, "silent": []}
+
+    monkeypatch.setattr(web_module, "scan_speakers", fake)
+    web, _, _ = one_speaker_one_computer
+    status, reply = call(web.port, "/api/speaker/add", {"target": "Downstairs group"})
+    assert status == 400 and "twice" in reply["error"] and "nest" in reply["error"] \
+        and "Study speaker" in reply["error"]
+
+
+def test_two_groups_sharing_a_room_are_refused_too(one_speaker_one_computer, monkeypatch):
+    """Whole-house group and Bedroom group both count Kitchen speaker among their rooms,
+    and the profile already plays through the first: adding the second would ask that
+    room twice exactly as a direct output would."""
+    from muezzin import web as web_module
+
+    def fake(timeout=5.0, ask_members=True):
+        found = one_speaker_and_one_group()
+        found["groups"][0]["members"] = ["Kitchen speaker"]
+        found["groups"].append({"name": "Bedroom group", "id": "bed", "group": True,
+                                "members": ["Kitchen speaker", "Hall speaker"],
+                                "membership_known": True, "silent": []})
+        return found
+
+    monkeypatch.setattr(web_module, "scan_speakers", fake)
+    web, _, _ = one_speaker_one_computer
+    status, reply = call(web.port, "/api/speaker/add", {"target": "Bedroom group"})
+    assert status == 400 and "twice" in reply["error"] \
+        and "Whole-house group" in reply["error"] and "Kitchen speaker" in reply["error"]
+
+
+def test_a_group_that_stayed_silent_about_its_rooms_blocks_nothing(one_speaker_one_computer,
+                                                                   monkeypatch):
+    """Membership is a fact about the network, and a network that would not say keeps
+    its opinions to itself: refusing a speaker because some group might contain it would
+    be a guess about somebody's house dressed up as a refusal."""
+    from muezzin import web as web_module
+
+    def fake(timeout=5.0, ask_members=True):
+        found = one_speaker_and_one_group()
+        found["groups"][0]["members"] = []
+        found["groups"][0]["membership_known"] = False
+        found["groups"][0]["silent"] = ["Study speaker"]
+        return found
+
+    monkeypatch.setattr(web_module, "scan_speakers", fake)
+    web, _, _ = one_speaker_one_computer
+    status, reply = call(web.port, "/api/speaker/add", {"target": "Hall speaker"})
+    assert status == 200, reply
+
+
+def test_the_found_table_says_which_group_a_speaker_sits_inside(panel):
+    """The refusal has a sentence for the door, and the table can do better than making
+    people compare rows by eye: each speaker's own row says where it already sounds."""
+    web, _, _ = panel
+    _, page = call(web.port, "/", raw=True)
+    assert "(SC.found.groups||[]).filter(g=>(g.members||[]).some(m=>m===d.name))" in page, \
+        "the speaker row is built from the membership the scan already has"
+
+
 def test_removing_a_speaker_says_which_events_it_took_with_it(two_outputs):
     web, _, tmp_path = two_outputs
     status, reply = call(web.port, "/api/output/remove", {"name": "outbox"})

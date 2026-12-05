@@ -1151,9 +1151,11 @@ function renderFound(){
   `<tr><td>${esc(g.name)}</td><td>group</td><td class="members">${esc(g.address||'')}:${esc(g.port||'')}</td>`
   +`<td class="members">${g.membership_known?((g.members||[]).map(esc).join(', ')||'<span class="unknown">nobody claimed it</span>'):'<span class="unknown">unknown: they did not answer</span>'}</td>`
   +`<td>${act2(g.name,'')}</td></tr>`));
- (SC.found.speakers||[]).forEach(d=>rows.push(
+ (SC.found.speakers||[]).forEach(d=>{
+  const gs=(SC.found.groups||[]).filter(g=>(g.members||[]).some(m=>m===d.name));
+  rows.push(
   `<tr><td>${esc(d.name)}</td><td>speaker${d.model?' · '+esc(d.model):''}</td><td class="members">${esc(d.address||'')}:${esc(d.port||'')}</td>`
-  +`<td class="members">look at the groups above</td><td>${act2(d.name,'')}</td></tr>`));
+  +`<td class="members">${gs.length?'inside '+gs.map(g=>esc(g.name)).join(', '):'look at the groups above'}</td><td>${act2(d.name,'')}</td></tr>`);});
  (SC.found.boxes||[]).forEach(b=>rows.push(
   `<tr><td>${esc(b.name)}</td><td>box${b.player?' · '+esc(b.player):''}</td><td class="members">${esc(b.address||'')}:${esc(b.port||'')}</td>`
   +`<td class="members">plays what this daemon tells it</td>`

@@ -1735,16 +1735,79 @@ class WebPanel:
         except Exception:                            # discovery is never fatal
             log.info("no speaker scan, so nobody can say whether a target is a group")
 
+    def _asked_twice(self, target: str) -> str:
+        """Why this Cast name would ask one speaker twice in one adhan, or "" when it would not.
+
+        A group call lands on every speaker inside it, so a speaker the profile also
+        points at directly - or a room that sits in two of the profile's groups - gets
+        two load commands a call, seconds apart. Measured on this house's own speakers
+        on 2026-12-05, where the panel's scan had added an output for a speaker that was
+        already a room of the group output: from the day that output was added the
+        speaker reported playing at no adhan at all, days later the group itself started
+        failing too, and the retry churn poked the speaker with dozens of launch and
+        volume commands per call. One room, one ask. The rooms inside a group are a fact
+        about the network, not the file, so this is only answered when the last scan
+        heard them say it: a group whose speakers would not say what is inside is nobody's
+        business to refuse.
+        """
+        scan = self._scan or {}
+        known = [g for g in (scan.get("groups") or []) if g.get("membership_known")]
+        cast = [o for o in self.runner.profile.outputs
+                if o.kind == "google_cast" and o.enabled and o.target]
+        if not known or not cast:
+            return ""
+        low = target.lower()
+
+        def groups_named(name: str) -> list:
+            return [g for g in known if str(g.get("name") or "").lower() == name.lower()]
+
+        # The name is a room inside a group this profile already plays through.
+        for o in cast:
+            for g in groups_named(o.target):
+                for room in g.get("members") or []:
+                    if str(room).lower() == low:
+                        return (f"{target} already sounds through {g['name']} as output "
+                                f"{o.name}: one adhan would ask that speaker twice, and the "
+                                f"two asks knock each other off the speaker. Take {o.name} "
+                                f"out of the profile first, or leave {target} in the group.")
+        # The name is a group that would swallow a speaker, or a room, that the profile
+        # already plays through another way.
+        for g in groups_named(target):
+            for room in [str(m) for m in (g.get("members") or [])]:
+                for o in cast:
+                    if o.target.lower() == room.lower():
+                        return (f"{target} contains {room}, which this profile already plays "
+                                f"through on its own as output {o.name}: one adhan would ask "
+                                f"that speaker twice. Take {o.name} out of the profile first.")
+                    for other in groups_named(o.target):
+                        if other is not g and any(str(m).lower() == room.lower()
+                                                  for m in (other.get("members") or [])):
+                            return (f"{target} and {other['name']} both play through {room}, "
+                                    f"which output {o.name} already carries: one adhan would "
+                                    f"ask that speaker twice. Use one of the two groups and "
+                                    f"take the other out of the profile.")
+        return ""
+
     def add_speaker(self, payload: dict) -> dict:
         """Point an output at a speaker the scan just saw.
 
         Playback re-resolves a Cast target by name every time it plays, so a
         speaker that was only switched on this afternoon needs no config change to
         be used; this is about telling muezzin you *want* that one.
+
+        A speaker that already sounds through a group this profile plays through is
+        refused at the door: see _asked_twice for the house that learned why.
         """
         target = str(payload.get("target") or "").strip()
         if not target:
             raise ValueError("which speaker?")
+        # Who sits inside a group is a fact about the network, so the question is asked
+        # of the last scan - before the profile is locked, taking one scan only if
+        # there has never been one, the same bargain the level editors keep.
+        self.warm_cast_scan()
+        twice = self._asked_twice(target)
+        if twice:
+            raise ValueError(twice)
         with self._editing() as text:
             rows = yamledit.entries(text, "outputs")
             for row in rows:
