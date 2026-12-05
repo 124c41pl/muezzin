@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sys
 import threading
@@ -335,6 +336,53 @@ def test_a_test_refuses_to_draw_and_name_at_the_same_time(panel):
     assert status == 400 and "not a number" in res["error"], res
 
 
+def test_a_test_naming_a_recording_that_is_not_there_is_answered_in_words(panel):
+    """B3, measured on 2026-12-04 at 17:58:19: a test pressed on `b-does-not-exist.mp3` came
+    back `HTTP 200 -> {"played": ["b-does-not-exist.mp3"], "output": "office-speaker"}` while
+    no speaker was ever handed a byte and the only trace was a `missing media` line in a log
+    nobody was reading. `muezzin play-now` has always refused that at its own door, printing
+    `media not found` and the candidates - so the honesty is there at the console and not
+    there in the panel, which is half an honesty. The answer now says what was not found and
+    names the folder to put it in, on the row of the press that asked; and a request mixing a
+    real recording with an invented one is refused whole, not half played."""
+    web, out, _ = panel
+    status, res = call(web.port, "/api/test", {"output": "outbox",
+                                               "media": ["b-does-not-exist.mp3"]})
+    assert status == 400, res
+    assert "b-does-not-exist.mp3" in res["error"] and "not found" in res["error"], res
+    assert "media" in res["error"], "the folder to put the recording in belongs in the sentence"
+    assert not (out / "b-does-not-exist.mp3").exists()
+
+    status, res = call(web.port, "/api/test", {"output": "outbox",
+                                               "media": ["fajr.mp3", "gone.mp3"]})
+    assert status == 400 and "gone.mp3" in res["error"], res
+    assert not (out / "fajr.mp3").exists(), "a refused test played half of what was asked"
+
+
+def test_a_recording_that_goes_missing_while_the_press_is_in_the_air_is_said_not_played(panel,
+                                                                                        monkeypatch):
+    """The door check catches files already gone when the press arrives; this is the other
+    half, where the recording goes between the panel answering its list and the backend
+    reaching for it. A backend logs the miss and steps over it - the schedule must not lose
+    a whole prayer over one vanished clip - so the layer answering the press has to keep
+    `played` to what the speaker was really handed and say the rest out loud. Listing a
+    recording nobody fetched as `played` is the one thing this answer may never do."""
+    web, out, _ = panel
+    real = web.runner.play_now
+
+    def half_a_press(name, media, volume=None):
+        real(name, ["fajr.mp3"], volume)
+        return ["dua.mp3"]
+
+    monkeypatch.setattr(web.runner, "play_now", half_a_press)
+    status, res = call(web.port, "/api/test",
+                       {"output": "outbox", "media": ["fajr.mp3", "dua.mp3"]})
+    assert status == 200, res
+    assert res["played"] == ["fajr.mp3"], res
+    assert res["skipped"] == ["dua.mp3"], res
+    assert (out / "fajr.mp3").exists() and not (out / "dua.mp3").exists()
+
+
 def test_the_test_picker_offers_the_drawing_and_says_what_it_picked(panel):
     """The ask has to be findable at the page and its answer audible in words: the picker
     carries the random choice next to the named recordings, the press sends it as a draw
@@ -448,6 +496,90 @@ def test_a_profile_the_operating_system_will_not_let_go_answers_with_words(panel
     assert status == 400 and "Windows error 5" in res["error"], res
     _, st = call(web.port, "/api/state")
     assert st["outputs"], "the page is still serving after a save the operating system refused"
+
+
+def test_a_folder_that_will_not_take_writes_says_so_before_anything_is_pressed(panel, monkeypatch):
+    """A13, a container press on 2026-12-04 with the profile on a `--read-only` mount: the
+    profile file itself was fine, the flag in the command line said nothing, so `read_only`
+    reported false, the page went on offering its edit controls, and every save - editor,
+    **use**, remove - walked into an `OSError: [Errno 30] Read-only file system` against
+    `/app/config/muezzin.yaml.<random>.webtmp` and came back as a bare 500. The flag is what
+    a person meant and the folder is what the machine allows; only trying knows which is
+    which, so the panel tries - one scratch file beside the profile, deleted again - and
+    lives by the answer: state() says read_only, the page gets one notice naming the folder,
+    and a hand-made ask gets the same 403 with the folder named inside it, which is the
+    answer the checklist asked for in words."""
+    web, _, tmp_path = panel
+    monkeypatch.setattr(webmod, "_folder_write_probe",
+                        lambda path: f"{tmp_path}: Read-only file system")
+    web.check_profile_writable()   # what the startup probe does when the mount is already shut
+    _, st = call(web.port, "/api/state")
+    assert st["read_only"] is True, \
+        "the page is offered its edit controls for saves this machine will never carry out"
+    assert any(str(tmp_path) in n for n in st["notices"]), \
+        "the page takes the controls away and says nothing about why"
+    assert not web.writable
+
+    status, res = call(web.port, "/api/config", {"text": "outputs: []\n"})
+    assert status == 403, "a 403 naming the folder is the honest answer there, not a 500"
+    assert str(tmp_path) in res["error"] and "Read-only file system" in res["error"], res
+    assert "webtmp" not in res["error"], "a scratch filename is no use to anybody"
+    status, res = call(web.port, "/api/test", {"output": "outbox", "media": ["fajr.mp3"]})
+    assert status == 403, "the gate holds for every write, not just the editor"
+
+
+def test_a_folder_that_refuses_a_save_halfway_answers_with_the_folder(panel, monkeypatch):
+    """The narrow shape the startup probe cannot see: the folder was taking files when
+    the panel opened and refused the scratch copy by the time the press arrived. The old
+    answer was a 400 quoting an exception about `muezzin.yaml.<random>.webtmp`, a file
+    nobody at the page can look at, own or fix. The folder answers now, and the panel
+    remembers being told: the next state() already says read_only and the gate holds, so
+    the folder is asked once and the person is told once, on the row they pressed from."""
+    web, _, tmp_path = panel
+    boom = OSError(30, "Read-only file system")
+
+    def refuse(*args, **kwargs):
+        raise boom
+
+    monkeypatch.setattr(webmod.tempfile, "mkstemp", refuse)
+    _, st = call(web.port, "/api/state")
+    assert st["read_only"] is False, "the folder was asked before it was refused"
+
+    status, res = call(web.port, "/api/config", {"text": st["config_text"]})
+    assert status == 403, res
+    assert str(tmp_path) in res["error"] and "Read-only file system" in res["error"], res
+    assert "webtmp" not in res["error"], "the scratch copy's name is nobody's to read"
+    _, st = call(web.port, "/api/state")
+    assert st["read_only"] is True, "the panel did not remember the refusal it was just given"
+
+
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="a folder's read-only attribute does not stop files being created "
+                           "in it on Windows; the shape that closes the door is the container's "
+                           "mount, which is what the A13 press ran on")
+def test_a_folder_that_changes_its_mind_while_the_page_is_open_is_caught(panel):
+    """Both directions, asked of the machine itself rather than of a stand-in: the
+    mount, or the rights, or the disk - whatever it is - closes over a page that was
+    working, and the next save meets it; and when it lets go, the controls come back
+    without a restart, because the page asks state() every minute and state() asks the
+    folder while the flag is up."""
+    web, _, tmp_path = panel
+    assert web.unwritable is None
+    os.chmod(tmp_path, 0o555)
+    try:
+        status, res = call(web.port, "/api/config", {"text": "outputs: []\n"})
+        assert status == 403, res
+        assert str(tmp_path) in res["error"], "the sentence does not name the folder that said no"
+        assert "webtmp" not in res["error"], res
+        _, st = call(web.port, "/api/state")
+        assert st["read_only"] is True, "the machine closed and the page went on offering saves"
+    finally:
+        os.chmod(tmp_path, 0o755)
+    for _ in range(3):   # state() re-asks while the flag is up; the flag clears itself on a yes
+        _, st = call(web.port, "/api/state")
+        if not st["read_only"]:
+            break
+    assert st["read_only"] is False, "the folder let go and the controls did not come back"
 
 
 @pytest.mark.skipif(sys.platform != "win32",

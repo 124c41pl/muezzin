@@ -363,9 +363,15 @@ class Runner:
             self._play_lock.release()
         return bool(self._retired)
 
-    def play_now(self, name: str, media: list[str], volume: Optional[float] = None) -> None:
+    def play_now(self, name: str, media: list[str], volume: Optional[float] = None) -> list[str]:
         """Play files through one output right now - what the web panel's test
-        button and `muezzin play-now` use."""
+        button and `muezzin play-now` use.
+
+        The answer is the names this output skipped because their files had gone
+        missing between listing and playing; an empty answer means every named
+        recording went out. Whoever pressed owes the person who pressed the
+        difference between those two sentences.
+        """
         out = self.profile.output(name)
         if out is None:
             raise ValueError(f"no output named {name!r} in this profile")
@@ -373,8 +379,10 @@ class Runner:
         if backend is None:
             raise RuntimeError(f"output {name!r} is disabled, so it has no player to send to")
         paths = [self.profile.media_path(p) for p in media]
+        named = {p: p_name for p, p_name in zip(paths, media)}
         with self._play_lock:
-            backend.play(paths, out.volume if volume is None else volume)
+            skipped = backend.play(paths, out.volume if volume is None else volume) or []
+        return [named.get(p, str(p)) for p in skipped]
 
     def stop_playing(self, name: str) -> list[str]:
         """End whatever one output is playing right now, and say which ones were told.

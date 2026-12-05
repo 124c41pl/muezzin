@@ -70,8 +70,17 @@ class Backend(abc.ABC):
 
     @abc.abstractmethod
     def play(self, media: list[Path], volume: Optional[float] = None,
-             members: Optional[dict] = None) -> None:
-        """Play these files, at this call's levels.
+             members: Optional[dict] = None) -> list[Path]:
+        """Play these files, at this call's levels, and hand back the ones that
+        were never found in the library.
+
+        A recording that has gone missing between the page listing it and the
+        moment it is asked for is no speaker's failure, so it is logged and
+        stepped over rather than raised - but the caller that *named* the
+        recording has to be able to say what played and what did not, instead of
+        answering `played` for a file no speaker ever fetched. Every kind
+        therefore returns the paths it skipped for want of a file; an empty list
+        is the answer that everything went out.
 
         `volume` is what this prayer asked for - the event's own `volume:`, which
         overrides what the output has written - and `members` is the same thing one
@@ -135,9 +144,11 @@ class PcSpeakersBackend(Backend):
     kind = "pc_speakers"
 
     def play(self, media, volume=None, members=None):
+        skipped = []
         for path in media:
             if not path.exists():
                 log.warning("missing media %s", path)
+                skipped.append(path)
                 continue
             try:
                 localplay.play_file(path)
@@ -147,6 +158,7 @@ class PcSpeakersBackend(Backend):
                 raise
             except localplay.LocalPlaybackError as exc:
                 raise BackendError(f"{self.cfg.name}: {exc}") from exc
+        return skipped
 
     def stop(self):
         """End this machine's player. What makes the sound here is a process, or an
@@ -171,9 +183,18 @@ class FileBackend(Backend):
             out_dir = Path.cwd() / out_dir
         out_dir.mkdir(parents=True, exist_ok=True)
         import shutil
+        skipped = []
         for path in media:
+            if not path.exists():
+                # Named like every other kind does, rather than letting shutil's
+                # FileNotFoundError climb out: the press that named this recording
+                # gets one honest sentence about it, not a stack trace about a copy.
+                log.warning("missing media %s", path)
+                skipped.append(path)
+                continue
             shutil.copy2(path, out_dir / path.name)
             log.info("file backend %s: wrote %s", self.cfg.name, out_dir / path.name)
+        return skipped
 
 
 # ---------------------------------------------------------------------------
@@ -941,6 +962,11 @@ class CastBackend(Backend):
             self._call_no += 1
             self._levels_returned = False
             self._held = []
+        # Recordings this call stepped over because the file had gone. The press
+        # that named them is owed a different sentence than the press whose
+        # speaker played everything, so the list travels back up rather than
+        # living only in the log.
+        skipped = []
         try:
             # `_setting_up` has been standing since the first line of this call and comes
             # down in the finally below. `_asked` is deliberately not touched here: an ask
@@ -994,6 +1020,7 @@ class CastBackend(Backend):
                     break
                 if not path.exists():
                     log.warning("missing media %s", path)
+                    skipped.append(path)
                     continue
                 # A single speaker is asked over the connection that carries its sound,
                 # and its level is the one the profile wrote for it, which is the level
@@ -1135,6 +1162,7 @@ class CastBackend(Backend):
             self._return_levels()
         if self._asked:
             raise localplay.Stopped(f"{self.cfg.name}: {dev['name']!r} was stopped when asked")
+        return skipped
 
     def _await_status(self, cast, seconds=None):
         """True as soon as the receiver has told us anything about itself.
@@ -1234,9 +1262,11 @@ class LanBoxBackend(Backend):
             raise BackendError(f"{self.cfg.name}: lan_box output needs `host:`")
         port = self.cfg.port or 8090
         base = f"http://{host}:{port}"
+        skipped = []
         for path in media:
             if not path.exists():
                 log.warning("missing media %s", path)
+                skipped.append(path)
                 continue
             if self.media_server is not None:
                 # Preferred: the box pulls the file, so a long recording costs nothing here.
@@ -1264,6 +1294,7 @@ class LanBoxBackend(Backend):
                 # The box ended this one because somebody else asked it to. That is not
                 # a failure, and the page that pressed Stop needs the same word back.
                 raise localplay.Stopped(f"{self.cfg.name}: the box stopped {path.name} when asked")
+        return skipped
 
     def stop(self):
         """Tell the box to put down whatever it is playing.

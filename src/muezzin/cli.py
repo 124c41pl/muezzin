@@ -713,8 +713,20 @@ def cmd_play_now(profile: Profile, names: list[str], media: list[str], volume) -
     try:
         for t in targets:
             try:
-                B.build(t, server).play(files, volume)
-                print(f"played on {t.name} ({t.kind})")
+                skipped = B.build(t, server).play(files, volume) or []
+                # The door check above caught the missing names; these are the ones that
+                # went missing while this command was running. Same honesty either way:
+                # a recording nobody fetched is never printed as though it played.
+                if len(skipped) == len(files):
+                    print(f"FAILED on {t.name} ({t.kind}): nothing played, because none of "
+                          f"those files are in {profile.media_dir} any more: "
+                          f"{', '.join(p.name for p in skipped)}", file=sys.stderr)
+                    return 1
+                if skipped:
+                    print(f"played on {t.name} ({t.kind}); skipped as no longer in "
+                          f"{profile.media_dir}: {', '.join(p.name for p in skipped)}")
+                else:
+                    print(f"played on {t.name} ({t.kind})")
             except Exception as exc:
                 print(f"FAILED on {t.name} ({t.kind}): {exc}", file=sys.stderr)
                 return 1
@@ -843,7 +855,12 @@ def cmd_daemon(config_path: Path, web_port=None, read_only: bool = False,
         log.warning("%s", note)
     if panel:
         host = runner.media.host_ip if runner.media else "127.0.0.1"
-        print(f"control panel: {panel_address(host, panel.port, read_only)}")
+        # The word includes what the machine itself said at startup, not just what
+        # the command line meant: on a read-only mount the flag is green and the
+        # folder is not, and the line printed here is where whoever started the
+        # service would otherwise read a promise the panel has already withdrawn.
+        print(f"control panel: {panel_address(host, panel.port,
+                                             read_only or panel.unwritable is not None)}")
     # Put in only now: a stop asked for before the ports are bound has nothing
     # yet to let go of, and this is the loop the stop is meant to leave.
     stop_on_sigterm()
@@ -888,7 +905,7 @@ def cmd_web(config_path: Path, port: int, read_only: bool,
         return _port_busy(exc, "the control panel", port, "MUEZZIN_WEB_PORT", "`--port <port>`")
     host = runner.media.host_ip if runner.media else "127.0.0.1"
     print(f"muezzin {release_version()}: {profile.params.label} at http://{host}:{panel.port}"
-          f"{' (read-only)' if read_only else ''}")
+          f"{' (read-only)' if read_only or panel.unwritable else ''}")
     print("no scheduler here - use `muezzin daemon --web` to also play the adhan")
     stop_on_sigterm()
     try:

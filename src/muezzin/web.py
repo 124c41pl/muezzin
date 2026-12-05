@@ -437,12 +437,66 @@ def _save_refused(path: Path, attempted: str, exc: OSError) -> ValueError:
         f"it, and press the button again.")
 
 
+def _folder_write_probe(profile_path: object) -> str | None:
+    """Try to make one scratch file beside the profile and delete it again, and
+    return what the operating system said if it would not: the folder's name
+    beside the OS's own words, or None when the folder let the file happen.
+
+    This is the only way the panel can know whether the profile's folder will
+    take writes, because the flag in the command line is not the same fact. The
+    container press of A13 on 2026-12-04, on a `--read-only` mount: `read_only`
+    reported false, the page went on offering its edit controls, and every save
+    came back as a bare 500 over an `Errno 30, Read-only file system` the daemon
+    had met and not mentioned. A flag says what the person meant; a scratch file
+    says what the machine allows.
+    """
+    path = Path(str(profile_path or ""))
+    if not str(path):
+        return None
+    folder = path.parent if str(path.parent) else Path(".")
+    try:
+        fd, name = tempfile.mkstemp(dir=str(folder),
+                                    prefix=(path.name or "muezzin.") + ".writetest")
+    except OSError as exc:
+        # The folder and the OS's sentence, and not the scratch name: nobody owns
+        # a `muezzin.yaml.writetestab12cd`, least of all a person being told about
+        # a folder. `strerror` is the part of the exception a person reads.
+        return f"{folder}: {exc.strerror or exc}"
+    try:
+        os.close(fd)
+    finally:
+        try:
+            Path(name).unlink()
+        except OSError:
+            pass   # it was only ever a probe; its own disappearance is not news
+    return None
+
+
+def _folder_refused(reason: str) -> str:
+    """The answer for every write when the folder the profile lives in is not
+    taking files: 403, the folder named, the operating system quoted, and the
+    one thing the person can do about it said."""
+    return ("the machine will not let muezzin write in the folder its profile lives "
+            f"in ({reason}); nothing was saved and the profile is still as it was. "
+            "The page keeps showing its times and refuses its changes until whoever "
+            "runs muezzin can write in that folder again - give the program that "
+            "access, or run the service as an account that already has it - and the "
+            "controls come back on their own once the folder lets go.")
+
+
 class WebPanel:
     def __init__(self, runner: Runner, port: int = 8020, allow_edit: bool = True,
                  allow_hosts: tuple[str, ...] = ()):
         self.runner = runner
         self.port = port
         self.allow_edit = allow_edit
+        # Whether this machine is refusing writes to the folder the profile lives
+        # in, and what it said when asked. The flag above is what a person meant;
+        # this is what the operating system allows, and the panel learns it by
+        # trying - one scratch file beside the profile, deleted again - before it
+        # ever promises a page a save. See check_profile_writable.
+        self.unwritable: str | None = None
+        self.check_profile_writable()
         # Extra names this page agrees to answer to, beyond localhost and the
         # address the media server is using. See serves_host for why the page
         # cares what name was typed at all.
@@ -472,6 +526,36 @@ class WebPanel:
         self._tile_next = 0.0             # when the next square may be asked for
         self._httpd = None
         self._thread = None
+
+    def check_profile_writable(self) -> None:
+        """Ask the machine, once, whether the folder beside the profile takes files,
+        and let the whole panel live by the answer.
+
+        While the folder refuses, state() says read_only, the write gate answers
+        with the folder named, and the page stops offering controls that lead to a
+        refusal - which is what the A13 press of 2026-12-04 asked for after a
+        read-only mount left the page promising saves it could never carry out.
+        While it lets go again - the mount came back, the rights were fixed - the
+        probe stops running and the controls return by themselves, because a page
+        that has taken the controls away should not need a restart to hand them
+        back over a folder that is now willing.
+        """
+        reason = _folder_write_probe(self.runner.profile.path)
+        if reason == self.unwritable:
+            return
+        if reason:
+            log.warning("the machine will not let muezzin write in the folder its profile "
+                        "lives in (%s): the page will show its times and refuse its "
+                        "changes with those words until the folder lets go", reason)
+        else:
+            log.info("the folder the profile lives in is taking writes again; the page's "
+                     "controls come back")
+        self.unwritable = reason
+
+    @property
+    def writable(self) -> bool:
+        """Can a write asked of this panel possibly land on disk?"""
+        return self.allow_edit and self.unwritable is None
 
     # ---- who is allowed to ask ---------------------------------------------
 
@@ -555,9 +639,19 @@ class WebPanel:
                          f"every one of them fires on time into silence. Put a recording in "
                          f"the sound card below, then give a prayer that recording by name or "
                          f"let it draw from the folder at random.")
+        if self.unwritable:
+            notes.append(f"This machine will not let muezzin write in the folder its profile "
+                         f"lives in ({self.unwritable}), so the page shows its times and "
+                         f"refuses its changes until that folder lets go again.")
         return notes
 
     def state(self) -> dict:
+        # While the folder is refusing, keep asking it whether it has changed its
+        # mind - the page asks once a minute, and a probe is one scratch file. Once
+        # it lets go, the flag clears, the controls come back, and this question
+        # stops being asked.
+        if self.allow_edit and self.unwritable:
+            self.check_profile_writable()
         p = self.runner.profile
         now = dt.datetime.now(dt.timezone.utc)
         local_now = now.astimezone(_zone(p.location.timezone))
@@ -685,7 +779,7 @@ class WebPanel:
             "config_path": str(p.path) if p.path else None,
             "config_mtime": mtime,
             "config_text": text,
-            "read_only": not self.allow_edit,
+            "read_only": not self.writable,
             "media_dir": str(media_dir),
             "media_files": files,
             "media_library": library,
@@ -848,6 +942,28 @@ class WebPanel:
                 raise ValueError(f"{item} is outside media_dir ({root}); "
                                  f"put the file there and pick it from the list")
 
+    def _in_the_library(self, media: list[str]) -> None:
+        """A test names a recording the daemon owns, so a name whose file is not in the
+        media folder is refused in words at the door - the answer `muezzin play-now` has
+        always given from the console.
+
+        Measured on 2026-12-04 at 17:58:19, a press that named `b-does-not-exist.mp3`
+        came back `HTTP 200 -> {"played": ["b-does-not-exist.mp3"]}` while the speaker
+        never fetched a byte and the only trace was a log line nobody was looking at.
+        Listing a recording nobody played as `played` is the one thing this answer must
+        never do, so the refusal names the file and the folder it should have been in.
+        """
+        root = Path(self.runner.profile.media_dir).resolve()
+        missing = []
+        for item in media:
+            p = Path(item)
+            full = (p if p.is_absolute() else root / p).resolve()
+            if not full.exists():
+                missing.append(item)
+        if missing:
+            raise ValueError(f"media not found: {', '.join(missing)}. The media folder "
+                             f"is {root}; pick a recording from the list on this page")
+
     def _draw_from_library(self, count: int) -> list[str]:
         """What the random drawing would hand out right now, or words about why it cannot.
 
@@ -891,6 +1007,7 @@ class WebPanel:
         if not media:
             raise ValueError("no media file chosen")
         self._inside_media_dir(media)
+        self._in_the_library(media)
         if not self.testing.acquire(blocking=False):
             raise RuntimeError("a test is still playing; wait for it to finish")
         self.testing_on = name
@@ -898,7 +1015,7 @@ class WebPanel:
             # deliberately not self.lock: a Cast file can take minutes, and a
             # toggle or an edit must not queue behind it. Runner serialises the
             # speakers itself, so a test cannot talk over an adhan that is due.
-            self.runner.play_now(name, media)
+            skipped = self.runner.play_now(name, media) or []
         except localplay.Stopped:
             # The page pressed Stop, so this is the answer it wants rather than a red
             # line about a speaker that broke: the test ended, and it ended because it
@@ -909,6 +1026,13 @@ class WebPanel:
             # never have its name reported while this one still looked like it was going.
             self.testing_on = None
             self.testing.release()
+        if skipped:
+            # The door check above catches the file that is already gone; these are the
+            # ones that went missing while the press was in the air. `played` then holds
+            # only what a speaker was really handed, and `skipped` says out loud what was
+            # not, so no answer can list a silent recording as though it played.
+            return {"played": [m for m in media if m not in skipped],
+                    "skipped": skipped, "output": name}
         return {"played": media, "output": name}
 
     @staticmethod
@@ -981,8 +1105,18 @@ class WebPanel:
                     # line endings, so renaming a speaker is one changed line in
                     # git instead of the whole file.
                     data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-                fd, name = tempfile.mkstemp(dir=str(path.parent or "."),
-                                            prefix=path.name + ".", suffix=".webtmp")
+                try:
+                    fd, name = tempfile.mkstemp(dir=str(path.parent or "."),
+                                                prefix=path.name + ".", suffix=".webtmp")
+                except OSError as exc:
+                    # Not the file refusing its replace: the folder refusing a scratch
+                    # copy at all. Say which, hold up the folder's name rather than the
+                    # scratch name the OS names in its message, and let the panel know
+                    # for next time. (The gate answers before this is ever reached once
+                    # the startup probe has seen it; this is the folder that changed its
+                    # mind while the page was open.)
+                    self.unwritable = f"{path.parent}: {exc.strerror or exc}"
+                    raise _Status(403, _folder_refused(self.unwritable)) from None
                 tmp = Path(name)
                 try:
                     with os.fdopen(fd, "wb") as fh:
@@ -2379,6 +2513,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"error": "this panel is read-only; restart without --read-only "
                                      "to change the profile, add recordings or play test "
                                      "files"}, 403)
+                return
+            if self.panel.unwritable:
+                # The same courtesy as the flag above, for a machine that says no on
+                # its own: the folder named, the OS quoted, and no save asked to try.
+                # A13, 2026-12-04: on a read-only mount this gate did not exist, and
+                # every press walked into an `Errno 30` and heard back a bare 500.
+                self._drain(MAX_UPLOAD)
+                self._json({"error": _folder_refused(self.panel.unwritable)}, 403)
                 return
             if self.path.startswith("/api/media/upload"):
                 # Not JSON, so it does not go through _body(); and the body is read

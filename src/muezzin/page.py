@@ -846,7 +846,7 @@ function render(){
  // its own handler - one selector, one meaning.
  document.querySelectorAll('.switch[data-name]').forEach(b=>b.onclick=()=>act(()=>api('/api/output',{name:b.dataset.name,enabled:b.getAttribute('aria-checked')!=='true'})));
  document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const out=b.dataset.test;
-  const picked=$('#media').value, drew=(picked==='random'); let heard=null;
+  const picked=$('#media').value, drew=(picked==='random'); let heard=null, gone=null;
   // The button goes up in the same beat as the click, because the daemon has not had a turn
   // to say it yet; from the next redraw on, the row takes it from st.testing, which survives
   // the table being rebuilt underneath it. And whatever becomes of the ask, this row has
@@ -860,12 +860,18 @@ function render(){
   act(async()=>{ testing=out; b.disabled=true; b.nextElementSibling.hidden=false;
    try{ const j=await api('/api/test',{output:out, draw:drew?1:0,
      media:(drew||!picked)?[]:[picked]});
-    if(drew&&j.played) heard=j.played.join(' + '); return j; }
+    if(drew&&j.played&&j.played.length) heard=j.played.join(' + ');
+    if(j.skipped&&j.skipped.length) gone=j.skipped.join(' + ');
+    return j; }
    catch(refused){ throw new Error('not tested: '+out+': '+refused.message); }
    finally{ testing=null; } },
    // The log names what the drawing handed out, and so does the page: a recording nobody
-   // has ever heard arriving out of a speaker is a question on its own otherwise.
-   ()=>{ if(heard) say('the drawing picked '+heard+' for that test on '+out,'ok'); }); });
+   // has ever heard arriving out of a speaker is a question on its own otherwise. And a
+   // recording that went missing while the press was in the air is said here rather than
+   // left out: the answer a press gets is about what the speaker really played, and
+   // nothing else.
+   ()=>{ if(gone) say(out+' did not play '+gone+': they had gone out of the media folder by the moment the test reached them','err');
+    else if(heard) say('the drawing picked '+heard+' for that test on '+out,'ok'); }); });
  // The ask goes to the output rather than to whatever is busy playing, because the
  // output is the thing making the sound. Nothing playing is not an error: it is the
  // honest answer to what was asked, and the schedule is untouched either way.

@@ -1272,3 +1272,56 @@ def test_the_devices_list_prints_who_is_inside_a_group(monkeypatch, capsys):
     assert "members: Landing speaker" in printed
     assert "Quiet group" in printed
     assert "members: unknown, those speakers did not answer" in printed
+
+
+def test_a_missing_recording_is_handed_back_as_skipped_and_not_played_off(tmp_path):
+    """The page listed what the folder held a moment ago, and the file can be gone by
+    the time the press reaches the backend. Stepping over it is right; answering the
+    press with `played` is not. The `file` kind is the one to pin this on, because it
+    had no look at the file at all and let `shutil.copy2` raise FileNotFoundError
+    straight up, which the schedule's per-speaker except turned into a log line about
+    a copy instead of a sentence about a recording."""
+    from muezzin.backends import FileBackend
+
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "here.mp3").write_bytes(b"ID3\x03fake")
+    out_dir = tmp_path / "outbox"
+    b = FileBackend(OutputConfig(name="outbox", kind="file", host=str(out_dir)))
+    skipped = b.play([media / "here.mp3", media / "gone.mp3"])
+    assert [p.name for p in skipped] == ["gone.mp3"], skipped
+    assert (out_dir / "here.mp3").exists() and not (out_dir / "gone.mp3").exists()
+
+
+def test_the_computer_output_reports_what_it_stepped_over(tmp_path, monkeypatch):
+    """Same contract on the kind that already looked: the skip is not only logged,
+    it is handed back, so the layer that answered the press can say what played and
+    what did not instead of calling silence played."""
+    from muezzin import localplay
+
+    heard = []
+    monkeypatch.setattr(localplay, "play_file", lambda path: heard.append(path.name))
+    clip = tmp_path / "fajr.mp3"
+    clip.write_bytes(b"ID3\x03fake")
+    b = PcSpeakersBackend(OutputConfig(name="parlour", kind="pc_speakers"))
+    skipped = b.play([clip, tmp_path / "gone.mp3"])
+    assert heard == ["fajr.mp3"], heard
+    assert [p.name for p in skipped] == ["gone.mp3"], skipped
+
+
+def test_a_box_is_never_handed_a_recording_that_is_not_there(tmp_path, monkeypatch):
+    """The lan_box kind already stepped over missing files in silence; now the
+    step is on the record: the box gets no request for a recording that is gone,
+    and the caller is told which one that was."""
+    calls = []
+    answer = answering(b"")
+
+    def capture(req, timeout=None):
+        calls.append(req.full_url)
+        return answer(req, timeout)
+
+    monkeypatch.setattr(backends.urllib.request, "urlopen", capture)
+    b = LanBoxBackend(OutputConfig(name="attic-pi", kind="lan_box", host="192.0.2.156"))
+    skipped = b.play([tmp_path / "gone.mp3"])
+    assert calls == [], "a request went to the box for a file that does not exist"
+    assert [p.name for p in skipped] == ["gone.mp3"], skipped
