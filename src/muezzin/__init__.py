@@ -2,7 +2,7 @@
 import os
 import sys
 
-__version__ = "0.1.6"
+__version__ = "0.2.0"
 
 # What a release build calls itself, when it is a candidate rather than the release.
 #
