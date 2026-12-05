@@ -1151,7 +1151,17 @@ class WebPanel:
             new = self.runner.profile
         log.info("profile reloaded from %s (%d outputs, %d events)", path,
                  len(new.outputs), len(new.events))
-        return {"saved": str(path), "outputs": len(new.outputs), "events": len(new.events)}
+        # The save landed whatever it said: a person hand-writing a profile is entitled
+        # to write anything, and the editor's job is to name what looks wrong, not to
+        # hold the household's adhan hostage. See _profile_overlaps for why the
+        # sentence is worth saying at all.
+        overlaps = self._profile_overlaps(new.outputs)
+        for line in overlaps:
+            log.warning("the saved profile asks one speaker twice: %s", line)
+        reply = {"saved": str(path), "outputs": len(new.outputs), "events": len(new.events)}
+        if overlaps:
+            reply["overlaps"] = overlaps
+        return reply
 
     def reload(self) -> dict:
         path = self.runner.profile.path
@@ -1787,6 +1797,68 @@ class WebPanel:
                                     f"ask that speaker twice. Use one of the two groups and "
                                     f"take the other out of the profile.")
         return ""
+
+    def _profile_overlaps(self, outputs) -> list[str]:
+        """Sentences for the ways a saved profile asks one speaker twice in one adhan.
+
+        The scan door (_asked_twice) can refuse at the door because it is asked before
+        anything is written; this door is the YAML editor, where a person hand-writing
+        a profile is entitled to write anything at all and the save always lands. So
+        this says, it does not refuse: the sentences come back in the reply and into
+        the log, and the adhan plays anyway - the same bargain the call-time warning
+        in backends._Carrying keeps, for the same measured reason: two asks landing on
+        one speaker knock each other off it, and a profile is the household's to fix.
+
+        Two outputs aiming at the same name are visible in the text alone. Group
+        membership is a fact about the network, not the file, so a group/room pair is
+        only named when the last scan heard the rooms say it - this never runs a scan
+        of its own, because a save should not wait on the LAN to finish. Text written
+        blind is not left uncalled: muezzin works the same rooms out again at every
+        call, and says it there instead.
+        """
+        cast = [o for o in outputs if o.kind == "google_cast" and o.enabled and o.target]
+
+        def key(text: str) -> str:
+            # "Office speaker", "office-speaker" and "Office  Speaker" are one speaker
+            # spelled three ways; find_cast matches them loosely, so this has to as well.
+            return re.sub(r"[\s\-_]+", " ", str(text or "").strip().lower())
+
+        said: list[str] = []
+        for i, a in enumerate(cast):
+            for b in cast[i + 1:]:
+                if key(a.target) == key(b.target):
+                    said.append(f"outputs {a.name} and {b.name} both point straight at "
+                                f"{a.target}: one adhan asks that speaker twice, and the two "
+                                f"asks knock each other off the speaker. Take one of the two "
+                                f"out of the profile.")
+        scan = self._scan or {}
+        rooms_of = {key(str(g.get("name") or "")): [str(m) for m in (g.get("members") or [])]
+                    for g in (scan.get("groups") or []) if g.get("membership_known")}
+        for i, a in enumerate(cast):
+            a_rooms = rooms_of.get(key(a.target))
+            for b in cast[i + 1:]:
+                b_rooms = rooms_of.get(key(b.target))
+                if a_rooms is not None and b_rooms is not None:
+                    for room in a_rooms:
+                        if any(key(room) == key(m) for m in b_rooms):
+                            said.append(f"outputs {a.name} and {b.name} both play through "
+                                        f"{room}, which is inside both {a.target} and {b.target}: "
+                                        f"one adhan asks that speaker twice, and the two asks "
+                                        f"knock each other off the speaker. Use one of the two "
+                                        f"groups and take the other out of the profile.")
+                elif a_rooms is not None and any(key(room) == key(b.target) for room in a_rooms):
+                    said.append(f"output {b.name} plays through {b.target} on its own, while "
+                                f"output {a.name} plays through {a.target}, which the last scan "
+                                f"heard {b.target} inside: one adhan asks that speaker twice, and "
+                                f"the two asks knock each other off the speaker. Take one of the "
+                                f"two outputs out of the profile.")
+                elif b_rooms is not None and any(key(room) == key(a.target) for room in b_rooms):
+                    said.append(f"output {a.name} plays through {a.target} on its own, while "
+                                f"output {b.name} plays through {b.target}, which the last scan "
+                                f"heard {a.target} inside: one adhan asks that speaker twice, and "
+                                f"the two asks knock each other off the speaker. Take one of the "
+                                f"two outputs out of the profile.")
+        return said
 
     def add_speaker(self, payload: dict) -> dict:
         """Point an output at a speaker the scan just saw.

@@ -446,6 +446,75 @@ class _LevelLedger:
 LEVELS = _LevelLedger()
 
 
+class _Carrying:
+    """Which output is carrying sound to which physical speaker right now.
+
+    A group's call is carried by every room inside it, so a second output aimed at
+    one of those rooms asks the same speaker twice in one adhan. Measured on this
+    house's own speakers on 2026-12-05, where a scan-added output sat beside the
+    group output that already carried that room: the room reported never having
+    played at any call for two days, and on the fifth it began aborting its own
+    media downloads mid-file while the retries relaunched the app 24 times in one
+    day. Two load commands arriving together knock each other off the speaker; the
+    speaker is not stubborn, it is being interrupted by muezzin.
+
+    The book is keyed the way the level ledger is keyed - a room's uuid, or its
+    address when it advertised no uuid - because a room renamed in the Google Home
+    app is the same speaker it always was. It answers one question: name another
+    output already carrying this thing, or None. And it changes nothing else. A
+    profile is the household's, and finding a fault in it is never a reason to let
+    Fajr go silent, so the answer goes to the log rather than to the call.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._who: dict[str, set] = {}
+
+    def note(self, things, output: str) -> list[tuple[str, str]]:
+        """Say that `output` carries these (key, name) things, and report every thing
+        somebody else was already carrying, as (name, other output). Every carrier
+        stays listed, so the first one to leave cannot clear the line the others
+        still need."""
+        seen: list[tuple[str, str]] = []
+        with self._lock:
+            for key, name in things:
+                holders = self._who.setdefault(key, set())
+                for other in sorted(holders - {output}):
+                    seen.append((name, other))
+                holders.add(output)
+        return seen
+
+    def forget(self, things, output: str) -> None:
+        with self._lock:
+            for key, _name in things:
+                holders = self._who.get(key)
+                if holders is not None:
+                    holders.discard(output)
+                    if not holders:
+                        del self._who[key]
+
+    def held(self) -> dict:
+        """What the book says is being carried right now. The tests use it to check
+        that nothing leaks out of a call."""
+        with self._lock:
+            return {key: sorted(who) for key, who in self._who.items()}
+
+    def reset(self) -> None:
+        """Forget everything. A process starts knowing nothing, and a test wants that too."""
+        with self._lock:
+            self._who.clear()
+
+
+CARRYING = _Carrying()
+
+
+def _thing_key(rec: dict) -> str:
+    """Which physical thing a device record is about, in the books muezzin keeps
+    across outputs. The uuid, or the address when the record advertised no uuid -
+    the same rule the level ledger writes under, so the two books mean one thing."""
+    return _norm_id(rec.get("id")) or f"{rec.get('address')}:{rec.get('port')}"
+
+
 class CastBackend(Backend):
     """Google Nest / Chromecast speakers, and Google home speaker GROUPS.
 
@@ -528,6 +597,10 @@ class CastBackend(Backend):
         self._missing_said: set[str] = set()   # written, and not a speaker on this network
         self._outside_said: set[str] = set()   # answered, and not inside this group
         self._quiet_said: set[str] = set()     # would not say who is inside this group
+        # Which pairs have had the double-ask said about them already, keyed by (the other
+        # output, the room), on the same bargain as the three above: said once, whenever
+        # it first turns up - and a profile fixed at the panel is never spoken of again.
+        self._overlap_said: set[tuple[str, str]] = set()
         # The levels that are being held on the speakers inside a group right now, and
         # whether they have been handed back. Held rather than simply set, because a
         # profile that writes `volume: 0.4` for a group is asking for 40% for the
@@ -589,7 +662,7 @@ class CastBackend(Backend):
         """
         return call_level(name, members, volume, self.cfg.members, self.cfg.volume)
 
-    def _wanted_levels(self, dev, seen, volume, members=None) -> tuple[list, list[str], list[str], list[str]]:
+    def _wanted_levels(self, dev, seen, volume, members=None) -> tuple[list, list[str], list[str], list[str], list]:
         """Which speakers this call should put a level on, what to ask each for, and
         which of the names the profile wrote went unmatched, in three kinds.
 
@@ -602,12 +675,15 @@ class CastBackend(Backend):
         names that are not speakers muezzin can see, the speakers that answered they are
         inside some other group, and the speakers that would not say: not errors, but
         the reasons a written `volume:` came out unheard, which is the thing somebody
-        editing a profile needs to be told rather than left to guess.
+        editing a profile needs to be told rather than left to guess. The last list is
+        the rooms that answered and proved they are inside, records rather than names,
+        which play() also wants: those rooms are what this call carries sound through,
+        and who else carries them is a question worth asking before the call starts.
         """
         if not dev["group"]:
             # One speaker: the connection this call plays through is that speaker's own
             # connection, so its level goes over it below, where it always has.
-            return [], [], [], []
+            return [], [], [], [], []
         rooms = [r for r in seen if not r.get("group")]
         written = {str(who): value for who, value in (self.cfg.members or {}).items()}
         written.update({str(who): value for who, value in (members or {}).items()})
@@ -635,7 +711,7 @@ class CastBackend(Backend):
         # fallback that asks the group's receiver reads it with the same resolver.
         missing = [who for who in written if who not in asked and who not in outside
                    and not (who == dev["name"] and not asked)]
-        return list(asked.values()), missing, outside_named, quiet
+        return list(asked.values()), missing, outside_named, quiet, inside
 
     def _speakers_in_group(self, dev, rooms) -> tuple[list, list[str], list[str]]:
         """Which of the speakers on this network the group we are playing through is made of.
@@ -865,6 +941,10 @@ class CastBackend(Backend):
             # lookup belongs to this call and has to still be standing when it opens.
             self._asked = False
             self._setting_up = True
+        # What this call will carry sound through, once find_cast has told us: (book key,
+        # name) pairs for the _Carrying book below. Empty until then, and every way out
+        # of the lookup hands back whatever was claimed.
+        carried: list[tuple[str, str]] = []
         try:
             dev, seen = find_cast(self.cfg.target)
             if dev is None:
@@ -880,8 +960,31 @@ class CastBackend(Backend):
             # when there is no speaker to ask, because a group assembled in a browser tab is
             # a different thing that does answer to it; what would be a lie is a log that
             # lets somebody read `volume: 0.4` and believe four rooms were asked for 40%.
-            wanted, missing, outside, quiet = self._wanted_levels(dev, seen, volume, members)
+            wanted, missing, outside, quiet, inside = self._wanted_levels(dev, seen, volume, members)
+            # ... and before any of it starts, who else is carrying sound to these same
+            # things right now. A group is carried by the rooms inside it, so those rooms
+            # are this call's as much as the group is; rooms that would not say who they
+            # belong to are not facts anybody can report, so they are not claimed and a
+            # warning is never built on a guess. The answer goes to the log only: the
+            # profile is the household's, and the adhan plays either way - measured on
+            # this house's speakers on 2026-12-05, when a profile asking one room twice
+            # left that room silent at every call for two days and burning its own media
+            # downloads on the fifth, which is a fault worth naming, not one worth
+            # skipping Fajr over.
+            carried = [(_thing_key(dev), dev["name"])]
+            if dev["group"]:
+                carried += [(_thing_key(rec), rec["name"]) for rec in inside]
+            for room, other in CARRYING.note(carried, self.cfg.name):
+                if (other, room) in self._overlap_said:
+                    continue
+                self._overlap_said.add((other, room))
+                log.warning("%s and %s both play through %s, so one adhan asks that speaker "
+                            "twice and the two asks knock each other off the speaker. Take one "
+                            "of the two outputs out of the profile; both play anyway, because "
+                            "a fault in the profile is not a reason for the adhan to go silent",
+                            self.cfg.name, other, room)
         except BaseException:
+            CARRYING.forget(carried, self.cfg.name)
             with self._live_lock:
                 self._setting_up = False
             raise
@@ -900,6 +1003,7 @@ class CastBackend(Backend):
             # which of the nine ended it.
             log.info("%s: a stop landed while %r was still being looked up, so the call ended "
                      "before a speaker was reached", self.cfg.name, self.cfg.target)
+            CARRYING.forget(carried, self.cfg.name)
             raise localplay.Stopped(f"{self.cfg.name}: {self.cfg.target!r} was stopped when asked, "
                                     "before a speaker was reached")
         for who in missing:
@@ -1139,6 +1243,10 @@ class CastBackend(Backend):
                     # one to end and the next one to begin.
                     break
         finally:
+            # First, whatever else survived: this call is no longer carrying anything,
+            # so an output that shares one of these speakers with it stops being named
+            # as a double ask the moment this call is over.
+            CARRYING.forget(carried, self.cfg.name)
             with self._live_lock:
                 self._live = []
                 # The call is over, so it is no longer something an ask to stop can be

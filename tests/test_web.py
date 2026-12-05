@@ -2040,6 +2040,68 @@ def test_removing_a_speaker_says_which_events_it_took_with_it(two_outputs):
     assert fajr["targets"] == ["outbox"], "an event that did not use it is left alone"
 
 
+# ---- the same trap at the YAML editor's door: said, never refused -------------
+#
+# The scan door can refuse because it is asked before anything is written. The YAML
+# editor is different: a person hand-writing a profile is entitled to write anything at
+# all, and a save that refuses is a save that loses their work. So this door says it
+# instead - the sentence comes back in the reply, shows on the page, and goes to the
+# log - and the profile lands anyway. Measured on this house's own speakers, 2026-12-05.
+
+
+def test_a_saved_profile_that_asks_one_speaker_twice_is_saved_and_said(one_speaker_one_computer):
+    """Two outputs spelling one speaker's name two ways: visible in the text alone, so
+    no scan is needed to see it - and still only worth a sentence, not a refusal."""
+    web, _, tmp_path = one_speaker_one_computer
+    _, st = call(web.port, "/api/state")
+    edited = st["config_text"].replace(
+        '  - name: front-room\n    kind: google_cast\n    target: "Whole-house group"\n',
+        '  - name: front-room\n    kind: google_cast\n    target: "study-speaker"\n')
+    status, reply = call(web.port, "/api/config", {"text": edited})
+    assert status == 200, reply
+    assert any("nest" in line and "front-room" in line and "twice" in line
+               for line in reply.get("overlaps") or []), reply
+    on_disk = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    assert "study-speaker" in on_disk, "the save landed whatever it said"
+    _, page = call(web.port, "/", raw=True)
+    assert "muezzin noticed" in page, "the page repeats what the reply said"
+
+
+def test_a_group_and_a_room_the_last_scan_heard_inside_it_are_named_at_the_save(one_speaker_one_computer):
+    """The profile's own text does not say that Study speaker sits inside Whole-house
+    group - the network does - so the door quotes the last scan rather than running a
+    fresh one: a save should not wait on somebody's LAN to finish before it answers."""
+    web, _, _ = one_speaker_one_computer
+    assert call(web.port, "/api/speakers")[0] == 200, "take the scan the fixture offers"
+    _, st = call(web.port, "/api/state")
+    status, reply = call(web.port, "/api/config", {"text": st["config_text"]})
+    assert status == 200, reply
+    line = next((l for l in reply.get("overlaps") or [] if "front-room" in l), None)
+    assert line is not None, reply
+    for said in ("nest", "Study speaker", "Whole-house group", "twice"):
+        assert said in line, said
+
+
+def test_a_scan_that_stayed_silent_about_its_rooms_saves_cleanly(one_speaker_one_computer,
+                                                                 monkeypatch):
+    """Membership unproven is membership unknown, and warning about a double ask on a
+    guess would cry wolf at profiles that are fine. Nothing is said where nothing is known."""
+    from muezzin import web as web_module
+
+    def quiet_scan(timeout=5.0, ask_members=True):
+        found = one_speaker_and_one_group()
+        found["groups"][0]["membership_known"] = False
+        return found
+
+    monkeypatch.setattr(web_module, "scan_speakers", quiet_scan)
+    web, _, _ = one_speaker_one_computer
+    assert call(web.port, "/api/speakers")[0] == 200
+    _, st = call(web.port, "/api/state")
+    status, reply = call(web.port, "/api/config", {"text": st["config_text"]})
+    assert status == 200, reply
+    assert "overlaps" not in reply, "an unproven membership is not a fact to warn on"
+
+
 def test_an_output_can_be_named_from_the_page_and_the_events_follow(two_outputs):
     """A name is not a caption: it is the word events use to point at a speaker. So the
     rename has to land in the `targets:` lists in the same write, or the profile that was

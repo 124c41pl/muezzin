@@ -22,12 +22,15 @@ from muezzin.config import OutputConfig
 
 @pytest.fixture(autouse=True)
 def _a_fresh_level_book():
-    """No test inherits another test's borrowed levels. The book of who is holding which
-    speaker's level lives for the life of the process, which is exactly what is wanted at
-    5 am and exactly what would make one test's kitchen leak into the next test's."""
+    """No test inherits another test's borrowed levels, or another test's note of who
+    is carrying which speaker. Both books live for the life of the process, which is
+    exactly what is wanted at 5 am and exactly what would make one test's kitchen leak
+    into the next test's."""
     backends.LEVELS.reset()
+    backends.CARRYING.reset()
     yield
     backends.LEVELS.reset()
+    backends.CARRYING.reset()
 
 
 def study() -> CastBackend:
@@ -1325,3 +1328,163 @@ def test_a_box_is_never_handed_a_recording_that_is_not_there(tmp_path, monkeypat
     skipped = b.play([tmp_path / "gone.mp3"])
     assert calls == [], "a request went to the box for a file that does not exist"
     assert [p.name for p in skipped] == ["gone.mp3"], skipped
+
+
+# ---- one room, one ask: naming the double-ask while the adhan plays ----
+
+
+def _one_group_one_room(monkeypatch, office, claims_group):
+    """Wire the LAN fakes: one group whose membership answer comes from the room itself,
+    and the room also findable on its own. `claims_group` is whether the room will say
+    it belongs to the group - the only proof of membership there is."""
+    monkeypatch.setattr(backends, "find_cast", lambda target, tries=2: (
+        (device("Home group", group=True, id=GROUP_UUID), [office.record()])
+        if target == "Home group" else
+        (device("Office speaker", id=OFFICE_UUID, address=office.address), [office.record()])))
+    monkeypatch.setattr(backends, "group_claims", lambda host, timeout=6.0:
+                        ({GROUP_UUID.replace("-", "")} if claims_group else None)
+                        if host == office.address else None)
+
+
+class Desk:
+    """The room answering a second output's own connection, playing to the end.
+
+    The same physical speaker as the Room fake above - the Room is what the group's
+    level ask reaches, the Desk is what the second output's call reaches - and it keeps
+    every media ask it was given, so a test can prove the adhan was not skipped."""
+
+    class Media:
+        def __init__(self, sent):
+            self.sent = sent
+            self.polls = 0
+            self.status = SimpleNamespace(player_state="IDLE", idle_reason=None)
+
+        def play_media(self, url, ctype, stream_type=None):
+            self.sent.append(("media", url))
+
+        def block_until_active(self, timeout=None):
+            self.status = SimpleNamespace(player_state="PLAYING", idle_reason=None)
+
+        def update_status(self):
+            self.polls += 1
+            if self.polls >= 2:
+                self.status = SimpleNamespace(player_state="IDLE", idle_reason="FINISHED")
+
+    def __init__(self):
+        self.status = None
+        self.sent = []
+        self.media_controller = Desk.Media(self.sent)
+
+    def wait(self, timeout=None):
+        self.status = SimpleNamespace(app_id=None, volume_level=0.3)
+        return True
+
+    def set_volume(self, level):
+        self.sent.append(("volume", level))
+        self.status.volume_level = level
+
+    def quit_app(self):
+        self.sent.append("quit")
+
+    def disconnect(self):
+        self.sent.append("disconnect")
+
+
+def _two_outputs_one_room(monkeypatch, office, claims_group):
+    """The two profile outputs and their fakes, with the group left for the test to
+    hold open mid-file. Returns (group output, direct output, desk, group receiver)."""
+    import pychromecast
+
+    _one_group_one_room(monkeypatch, office, claims_group)
+    grp = GroupReceiver()
+    desk = Desk()
+    monkeypatch.setattr(pychromecast, "get_chromecast_from_host",
+                        lambda info, *a, **k: {"Home group": grp, "Office speaker": desk}[info[4]])
+    serve = SimpleNamespace(url_for=lambda p, peer=None: "http://192.0.2.10:8010/" + p.name)
+    group = CastBackend(OutputConfig(name="home-group", kind="google_cast",
+                                     target="Home group", volume=0.2))
+    group.poll_seconds, group.max_play_seconds = 0.01, 30.0   # held open mid-file by the test
+    group.media_server = serve
+    direct = CastBackend(OutputConfig(name="office-desk", kind="google_cast",
+                                      target="Office speaker", volume=0.2))
+    direct.poll_seconds, direct.max_play_seconds = 0.01, 2.0
+    direct.media_server = serve
+    return group, direct, desk, grp
+
+
+def test_one_room_asked_by_two_outputs_at_once_says_so_and_plays_anyway(monkeypatch, tmp_path, caplog):
+    """The household failure of 2026-12-05, kept honest at the door where it happens.
+
+    A scan-added output for a speaker that is already a room of the group output asked
+    that room twice in every call, and the two asks knocked each other off the speaker:
+    it reported playing at no adhan for two days and burning app relaunches on the
+    third. Two calls are live in one adhan here - the group holding the room mid-file
+    while the second output arrives - and muezzin has to do two things at once: name
+    the pair in the log, and play the adhan through both anyway, because a fault in
+    the profile is never a reason for Fajr to go silent.
+    """
+    import threading
+
+    office = Room("Office speaker", OFFICE_UUID, 0.3)
+    group, direct, desk, grp = _two_outputs_one_room(monkeypatch, office, claims_group=True)
+    started, go = threading.Event(), threading.Event()
+    grp.media_controller.during = lambda: (started.set(), go.wait(5.0))
+    clip = tmp_path / "fajr.wav"
+    clip.write_bytes(b"RIFF")
+    errors = []
+
+    def group_call():
+        try:
+            group.play([clip])
+        except Exception as exc:
+            errors.append(exc)
+
+    t = threading.Thread(target=group_call)
+    t.start()
+    assert started.wait(5.0), "the group never reached its own file"
+    direct.play([clip])
+    direct.play([clip])              # twice, because the news is said once, not per ask
+    go.set()
+    t.join(10)
+    assert not errors, errors
+    assert grp.media_controller.finished_at is not None, "the group's adhan stopped for the warning"
+    assert [item[1] for item in desk.sent if isinstance(item, tuple) and item[0] == "media"] == [
+        "http://192.0.2.10:8010/fajr.wav"] * 2, "the second output's adhan was skipped"
+    assert "office-desk and home-group both play through Office speaker" in caplog.text
+    assert caplog.text.count("both play through") == 1, "the news was repeated per ask"
+    assert backends.CARRYING.held() == {}, "a call left its carrying behind"
+
+
+def test_a_room_that_would_not_say_who_it_belongs_to_is_not_accused(monkeypatch, tmp_path, caplog):
+    """The warning fires on proven facts only. A room that will not answer the question
+    about its groups may well be inside the group - but it is not a fact anybody can
+    report, and telling a household their profile doubles a speaker on a guess is worse
+    than staying quiet about it. Both calls play; nothing is named."""
+    import threading
+
+    office = Room("Office speaker", OFFICE_UUID, 0.3)
+    group, direct, desk, grp = _two_outputs_one_room(monkeypatch, office, claims_group=False)
+    started, go = threading.Event(), threading.Event()
+    grp.media_controller.during = lambda: (started.set(), go.wait(5.0))
+    clip = tmp_path / "fajr.wav"
+    clip.write_bytes(b"RIFF")
+    errors = []
+
+    def group_call():
+        try:
+            group.play([clip])
+        except Exception as exc:
+            errors.append(exc)
+
+    t = threading.Thread(target=group_call)
+    t.start()
+    assert started.wait(5.0), "the group never reached its own file"
+    direct.play([clip])
+    go.set()
+    t.join(10)
+    assert not errors, errors
+    assert grp.media_controller.finished_at is not None, "a silent room stopped the group's adhan"
+    assert [item[1] for item in desk.sent if isinstance(item, tuple) and item[0] == "media"] == [
+        "http://192.0.2.10:8010/fajr.wav"]
+    assert "both play through" not in caplog.text
+    assert backends.CARRYING.held() == {}, "a call left its carrying behind"

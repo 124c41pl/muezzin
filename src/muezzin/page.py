@@ -1448,7 +1448,12 @@ async function load(){ st=await api('/api/state'); if(!SC&&st.scan_at) SC=await 
  render(); }
 $('#yaml').addEventListener('input',()=>{ $('#yaml').dataset.dirty='1'; });
 $('#refresh').onclick=()=>act(()=>{ upday=null; });
-$('#save').onclick=()=>act(()=>api('/api/config',{text:$('#yaml').value}),()=>{ $('#yaml').dataset.dirty=''; say('saved and reloaded','ok'); });
+// The save always lands - a hand-written profile is the household's to write - so what the
+// server found wrong with it comes back in the reply and has to be put in front of the
+// person, not left in a log they are not looking at. The banner says saved, and then what
+// muezzin noticed about it, in the server's own sentences.
+$('#save').onclick=()=>{ let r=null; act(async()=>{ r=await api('/api/config',{text:$('#yaml').value}); },
+  ()=>{ $('#yaml').dataset.dirty=''; say(r&&r.overlaps&&r.overlaps.length ? 'saved and reloaded. muezzin noticed: '+r.overlaps.join(' ') : 'saved and reloaded','ok'); }); };
 $('#reload').onclick=()=>act(()=>api('/api/reload'),()=>{ $('#yaml').dataset.dirty=''; say('reloaded from disk','ok'); });
 $('#applymethod').onclick=()=>act(async()=>{ const j=await applyMethod(); note=j.still_overridden||[]; },
  ()=>say(note.length?'method written, and your own numbers are still in force: '+note.join(', ')
