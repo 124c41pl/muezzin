@@ -9,9 +9,15 @@ found 6 devices natively and 0 from a container, bridge network **and**
 it. So do not mark a speaker row "failed" in Part A â€” it is not testable there.
 Mark it "n/a, see Part B".
 
-Version discipline: **pin the tag** (`ghcr.io/124c41pl/muezzin:0.1.6`), never
+Version discipline: **pin the tag** (`ghcr.io/124c41pl/muezzin:0.2.0`), never
 `latest`, so a UAT report means something after the next release. Record the tag,
 the Docker version and the OS for every run.
+
+The image published as 0.2.0 went up on 2026-12-07, so every cell below that
+quotes `0.1.6` is a pre-release press and stands as recorded. Four rows say in
+their own cell that they owe that re-press on the published image: A6, A9, A13
+and A16 — the block above is what they should be pressed with, not the one their
+cells quote.
 
 ## Part A â€” the container (image UAT)
 
@@ -20,10 +26,10 @@ Setup, from an empty folder:
 ```powershell
 mkdir uat; cd uat; mkdir config; mkdir media
 # copy or record at least one clip into .\media before the first start
-docker pull ghcr.io/124c41pl/muezzin:0.1.6
+docker pull ghcr.io/124c41pl/muezzin:0.2.0
 docker run -d --name muezzin-uat -p 127.0.0.1:8080:8020 `
   -v "${PWD}\config:/app/config" -v "${PWD}\media:/app/media" `
-  ghcr.io/124c41pl/muezzin:0.1.6 `
+  ghcr.io/124c41pl/muezzin:0.2.0 `
   daemon -c /app/config/muezzin.yaml --web 8020 --allow-host 127.0.0.1
 ```
 
