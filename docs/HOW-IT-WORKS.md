@@ -1182,7 +1182,7 @@ Three tiers, and `tests/` is where the interesting ones live:
 
 ```bash
 python tests/crosscheck.py       # needs `pip install -e .[dev]`
-pytest -q                        # 414 tests
+pytest -q                        # 650 tests
 ```
 
 CI runs the suite and the oracle on ubuntu, windows and macOS, on Python 3.10 and
@@ -1190,6 +1190,21 @@ CI runs the suite and the oracle on ubuntu, windows and macOS, on Python 3.10 an
 operating-system-specific has to be tested on the three it claims to run on; the
 player tests pass a stub command instead of a speaker, so none of it needs audio
 hardware on the runner.
+
+Two readings this matrix earns its keep for, both measured on 2026-12-07, the day
+the 0.2.0 work landed. The development machine runs a Python years newer than the
+floor `pyproject.toml` promises, so a line of source only a newer interpreter can
+parse compiles and passes here and dies at import on 3.10 — the 3.10 job caught
+exactly that, five test modules unable to collect, on a line of startup output. The
+same day's other half: a test that asserts one operating system's own words for a
+refused save goes red on the other two, because off Windows a `PermissionError` has
+no `winerror` to quote at all. The floor version and the other two systems exist
+nowhere but on the runners, so the matrix is the only place either fact can be
+seen — and it fires on a push to master, which is why both were found after the
+work landed rather than while it was written. One more reading, for the record: a
+`cancelled` macOS job with zero steps and an annotation saying the runner was never
+acquired is GitHub's capacity, not a verdict — two of the four runs that day never
+got a mac at all.
 
 1. **Independent oracle.** `tests/crosscheck.py` compares against PyPI's `adhan`
    package (Batoulapps.Adhan's Python twin) over four method / asr-shadow / date
