@@ -859,8 +859,11 @@ def cmd_daemon(config_path: Path, web_port=None, read_only: bool = False,
         # the command line meant: on a read-only mount the flag is green and the
         # folder is not, and the line printed here is where whoever started the
         # service would otherwise read a promise the panel has already withdrawn.
-        print(f"control panel: {panel_address(host, panel.port,
-                                             read_only or panel.unwritable is not None)}")
+        # A name in one f-string, on one line: the expression cannot be split across
+        # lines before 3.12, and the floor this project supports is 3.10. CI caught
+        # it on the 3.10 job on 2026-12-07; locally every interpreter here is newer.
+        panel_read_only = read_only or panel.unwritable is not None
+        print(f"control panel: {panel_address(host, panel.port, panel_read_only)}")
     # Put in only now: a stop asked for before the ports are bound has nothing
     # yet to let go of, and this is the loop the stop is meant to leave.
     stop_on_sigterm()
