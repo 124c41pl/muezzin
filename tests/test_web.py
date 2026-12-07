@@ -465,12 +465,24 @@ def test_a_profile_the_operating_system_will_not_let_go_answers_with_words(panel
     refusal is forced here rather than arranged: this test process is elevated, and a deny ACE
     measured out on a scratch file here did not stop `os.replace` at all, so an ACL-shaped test
     would only pass by accident on a machine like this one. The real ACL is row C20's to settle
-    on the machine that carries the named account."""
+    on the machine that carries the named account.
+
+    The refusal is faked in the shape the machine running the test would throw it, because the
+    promise being tested is "the operating system's own words reach the page", and those words
+    are Windows-shaped on Windows and POSIX-shaped everywhere else: a `PermissionError` has no
+    `winerror` at all off Windows, so the `Windows error 5` parenthetical is a fact only Windows
+    can supply, and demanding it elsewhere fails the sentence for the crime of being honest."""
     web, _, tmp_path = panel
     profile_file = tmp_path / "muezzin.yaml"
     before = profile_file.read_text(encoding="utf-8")
-    monkeypatch.setattr(webmod, "_replace_config", lambda tmp, path: (_ for _ in ()).throw(
-        PermissionError(5, "Access is denied", str(tmp), 5, None)))
+    if os.name == "nt":
+        refused = lambda tmp: PermissionError(5, "Access is denied", str(tmp), 5, None)
+        said, said_code = "Access is denied", "Windows error 5"
+    else:
+        refused = lambda tmp: PermissionError(13, "Permission denied", str(tmp))
+        said, said_code = "Permission denied", None
+    monkeypatch.setattr(webmod, "_replace_config",
+                        lambda tmp, path: (_ for _ in ()).throw(refused(tmp)))
 
     _, st = call(web.port, "/api/state")
     status, res = call(web.port, "/api/config", {"text": st["config_text"]})
@@ -478,8 +490,10 @@ def test_a_profile_the_operating_system_will_not_let_go_answers_with_words(panel
     message = res["error"]
     assert "muezzin could not save the profile" in message, message
     assert "muezzin.yaml" in message, "the sentence does not name the file to go and fix"
-    assert "Access is denied" in message and "Windows error 5" in message, \
+    assert said in message, \
         "the operating system's own words are left out, and only the log has them"
+    if said_code:
+        assert said_code in message, "the error number a person would quote is left out"
     assert "write access" in message and "the service" in message, \
         "the person reading it is left with no move to make"
     assert "webtmp" not in message, "a scratch filename is no use to anybody"
@@ -493,7 +507,7 @@ def test_a_profile_the_operating_system_will_not_let_go_answers_with_words(panel
     assert profile_file.read_text(encoding="utf-8") == before
 
     status, res = call(web.port, "/api/output/remove", {"name": "outbox"})
-    assert status == 400 and "Windows error 5" in res["error"], res
+    assert status == 400 and said in res["error"], res
     _, st = call(web.port, "/api/state")
     assert st["outputs"], "the page is still serving after a save the operating system refused"
 
