@@ -437,6 +437,56 @@ def _save_refused(path: Path, attempted: str, exc: OSError) -> ValueError:
         f"it, and press the button again.")
 
 
+def _remove_recording(path: Path) -> None:
+    r"""Take one recording out of the media folder.
+
+    A seam rather than a habit, for the same reason `_replace_config` is one: this
+    is the one call in a delete that the operating system can refuse, and a test
+    has to be able to refuse it without pretending to be somebody else.
+
+    What Windows asks of a delete is worth writing down, because there are two
+    doors and either one is enough: DELETE on the file itself, or FILE_DELETE_CHILD
+    on the folder holding it. On the installed machine at 16:27:09 on 2026-12-07
+    neither was open. The service ran as a named account; the recordings the setup
+    had migrated in grant everyone but their owner `BUILTIN\Users:(I)(RX)`; and the
+    folder grants its users write-data, append-data, extended attributes and
+    attributes - everything an upload needs - and not delete-child. The Delete
+    button had no way through, and the press ended as a traceback.
+    """
+    path.unlink()
+
+
+def _delete_refused(name: str, path: Path, exc: OSError) -> ValueError:
+    """The sentence for a delete the operating system would not carry out.
+
+    The same rule `_save_refused` learned, learned the same way over again: the log
+    gets the traceback, and the person standing at the button gets the file, the
+    folder, and what the operating system actually said. Row C12's press on
+    2026-12-07 met a refusal and was answered with the bare 500 - "something went
+    wrong on the daemon; its log has the detail" - while Windows had already said
+    *Access is denied*, and the household's word for a button like that is one that
+    "does not seem to do anything".
+
+    The folder is named as well as the file, which a save does not have to do: a
+    delete can be refused by the file or by the folder around it, and they are two
+    different moves to make.
+    """
+    if isinstance(exc, PermissionError):
+        detail = exc.strerror or "it was denied access"
+        if getattr(exc, "winerror", None):
+            detail = f"{detail} (Windows error {exc.winerror})"
+        detail = f"{detail}: {path}"
+    else:
+        detail = str(exc)
+    return ValueError(
+        f"muezzin could not delete {name} from {path.parent}: it could not take the "
+        f"file out of that folder. The operating system said: {detail}. The recording "
+        f"is still in the folder and nothing else was changed. Whoever runs muezzin "
+        f"needs the right to remove files from that folder, so either give this "
+        f"program that right or run the service as an account that already has it, "
+        f"and press the button again.")
+
+
 def _folder_write_probe(profile_path: object) -> str | None:
     """Try to make one scratch file beside the profile and delete it again, and
     return what the operating system said if it would not: the folder's name
@@ -1578,6 +1628,16 @@ class WebPanel:
         is in the way. If the file was held out of the drawings, its name leaves the
         hold list in the same breath - a name with no file behind it is a row that can
         never mean anything again, and it would outlive the recording it explained.
+
+        The file goes first and the profile second, which is the order that fails
+        kindly. Row C12's press on 2026-12-07 found it the other way round: the hold
+        list was rewritten and only then did the operating system refuse the unlink,
+        which on a held-back recording would have put a clip the household had
+        deliberately silenced back into the draw while its file sat there unchanged.
+        Reversed, the most a refusal can leave behind is a hold list naming a
+        recording that is gone - a line that explains nothing and plays nothing, and
+        the folder itself makes that obvious the next time anything is drawn. A
+        refusal is also a sentence now rather than a 500: see `_delete_refused`.
         """
         name = self._recording_name(payload)
         full = self._recording_path(name)
@@ -1588,6 +1648,12 @@ class WebPanel:
                              f"first, or delete the event")
         with self._editing() as text:
             held = [str(h) for h in (yamledit.block_list(text, "library", "exclude") or [])]
+            try:
+                _remove_recording(full)
+            except FileNotFoundError:
+                raise ValueError(f"{name} is already gone from {full.parent}") from None
+            except OSError as exc:
+                raise _delete_refused(name, full, exc) from None
             if name in held:
                 rest = [h for h in held if h != name]
                 if rest:
@@ -1595,10 +1661,6 @@ class WebPanel:
                 else:
                     text = yamledit.drop_block_field(text, "library", "exclude")
                 self.save_config(text)
-        try:
-            full.unlink()
-        except FileNotFoundError:
-            raise ValueError(f"{name} is already gone from {full.parent}") from None
         log.info("deleted the recording %s from %s", name, full.parent)
         return {"deleted": name, "was_held_back": name in held}
 

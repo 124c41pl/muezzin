@@ -3100,6 +3100,59 @@ def test_deleting_a_recording_lets_its_hold_go_with_it(panel):
         "the list went with the name, and the heading over it went with the list"
 
 
+def test_a_delete_the_operating_system_refuses_is_said_and_changes_nothing(panel, monkeypatch):
+    """Row C12's press, 16:27:09 on 2026-12-07, on an installed build: **Delete** on a
+    recording the setup had migrated in, and `delete_recording` died at `full.unlink()` over
+    `PermissionError: [WinError 5] Access is denied`. The rights said why - the service runs
+    as a named account, that file grants everyone but its owner `BUILTIN\\Users:(I)(RX)`, and
+    its folder grants `BUILTIN\\Users` write, append and attributes but not delete-child, and
+    Windows asks for one of the two to take a file out. Two faults came out of that one press.
+    The person who pressed the button was told "something went wrong on the daemon; its log
+    has the detail", while the operating system had already said the whole thing; and the hold
+    list had been rewritten *before* the unlink was tried, so on a held-back clip the refusal
+    would have left that clip back in the draw with its file still on disk - sound put back
+    into a house that had asked for silence.
+
+    As with the refused save earlier in this file, the refusal is thrown in the shape the
+    machine running the test would throw it: `PermissionError` carries no `winerror` off
+    Windows, so `Windows error 5` is a fact only Windows can supply, and demanding it
+    elsewhere fails the sentence for the crime of being honest."""
+    web, _, tmp_path = panel
+    spare = tmp_path / "media" / "spare.mp3"
+    assert post_raw(web.port, "/api/media/upload?name=spare.mp3", b"ID3\x03fake")[0] == 200
+    assert call(web.port, "/api/library/hold", {"name": "spare.mp3", "excluded": True})[0] == 200
+    profile = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    assert "exclude: [spare.mp3]" in profile, profile
+    if os.name == "nt":
+        refused = PermissionError(5, "Access is denied", str(spare), 5, None)
+        said, said_code = "Access is denied", "Windows error 5"
+    else:
+        refused = PermissionError(13, "Permission denied", str(spare))
+        said, said_code = "Permission denied", None
+    monkeypatch.setattr(webmod, "_remove_recording",
+                        lambda path: (_ for _ in ()).throw(refused))
+
+    status, reply = call(web.port, "/api/library/delete", {"name": "spare.mp3"})
+    assert status == 400, "an undeletable recording is not a broken daemon, and was answered as one"
+    message = reply["error"]
+    assert "muezzin could not delete spare.mp3" in message, message
+    assert said in message, \
+        "the operating system's own words are left out, and only the log has them"
+    if said_code:
+        assert said_code in message, "the error number a person would quote is left out"
+    assert str(tmp_path / "media") in message, \
+        "a delete is refused by the file or by the folder around it, and those are two " \
+        "different places to go and fix"
+    assert "the right to remove" in message and "the service" in message, \
+        "the person reading it is left with no move to make"
+    assert spare.is_file(), "refused means nothing was deleted"
+    assert (tmp_path / "muezzin.yaml").read_text(encoding="utf-8") == profile, \
+        "the hold list was written before the file was even tried, which is how a silenced " \
+        "clip gets put back in the draw behind a refusal"
+    _, st = call(web.port, "/api/state")
+    assert "spare.mp3" in st["media_files"], "the page is still serving after a refused delete"
+
+
 def test_putting_a_recording_on_an_event_adds_it_after_what_it_already_plays(panel):
     """The clip boxes in the Sound card choose what a prayer starts with; this adds to the
     end of the playlist, which is the difference between changing the adhan and asking for
