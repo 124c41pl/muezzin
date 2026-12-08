@@ -100,3 +100,53 @@ def test_the_vendor_guard_catches_a_name_split_across_a_line():
     split = "the Smart" + chr(10) + "Azan flow"
     assert OTHER_PRODUCT.search(split), "the split spelling slipped through"
     assert not OTHER_PRODUCT.search("an adhan, said well")
+
+
+# What a high byte turns into when UTF-8 is read as CP1252 and written out again: the
+# em dash U+2014 is the bytes E2 80 94, and read that way it comes back as three
+# characters - a-circumflex, euro, right-double-quote - which is what a reader then
+# sees. docs/UAT-CHECKLIST.md carried 151 of these on 2026-12-07, all of them in that
+# one file, so the header every release points people at read as "Part A
+# a-circumflex euro right-double-quote the container".
+# Every byte at or above 0x80, decoded the way a Windows shell decodes it when it is
+# handed UTF-8: five of the 0x80-0x9F positions (81, 8D, 8F, 90, 9D) are undefined in
+# CP1252, so "ignore" drops them and what is left is exactly what a stray high byte
+# turns into. A lead byte from UTF-8 (C2, C3 or E2) sitting beside one of those is the
+# signature: the em dash pair E2 80 reads as a-circumflex then euro, and the middle dot
+# pair C2 B7 reads as A-with-circumflex then a middle dot.
+CP1252_HIGH = "".join(bytes([b]).decode("cp1252", "ignore") for b in range(0x80, 0x100))
+MOJIBAKE = re.compile("[\u00c2\u00c3\u00e2][" + re.escape(CP1252_HIGH) + "]")
+
+
+def test_no_published_file_carries_double_encoded_punctuation():
+    """The ledger and the documents are the record: a release note that quotes a row
+    quotes the bytes, and nobody can search this file for a dash they cannot type. The
+    damage happens when a shell writes a file rather than an editor, and the file still
+    reads like English to whoever wrote it, which is why it took a release to notice."""
+    hits = []
+    for path in sorted(REPO.rglob("*")):
+        rel = path.relative_to(REPO)
+        if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        if rel.parts[0] in SKIP_TOP or any(
+                part.startswith(".") and part != ".github" for part in rel.parts):
+            continue
+        if len(rel.parts) == 1 and path.suffix.lower() == ".yaml":
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for m in MOJIBAKE.finditer(text):
+            n = text.count("\n", 0, m.start()) + 1
+            hits.append(f"{rel.as_posix()}:{n}: {m.group(0)!r}")
+    assert not hits, "double-encoded punctuation, put there by a shell and not a " \
+                     "person:\n" + "\n".join(hits[:10])
+
+
+def test_the_encoding_guard_names_the_sequence_that_was_actually_found():
+    """The one in the ledger was an em dash gone wrong; a guard that only matches a
+    spelling nobody would ever write is not a guard."""
+    broke = "Part A " + "\u00e2" + "\u20ac" + "\u201d" + " the container"
+    assert MOJIBAKE.search(broke), "the em dash that was really there slipped through"
+    dotted = "muezzin 0.1.6-r8 " + "\u00c2" + "\u00b7" + " MIT"
+    assert MOJIBAKE.search(dotted), "the middle dot that was really there slipped through"
+    assert not MOJIBAKE.search("Part A - the container, said plainly")
+
