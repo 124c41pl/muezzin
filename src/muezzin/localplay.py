@@ -151,7 +151,7 @@ def install_advice() -> str:
             "works, and --player can point at any command that takes a file argument.")
 
 
-def play_file(path: Path, player: list[str] | None = None, sink=None) -> str:
+def play_file(path: Path, player: list[str] | None = None) -> str:
     """Play one file on this machine's default output, blocking until it ends.
 
     Returns the name of the player used, so a caller can put it in a log line or
@@ -164,7 +164,9 @@ def play_file(path: Path, player: list[str] | None = None, sink=None) -> str:
 
     There is no volume argument, on purpose. This plays at whatever level the
     machine running it is already set to, because that level is the machine
-    owner's to set and nobody else's to change.
+    owner's to set and nobody else's to change. An output picked out per call
+    would be that same refusal wearing a different name, so this plays out of
+    whatever output the machine is already pointed at.
     """
     if player is None:
         name, cmd = candidate()

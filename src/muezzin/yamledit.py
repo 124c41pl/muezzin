@@ -475,6 +475,27 @@ def _entry_text(entry) -> str:
     return entry["text"] if isinstance(entry, dict) else str(entry)
 
 
+def _quoted_end(text: str) -> Optional[int]:
+    """Where the closing quote mark of a quoted scalar sits, or None if it never arrives.
+
+    `text` starts with the opening quote. A backslash carries the next two characters,
+    so an escaped quote does not end the scalar. Both readers below need this answer at
+    exactly the same index: with the rule written out twice, one reader could find a
+    quoted name's end and the other not, and the second would split a room name like
+    `"Bedroom: upstairs"` at the colon inside the name and write a line that reads back
+    as two rooms.
+    """
+    i = 1
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == text[0]:
+            return i
+        i += 1
+    return None
+
+
 def _value_of(raw: str) -> Optional[str]:
     """One scalar from the text after `field:`, quoting and comments undone.
 
@@ -487,15 +508,10 @@ def _value_of(raw: str) -> Optional[str]:
     if not raw:
         return None
     if raw[0] in ("\"", "'"):
-        quote, i = raw[0], 1
-        while i < len(raw):
-            if raw[i] == "\\":
-                i += 2
-                continue
-            if raw[i] == quote:
-                return raw[1:i]
-            i += 1
-        return strip_quotes(raw)          # unterminated: give back what is there
+        end = _quoted_end(raw)
+        if end is None:
+            return strip_quotes(raw)      # unterminated: give back what is there
+        return raw[1:end]
     return re.split(r"\s+#", raw, maxsplit=1)[0].strip() or None
 
 
@@ -560,18 +576,16 @@ def _split_pair(body: str) -> Optional[tuple[str, str]]:
     if not body:
         return None
     if body[0] in ("\"", "'"):
-        quote, i = body[0], 1
-        while i < len(body):
-            if body[i] == "\\":
-                i += 2
-                continue
-            if body[i] == quote:
-                rest = body[i + 1:].lstrip()
-                if not rest.startswith(":"):
-                    return None
-                return _value_of(body[:i + 1]), rest[1:]
-            i += 1
-        return None
+        end = _quoted_end(body)
+        if end is None:
+            return None
+        rest = body[end + 1:].lstrip()
+        if not rest.startswith(":"):
+            return None
+        # The prefix is known to run from the opening quote to the closing one, so
+        # the name is what sits between them; sending it through `_value_of` would
+        # walk the same characters a second time to arrive at the same index.
+        return body[1:end], rest[1:]
     name, sep, rest = body.partition(":")
     if not sep:
         return None

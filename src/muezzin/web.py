@@ -402,6 +402,31 @@ def _replace_config(tmp: Path, path: Path) -> None:
         _put_rights_back(path, rights)
 
 
+def _os_refusal(exc: OSError, path: Path) -> str:
+    """What the operating system said about a file it would not act on, in words to read.
+
+    A permission refusal is spelled from the operating system's own words rather than
+    from the exception's, because `PermissionError`'s string names the two files a
+    replace was juggling - and a scratch name like `muezzin.yaml.yg0gojyt.webtmp` is
+    nobody's to read, the same reason a refused YAML edit is made to name the person's
+    file instead. Other refusals - a full disk, a volume that went away - keep the
+    exception's words, because there is no scratch name in them to hide and their
+    message is the useful part.
+
+    The Windows error number rides along only where one exists: `PermissionError`
+    carries no `winerror` off Windows, and a number made up for another system would be
+    worse than no number. It is written down once because two answers need it - a
+    refused save and a refused delete - and a person who meets both in one afternoon
+    should be told about them in the same words.
+    """
+    if isinstance(exc, PermissionError):
+        detail = exc.strerror or "it was denied access"
+        if getattr(exc, "winerror", None):
+            detail = f"{detail} (Windows error {exc.winerror})"
+        return f"{detail}: {path}"
+    return str(exc)
+
+
 def _save_refused(path: Path, attempted: str, exc: OSError) -> ValueError:
     """The sentence for a save the operating system would not carry out.
 
@@ -414,21 +439,9 @@ def _save_refused(path: Path, attempted: str, exc: OSError) -> ValueError:
     not see, a reason they could not see, and a log file they had no way to open
     from a phone.
 
-    A permission refusal is spelled from the operating system's own words rather
-    than from the exception's, because `PermissionError`'s string names the two
-    files a replace was juggling - and a scratch name like
-    `muezzin.yaml.yg0gojyt.webtmp` is nobody's to read, the same reason a refused
-    YAML edit is made to name the person's file instead. Other refusals - a full
-    disk, a volume that went away - keep the exception's words, because there is
-    no scratch name in them to hide and their message is the useful part.
+    `_os_refusal` is where the operating system's half of the sentence comes from.
     """
-    if isinstance(exc, PermissionError):
-        detail = exc.strerror or "it was denied access"
-        if getattr(exc, "winerror", None):
-            detail = f"{detail} (Windows error {exc.winerror})"
-        detail = f"{detail}: {path}"
-    else:
-        detail = str(exc)
+    detail = _os_refusal(exc, path)
     return ValueError(
         f"muezzin could not save the profile at {path}: it could not {attempted}. "
         f"The operating system said: {detail}. The file is still as it was. Whoever "
@@ -461,7 +474,8 @@ def _delete_refused(name: str, path: Path, exc: OSError) -> ValueError:
 
     The same rule `_save_refused` learned, learned the same way over again: the log
     gets the traceback, and the person standing at the button gets the file, the
-    folder, and what the operating system actually said. Row C12's press on
+    folder, and what the operating system actually said - that last part from
+    `_os_refusal`, which both answers now share. Row C12's press on
     2026-12-07 met a refusal and was answered with the bare 500 - "something went
     wrong on the daemon; its log has the detail" - while Windows had already said
     *Access is denied*, and the household's word for a button like that is one that
@@ -471,13 +485,7 @@ def _delete_refused(name: str, path: Path, exc: OSError) -> ValueError:
     delete can be refused by the file or by the folder around it, and they are two
     different moves to make.
     """
-    if isinstance(exc, PermissionError):
-        detail = exc.strerror or "it was denied access"
-        if getattr(exc, "winerror", None):
-            detail = f"{detail} (Windows error {exc.winerror})"
-        detail = f"{detail}: {path}"
-    else:
-        detail = str(exc)
+    detail = _os_refusal(exc, path)
     return ValueError(
         f"muezzin could not delete {name} from {path.parent}: it could not take the "
         f"file out of that folder. The operating system said: {detail}. The recording "
