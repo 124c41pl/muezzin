@@ -92,7 +92,12 @@ Saying this out loud is part of the design:
 
 * `--read-only` for a panel that should never write;
 * `--allow-host` on a box, so it only ever fetches from the daemon you named;
-* a firewall rule scoping `8020` and the media port to the daemon's own address;
+* a firewall rule scoping `8020` and the media port to the daemon's own address. On
+  Windows the installer has already put two allow rules in front of those ports,
+  `muezzin panel` and `muezzin media`, each accepting the whole local subnet, and a
+  narrower rule beside them changes nothing: Windows lets through whatever any allow
+  rule accepts, so the wide ones are the thing to change. `netsh advfirewall firewall
+  show rule name="muezzin panel"` reads back what is there;
 * a separate VLAN for speakers is the usual fix, and it costs nothing here.
 
 ## Reporting a problem
