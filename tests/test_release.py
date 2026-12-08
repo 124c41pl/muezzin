@@ -431,3 +431,59 @@ def test_the_installer_lets_the_service_replace_its_own_profile():
         "the rights are handed out after the account is written, so the service starts " \
         "unable to save the file it was pointed at"
 
+
+def test_the_installer_lets_the_service_delete_a_recording():
+    r"""**Delete** beside a recording is a promise, and on the household machine it was one the
+    service could not keep. Row C12's press, 16:27:09 on 2026-12-07, on a build carrying every
+    other fix in this file: the button was pressed on `azan_shia_fajr.mp3`, one of the recordings
+    the setup had migrated in, and `delete_recording` failed at `full.unlink()` over
+    `PermissionError: [WinError 5] Access is denied`. The rights on the machine explained it end
+    to end. That file - 4,782,751 B, mtime 2026-11-30 - grants everyone but its owner
+    `BUILTIN\Users:(I)(RX)`, and the folder holding it grants `BUILTIN\Users` write-data,
+    append-data, extended attributes and attributes, which is precisely what an upload needs and
+    precisely not what a delete needs: Windows asks for DELETE on the file or FILE_DELETE_CHILD on
+    the folder, and the account the service runs as held neither. The two recordings that machine
+    had written itself carry `DESKTOP-AJCABAA\s_muezzin:(I)(F)` by CREATOR OWNER and deleted
+    without a word, which is why this only ever bites the files an older install laid down. So the
+    setup hands out `DE` - the right to take a file out, and nothing as wide as the profile's `M`,
+    because a recording is never replaced through this button, only removed - as an object-and-
+    container-inherited rule with `/T` so what is already in the folder gets it too, on the folder
+    the **profile** says the recordings live in rather than on a folder this installer guessed at,
+    added to whatever is already there and never with `/inheritance:r`."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+
+    where = re.search(r"(?ms)^function MediaFolderOf\(const profilePath: String\): String;.*?"
+                      r"^procedure GrantMediaRights", setup)
+    assert where, "the installer no longer asks the profile where its recordings are"
+    assert "MediaDirOf(profileStr, mediaLine)" in where.group(0), \
+        "the rights are handed out on a folder this installer invented instead of the one " \
+        "the household's own profile names"
+
+    grant = re.search(r"(?ms)^procedure GrantMediaRights\(const mediaDir: String\);.*?"
+                      r"^procedure TakeDownPreviousInstall", setup)
+    assert grant, "the installer no longer grants any rights on the recordings"
+    # Only the lines icacls and the wizard actually run: this file's prose explains
+    # what a delete asks Windows for, and an assertion over the prose would pass on
+    # a comment while the grant itself went missing.
+    body = "\n".join(line for line in grant.group(0).splitlines()
+                     if not line.strip().startswith("//"))
+    assert "icacls" in body and '*S-1-5-32-545:(OI)(CI)DE' in body, \
+        "the grant is not the Users group as a SID, or is not the right to remove a file " \
+        "both in the folder and on the folder itself, which is all **Delete** asks for"
+    assert ":M" not in body and "(F)" not in body, \
+        "a delete needs the right to remove a recording, not the right to rewrite it"
+    assert "/T" in body, \
+        "the rule inherits onto recordings written later but never reaches the ones that " \
+        "came in with the migration, which are the ones that are actually stuck"
+    assert "/inheritance" not in body, \
+        "the grant would strip rights the household's recordings already carry"
+    assert "DirExists(mediaDir)" in body, \
+        "a machine with no recordings folder is icacls'd anyway, and the log says nothing useful"
+
+    called = re.search(r"(?ms)GrantMediaRights\(MediaFolderOf\(profilePath\)\);.*?user := '';",
+                       setup)
+    assert called, "no install step grants rights on the recordings, so the grant never happens"
+    assert "PutServiceAccount" not in called.group(0), \
+        "the rights are handed out after the account is written, so the service starts " \
+        "unable to remove a recording it was pointed at"
+

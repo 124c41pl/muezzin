@@ -835,6 +835,79 @@ begin
       ' to ' + destDir);
 end;
 
+function MediaFolderOf(const profilePath: String): String;
+var
+  mediaLine, profileStr: String;
+  profileText: AnsiString;
+begin
+  // The folder the service will actually look in, read the way MigrateMedia reads
+  // it: a relative name belongs beside the profile, an absolute one is followed to
+  // wherever it points. This is not a folder this installer gets to invent: a
+  // household that moved its recordings said so in its own profile, and the right
+  // to delete a recording is only worth handing out where the recordings are.
+  Result := '';
+  if not FileExists(profilePath) then Exit;
+  if not LoadStringFromFile(profilePath, profileText) then Exit;
+  // LoadStringFromFile hands back AnsiString text; the scanner wants a String, and
+  // the conversion is the whole of this extra step.
+  profileStr := profileText;
+  if not MediaDirOf(profileStr, mediaLine) then
+    mediaLine := 'media';   // muezzin's own default: beside the profile
+  if (Pos(':', mediaLine) > 1) and (Pos('\', mediaLine) > 0) then
+    Result := mediaLine
+  else
+    Result := ExtractFilePath(profilePath) + mediaLine;
+  StringChangeEx(Result, '/', '\', True);
+  // ExtractFilePath hands a trailing backslash back on a plate, and icacls reads
+  // one as the start of a share name and fails over it.
+  if (Result <> '') and (Result[Length(Result)] = '\') then
+    Delete(Result, Length(Result), 1);
+end;
+
+procedure GrantMediaRights(const mediaDir: String);
+var
+  resultCode: Integer;
+begin
+  // A page that offers **Delete** beside a recording has to be a page whose service
+  // can delete one. Measured on the household machine at 16:27:09 on 2026-12-07, on
+  // a build carrying every other fix in this file: **Delete** was pressed on
+  // `azan_shia_fajr.mp3`, one of the recordings this installer had migrated in, and
+  // the daemon failed inside `delete_recording` over `PermissionError: [WinError 5]
+  // Access is denied`. The rights on that file said why. The service runs as a named
+  // local account, and the file grants everyone but its owner
+  // `BUILTIN\Users:(I)(RX)`; the folder around it grants its users write-data,
+  // append-data, extended attributes and attributes - everything an upload needs -
+  // and not delete-child. Windows asks for DELETE on the file or FILE_DELETE_CHILD
+  // on the folder to take one out, so on this machine the button promised something
+  // the account behind it had no way to do.
+  //
+  // `DE`, and nothing wider: the right to take a file out, which is all this button
+  // asks for and a great deal less than the `M` the profile needed - a recording is
+  // replaced by a save, while this one is only ever removed. `(OI)(CI)` puts that
+  // right both on the recordings already in the folder and on ones written later,
+  // and `/T` pushes it down to what is already there instead of waiting for
+  // inheritance to catch up. Recordings the service uploaded itself never needed
+  // any of this - CREATOR OWNER gives the writing account full control, which is
+  // why the two files this machine wrote itself delete without a word. The migrated
+  // ones are the problem, and they are exactly the ones an older install laid down.
+  // As with the profile: one rule added to whatever is already there, no
+  // /inheritance:r, and the Users group as its SID because `Users` is not called
+  // `Users` on every Windows and icacls fails on a name it cannot resolve.
+  if not DirExists(mediaDir) then
+  begin
+    Log('muezzin: no recordings folder at ' + mediaDir + '; nothing to grant rights on');
+    Exit;
+  end;
+  if not Exec('icacls', '"' + mediaDir + '" /grant "*S-1-5-32-545:(OI)(CI)DE" /T', '',
+              SW_HIDE, ewWaitUntilTerminated, resultCode) then
+    Log('muezzin: icacls could not be run; the recordings keep the rights they came with')
+  else if resultCode <> 0 then
+    Log('muezzin: icacls left the recordings alone (exit ' + IntToStr(resultCode) +
+        '); a named account may not be able to delete a recording')
+  else
+    Log('muezzin: a recording can now be removed by whoever the service runs as');
+end;
+
 procedure TakeDownPreviousInstall(const why: String);
 var
   resultCode: Integer;
@@ -926,7 +999,14 @@ begin
   // it was pointed at.
   GrantProfileRights(profilePath);
 
-  // The account, last of the three writes: what was typed wins; otherwise what
+  // The recordings folder gets the same treatment for a different verb. The page
+  // offers **Delete** beside a recording, and taking a file out of a folder asks
+  // Windows for a right a recording this installer migrated in does not give the
+  // service. Row C12's press on 2026-12-07 is the measurement; see GrantMediaRights.
+  GrantMediaRights(MediaFolderOf(profilePath));
+
+  // The account, last of the writes that decide who runs the service: what was
+  // typed wins; otherwise what
   // the previous install had, carried over; otherwise the shipped definition,
   // which names no account and so runs as the Windows default.
   //

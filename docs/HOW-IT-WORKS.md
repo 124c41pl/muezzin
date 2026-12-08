@@ -650,6 +650,28 @@ exists to avoid; the button asks twice as well. A name in `exclude:` whose file 
 stays in the listing with the absence said, because it is still a line in the profile and
 the switch beside it is the only way to let it go.
 
+That delete asks Windows for a right, and on an installed machine the right is not a
+given: taking a file out needs DELETE on the file or FILE_DELETE_CHILD on the folder
+holding it, and a recording the setup migrated in from an older install grants the
+account the service runs as read and execute and nothing else. Measured on row C12 at
+16:27:09 on 2026-12-07, on a machine whose service runs as a named local account: the
+button went down on `azan_shia_fajr.mp3`, 4,782,751 B of it sitting there since
+2026-11-30, and the daemon met `PermissionError: [WinError 5] Access is denied` — and
+answered the person who pressed it with the bare 500, which is how a refusal turns into
+a button that appears to do nothing. The folder around it grants its users write-data,
+append-data, extended attributes and attributes, which is everything an upload needs
+and not what a delete needs. The recordings that machine had written itself deleted
+without a word, because CREATOR OWNER gives the writing account full control: the files
+that break are the ones an older install laid down. So the setup now grants `DE` — the
+right to take a file out, not the profile's wider `M`, because a recording is never
+replaced through this button, only removed — on the folder the profile itself names as
+`media_dir`, inherited onto what is already there and onto whatever arrives later. The
+daemon answers such a refusal with the operating system's own words, its error number,
+the file and the folder around it rather than a 500; and it takes the file out before it
+touches the profile, because the first order of that code wrote the hold list first,
+which on a held-back recording would have put a clip the household had silenced back
+into the draw while its file sat there unchanged.
+
 `kind: file` is the output you point at no speaker. It copies the recording that
 would have played into a folder, which is how you watch what the schedule actually
 does before you let it wake the house, and how a machine with no audio device - a
