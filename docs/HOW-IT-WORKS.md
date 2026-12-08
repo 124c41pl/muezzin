@@ -1086,8 +1086,9 @@ nothing personal is baked into the image, and the container runs as an ordinary
 user rather than root.
 
 ```bash
-docker run --rm -v "$PWD/config:/app/config" -v "$PWD/media:/app/media" \
-    ghcr.io/124c41pl/muezzin:0.1.6
+docker run -d --rm --name muezzin --network host \
+    -v "$PWD/config:/app/config" -v "$PWD/media:/app/media" \
+    ghcr.io/124c41pl/muezzin:0.2.0
 docker logs muezzin       # it prints where the page answers, and says so in words
 ```
 
