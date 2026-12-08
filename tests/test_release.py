@@ -460,7 +460,7 @@ def test_the_installer_lets_the_service_delete_a_recording():
         "the household's own profile names"
 
     grant = re.search(r"(?ms)^procedure GrantMediaRights\(const mediaDir: String\);.*?"
-                      r"^procedure TakeDownPreviousInstall", setup)
+                      r"^procedure GrantFolderRights", setup)
     assert grant, "the installer no longer grants any rights on the recordings"
     # Only the lines icacls and the wizard actually run: this file's prose explains
     # what a delete asks Windows for, and an assertion over the prose would pass on
@@ -486,4 +486,79 @@ def test_the_installer_lets_the_service_delete_a_recording():
     assert "PutServiceAccount" not in called.group(0), \
         "the rights are handed out after the account is written, so the service starts " \
         "unable to remove a recording it was pointed at"
+
+
+def test_the_installer_lets_the_service_rewrite_the_rest_of_what_it_writes():
+    r"""Row C12 was one button, and it was also the first time anybody had read the rights on
+    every file in the household's folder instead of the one file a person was fighting with. Read
+    that way, on the machine the service runs on, two more shapes came back with the recordings'
+    answer, and neither of them has ever failed in front of a tester.
+
+    `C:\ProgramData\muezzin\muezzin-tiles\12` was made on 2026-11-23 by an install whose service
+    ran as LocalSystem, and `icacls` gives it and its squares `BUILTIN\Users:(I)(RX)` while the
+    squares a later service wrote itself carry `s_muezzin:(I)(F)`. A square is kept by writing a
+    second file and moving it over the square, and Windows asks for DELETE on the file or
+    FILE_DELETE_CHILD on the folder to do that; the answer here is one line in the log, `the map
+    square was not kept`, and the next look at the map reaches the internet for the same nine
+    squares all over again. The page paints either way, which is the whole reason a cache that
+    has stopped caching has no row in the ledger: there is nothing on the page to notice.
+
+    `muezzin-state.json` and `muezzin-levels.json`, beside the profile, are the other shape:
+    written **over themselves** rather than replaced, so the `DE` the recordings needed would not
+    move a word and what is wanted is write access on the file itself. A refused write to either
+    one warns and carries on - the ledger says in its own words that it goes on paying its
+    promises out of memory and that only a restart would lose them - which is a fault that shows
+    up a week late, at a restart, with nothing in the page to point back at.
+
+    So the setup adds rules of the kind it already adds, folder by folder rather than as one
+    sweep over the household's tree: `M` on the squares and on a file destination's outputs,
+    because both get written again with new content, and `M` on each book when it is there.
+    Folder by folder on purpose: the recordings next door were given `DE` and nothing wider, and
+    `/T` over the whole household would hand anybody who can log in the right to rewrite them.
+    The four names are read back out of the program rather than typed twice here, so a folder the
+    daemon writes and a folder the installer forgot cannot drift apart unnoticed."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    scheduler = (HERE / "src" / "muezzin" / "scheduler.py").read_text(encoding="utf-8")
+    web = (HERE / "src" / "muezzin" / "web.py").read_text(encoding="utf-8")
+    config = (HERE / "src" / "muezzin" / "config.py").read_text(encoding="utf-8")
+
+    state = re.search(r'(?m)^STATE_NAME = "([^"]+)"', scheduler).group(1)
+    levels = re.search(r'(?m)^LEVELS_NAME = "([^"]+)"', scheduler).group(1)
+    tiles = re.search(r'base / "(muezzin-tiles)"', web).group(1)
+    out = re.search(r'\.get\("out_dir", "([^"]+)"\)', config).group(1)
+
+    grant = re.search(r"(?ms)^procedure GrantFolderRights\(.*?^procedure TakeDownPreviousInstall",
+                      setup)
+    assert grant, "the installer grants rights on the profile and the recordings and nothing else"
+    # Only the lines icacls and the wizard actually run: the prose in between explains what
+    # an in-place write asks Windows for, and an assertion over prose passes while the
+    # grant itself is missing.
+    body = "\n".join(line for line in grant.group(0).splitlines()
+                     if not line.strip().startswith("//"))
+    assert "icacls" in body and '*S-1-5-32-545:(OI)(CI)' in body, \
+        "the grant is not the household's group as a SID, or is not inherited onto the " \
+        "files already in the folder"
+    assert "'M'" in body and "(F)" not in body, \
+        "these files are written again with new content, so the right has to be write, " \
+        "and it does not have to be full control"
+    assert "/T" in body, \
+        "the rule would reach what gets written later and leave the squares and books that " \
+        "came in with an older install exactly where they are stuck"
+    assert "/inheritance" not in body, \
+        "the grant would strip rights the household's files already carry"
+    assert "DirExists(dir)" in body and "FileExists(path)" in body, \
+        "a machine that has never drawn a map or made a promise is icacls'd anyway, and " \
+        "the log has nothing useful to say about it"
+    for name in (tiles, out, state, levels):
+        assert f"'{name}'" in body, \
+            f"the program writes {name} and the installer never names it, so its rights " \
+            "are whatever the account that made it happened to give"
+
+    called = re.search(r"(?ms)GrantHouseholdWrites\(ExtractFilePath\(profilePath\)\);"
+                       r".*?user := '';", setup)
+    assert called, "no install step hands these rights out, so the procedures never run"
+    assert "PutServiceAccount" not in called.group(0), \
+        "the rights are handed out after the account is written, so the service starts " \
+        "unable to write the files it was pointed at"
+
 

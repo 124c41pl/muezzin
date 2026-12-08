@@ -672,6 +672,26 @@ touches the profile, because the first order of that code wrote the hold list fi
 which on a held-back recording would have put a clip the household had silenced back
 into the draw while its file sat there unchanged.
 
+That same `icacls`, run over the rest of the folder the next morning, found the shape
+twice more in places where no button has ever complained. `muezzin-tiles\12` was made on
+2026-11-23 by an install whose service ran as LocalSystem, and it and its squares grant
+everyone else read and execute, while the squares a later service wrote itself carry full
+control for that account. Keeping a square means writing a second file and moving it over
+the square already there, which is the same ask, and the whole answer when it fails is one
+line in the log — `the map square was not kept` — so the map paints and the house reaches
+the internet for the same nine squares at every look, with nothing on the page saying the
+cache stopped caching. `muezzin-state.json` and `muezzin-levels.json`, beside the profile,
+are the other shape: they are written over themselves rather than replaced, so the delete
+right would not move a word and what is needed is write access on the file. Both warn and
+carry on when the write is refused — the promise ledger says outright that it goes on
+paying them out of memory and that only a restart would lose them — so that fault arrives a
+week late, at a restart, with nothing pointing back at the write that failed. So the setup
+grants `M`, inherited and with `/T`, on the tile folder and on a file output's `out`, and
+on each of the two books when it is there. Folder by folder, and not as one sweep over
+`%ProgramData%\muezzin`: the recordings next door were given the right to take a file out
+and nothing wider on purpose, and a sweep would hand anyone who can log in the right to
+rewrite them.
+
 `kind: file` is the output you point at no speaker. It copies the recording that
 would have played into a folder, which is how you watch what the schedule actually
 does before you let it wake the house, and how a machine with no audio device - a

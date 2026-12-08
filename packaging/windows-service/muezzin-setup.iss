@@ -908,6 +908,96 @@ begin
     Log('muezzin: a recording can now be removed by whoever the service runs as');
 end;
 
+procedure GrantFolderRights(const dir: String; const right: String; const subject: String);
+var
+  resultCode: Integer;
+begin
+  // One folder, one right, one sentence in the log. Same shape as the two grants
+  // above and for the same reason: the account that made a folder is the only one
+  // that can write in it, and an upgrade that changes the account does not change
+  // what the previous one left behind.
+  //
+  // The folders the daemon writes itself - the map squares, the rendered outputs -
+  // were measured on the household machine on 2026-12-08 and found carrying no right
+  // for the account the service runs as now. `muezzin-tiles\12` was made on
+  // 2026-11-23, by an install whose service ran as LocalSystem, and `icacls` gives it
+  // and its files `BUILTIN\Users:(I)(RX)`. What the daemon does with a square is
+  // write a second file and move it over the square, and Windows asks for DELETE on
+  // the file or FILE_DELETE_CHILD on the folder to do that; the square it just
+  // fetched is then thrown away with one line in the log, `the map square was not
+  // kept`, and the next look at the map fetches the same nine squares from the
+  // internet again. The page paints either way, which is why the cache being dead is
+  // not visible from the page at all.
+  //
+  // This is the shape, not a press: no row of the UAT ledger caught either of these,
+  // because nothing on the page reports a lost cache. The press that caught the
+  // recordings (row C12, 2026-12-07) is what sent `icacls` over the rest of the
+  // household's folder, and these are the writes that came back with the same answer.
+  if not DirExists(dir) then
+  begin
+    Log('muezzin: no ' + subject + ' at ' + dir + '; nothing to grant rights on');
+    Exit;
+  end;
+  if not Exec('icacls', '"' + dir + '" /grant "*S-1-5-32-545:(OI)(CI)' + right + '" /T', '',
+              SW_HIDE, ewWaitUntilTerminated, resultCode) then
+    Log('muezzin: icacls could not be run; the ' + subject + ' keep the rights they came with')
+  else if resultCode <> 0 then
+    Log('muezzin: icacls left the ' + subject + ' alone (exit ' + IntToStr(resultCode) +
+        '); a named account may not be able to rewrite them')
+  else
+    Log('muezzin: the ' + subject + ' can now be rewritten by whoever the service runs as');
+end;
+
+procedure GrantBookRights(const path: String; const subject: String);
+var
+  resultCode: Integer;
+begin
+  // Two books sit beside the profile, and neither is replaced the way the profile is:
+  // `muezzin-state.json` and `muezzin-levels.json` are written over themselves, in
+  // place, which asks Windows for WRITE_DATA on the file rather than for DELETE - so
+  // the delete right the recordings needed would not move a word here, and the
+  // modify right the profile needed is the right one for a different reason.
+  //
+  // What makes these two worth a grant of their own is what the program does when the
+  // write is refused: it warns and carries on. The state book is the one that knows
+  // which prayers have already fired; the level ledger says in its own words that a
+  // refused save still leaves it paying its promises from memory, and that only a
+  // restart would lose them. So the machine looks well, for a week, and then the
+  // promises are gone at the next restart with nothing in the page to explain where
+  // they went.
+  if not FileExists(path) then
+  begin
+    Log('muezzin: no ' + subject + ' at ' + path + '; nothing to grant rights on');
+    Exit;
+  end;
+  if not Exec('icacls', '"' + path + '" /grant "*S-1-5-32-545:M"', '',
+              SW_HIDE, ewWaitUntilTerminated, resultCode) then
+    Log('muezzin: icacls could not be run; the ' + subject + ' keeps the rights it came with')
+  else if resultCode <> 0 then
+    Log('muezzin: icacls left the ' + subject + ' alone (exit ' + IntToStr(resultCode) +
+        '); a named account may not be able to save it')
+  else
+    Log('muezzin: the ' + subject + ' can now be saved by whoever the service runs as');
+end;
+
+procedure GrantHouseholdWrites(const dataDir: String);
+begin
+  // Everything else the daemon writes, in the order the writes matter: the squares
+  // behind the map, the rendered outputs of a file destination, and the two books it
+  // keeps about itself. Each of these is a folder or file an older install may have
+  // laid down for a different account, and the repair is the one this file already
+  // makes for the profile and the recordings - add a rule, never replace the ones
+  // there, and name the household's group by its SID.
+  //
+  // `M` and not `DE` on these: unlike a recording, which is only ever taken away,
+  // these are written again with new content, so the right has to be the one that
+  // covers both the file that is there and the file that replaces it.
+  GrantFolderRights(dataDir + 'muezzin-tiles', 'M', 'map squares');
+  GrantFolderRights(dataDir + 'out', 'M', 'rendered outputs');
+  GrantBookRights(dataDir + 'muezzin-state.json', 'daemon''s state book');
+  GrantBookRights(dataDir + 'muezzin-levels.json', 'daemon''s promise book');
+end;
+
 procedure TakeDownPreviousInstall(const why: String);
 var
   resultCode: Integer;
@@ -1004,6 +1094,14 @@ begin
   // Windows for a right a recording this installer migrated in does not give the
   // service. Row C12's press on 2026-12-07 is the measurement; see GrantMediaRights.
   GrantMediaRights(MediaFolderOf(profilePath));
+
+  // And the rest of what the daemon writes for itself, folder by folder rather than
+  // in one sweep over the household's folder: the map squares behind the location
+  // card, the rendered outputs of a file destination, and the two books the daemon
+  // keeps about itself. Row C12's press on 2026-12-07 is what put `icacls` over this
+  // tree; these writes came back from it with the same answer, and unlike the
+  // recordings none of them has ever had a button that fails in front of a person.
+  GrantHouseholdWrites(ExtractFilePath(profilePath));
 
   // The account, last of the writes that decide who runs the service: what was
   // typed wins; otherwise what
