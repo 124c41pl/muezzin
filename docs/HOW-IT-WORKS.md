@@ -789,7 +789,8 @@ URL handed to a speaker names whichever port the server actually got. That means
   that port** — this is the most common reason a speaker connects and stays
   silent. Run `muezzin -v daemon` and look for `media http: "GET /fajr.mp3 ...
   200"`; a request that never arrives is a firewall or VLAN problem, not muezzin.
-  The Windows installer's rules are scoped to the local subnet (`remoteip=localsubnet`,
+  The Windows installer's two rules, `muezzin panel` on 8020 and `muezzin media` on
+  8010, are scoped to the local subnet (`remoteip=localsubnet`,
   any profile) rather than to the *Private* profile, because a home network is
   routinely filed as Public by Windows — measured on the machine this was first
   installed on, both adapters were Public — and a Private-only rule there strands

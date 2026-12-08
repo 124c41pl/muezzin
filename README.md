@@ -609,7 +609,10 @@ the device list, along with the player it picked for itself.
   log: `muezzin -v daemon`, the flag typed before the subcommand because it belongs to the
   program rather than to the command. The log then prints each request the media folder
   answers with the address that asked for it, so a speaker that fetched the recording and
-  stayed silent and a speaker that never fetched it are two different lines.
+  stayed silent and a speaker that never fetched it are two different lines. The two
+  rules a Windows install lays down are named for what they open, `muezzin panel` on
+  8020 and `muezzin media` on 8010, so what the installer actually did is one line to
+  read back: `netsh advfirewall firewall show rule name="muezzin panel"`.
 * One adhan at a time per box; overlapping events queue.
 * Network speakers are handed the recording a few seconds before the time, because
   finding a speaker and getting it to start takes seconds and can only be measured
