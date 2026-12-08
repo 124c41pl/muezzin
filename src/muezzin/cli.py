@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 from . import calc, geocode, localplay, places, release_version, yamledit
-from .config import (STARTER_LATITUDE, STARTER_LONGITUDE, STARTER_TIMEZONE, OutputConfig,
+from .config import (STARTER_LATITUDE, STARTER_LONGITUDE, STARTER_TIMEZONE,
                      Profile, load_profile, uses_starter_location, valid_host)
 
 log = logging.getLogger("muezzin.cli")

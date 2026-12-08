@@ -24,7 +24,7 @@ from muezzin.config import AUDIO_SUFFIXES, load_profile
 from muezzin.scheduler import PRAYER_KEYS, Runner
 from muezzin.web import AUDIO_SUFFIXES as WEB_AUDIO_SUFFIXES, WebPanel, _fmt, _lead_shown
 
-from test_scheduler import BASE, profile_for, write
+from test_scheduler import BASE, profile_for
 
 
 def call(port, path, body=None, raw=False, headers=None):
@@ -1391,8 +1391,6 @@ def test_the_speaker_test_can_be_stopped_from_the_page(panel):
     the playing, because that thread is blocked inside the speaker until the file
     ends - which is the whole reason a test that chose the wrong recitation would
     otherwise have to be listened to to the end."""
-    from muezzin import scheduler as sched
-
     web, _, _ = panel
     started = threading.Event()
     released = threading.Event()
@@ -1431,8 +1429,6 @@ def test_stopping_nothing_is_an_answer_and_not_an_error(panel):
     """The page offers a Stop button whenever it has sent a test, and the test may have
     finished by the time the button is pressed. That is the reply to the question that
     was asked, so it comes back as an empty list rather than a complaint."""
-    from muezzin import scheduler as sched
-
     web, _, _ = panel
     out = next(o for o in web.runner.profile.outputs if o.kind == "file")
     assert web.stop_test({"output": out.name})["stopped"] == []

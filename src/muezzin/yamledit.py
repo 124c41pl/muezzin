@@ -20,7 +20,7 @@ functions goes through `load_profile` before it reaches the file (see
 from __future__ import annotations
 
 import re
-from typing import Iterable, Optional, Sequence
+from typing import Iterable, Optional
 
 import yaml
 
@@ -464,12 +464,6 @@ def set_scalar(text, key, value):
                          + lines[start + 1:])
     tail_nl = "\n" if text.endswith("\n") else ""
     return text.rstrip("\n") + f"\n\n{key}: {scalar(value)}" + tail_nl
-
-
-def _field_re(field, column=None):
-    if column is None:
-        return re.compile(r"^[ \t]*(?:-[ \t]+)?" + _kpat(field) + r":(\s|$)")
-    return re.compile(r"^(?P<pre>[ \t]*(?:-[ \t]+)?)" + _kpat(field) + r":(\s|$)")
 
 
 def _entry_text(entry) -> str:
