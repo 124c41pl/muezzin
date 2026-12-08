@@ -530,38 +530,43 @@ the device list, along with the player it picked for itself.
   owner had left it at the moment the call ends. A Fajr call can bring the kitchen up to
   60% and the study to 40% while their owners had them at 10% and 80%, and when it is
   over the Home app still reads 10% and 80% — the adhan had its levels, the rooms kept
-  theirs. `volume:` on the output is what every room inside is asked for; rooms at
-  levels of their own get a line under `members:`, one speaker name per line. The page writes
-  those lines too: a group's row grows one slider per room it saw, each room named by the
-  speaker itself rather than typed in, and a room with no level of its own is asked for
-  the group's number. One prayer can want numbers of its own, and that line lives under the
-  prayer rather than under the group: each prayer's row carries a `levels:` line — `as
-  usual`, or `kitchen 60% tabby 35%` once some have been moved, or `4 rooms tuned` when
-  there are too many to spell out — and pressing it opens one slider per room that prayer
-  plays through, which writes a `members:` block under that event. Only the rooms that were
-  moved get a line, so a prayer nobody tuned has nothing written under it at all, and the
-  rooms it never named go on following what the Outputs card asks of them. The one thing
-  that changed for a file written before this: a prayer's own `volume:` now covers the rooms
-  it never named, ahead of the standing `members:` lines on the output, because the number
-  about this prayer is the more specific one. A prayer pointed at a folder, or at the
-  computer's own speakers, says there is nothing to ask instead of offering a box, and a
-  name written under a prayer that no speaker answers to any more is listed there with the
-  same words and taken out from the same place. What happens when the call ends is two things
-  at once, and the line on the page says which: a room of a group is handed back the level its
-  owner had it at, while a speaker the profile points at directly keeps the level it was asked
-  for, the way that output's own number always has. Each line puts what the room will be asked
-  at that call beside what it would have been asked anyway, because the figure next to a
-  slider is the figure the speaker is handed at 5 am and not a suggestion about one.
-  A room that is off, or that was moved by hand mid-call, is left
-  alone and named in the log rather than guessed at — and so is a name in `members:` that
-  no speaker out there answers to any more, which the row says out loud instead of
-  quietly dropping it. What was borrowed is kept in one book per process rather than one
-  per output, because a profile can reach one speaker twice — a whole-house group and the
-  kitchen group that kitchen is also in — and two sets of notes about one room would
-  leave it at a level nobody in the house chose: the number to go back to belongs to
-  whoever picked the speaker up first, and whoever is last done with it writes that
-  number back. One daemon per machine is the honest setup, then; a daemon and a
-  `muezzin play-now` in another window keep separate books.
+  theirs.
+  * What to ask: `volume:` on the output is what every room inside is asked for. Rooms at
+    levels of their own get a line under `members:`, one speaker name per line. The page
+    writes those lines too: a group's row grows one slider per room it saw, each room
+    named by the speaker itself rather than typed in, and a room with no level of its own
+    is asked for the group's number.
+  * One prayer can want numbers of its own, and that line lives under the prayer rather
+    than under the group. Each prayer's row carries a `levels:` line: `as usual`, or
+    `kitchen 60% tabby 35%` once some have been moved, or `4 rooms tuned` when there are
+    too many to spell out. Pressing it opens one slider per room that prayer plays
+    through, which writes a `members:` block under that event.
+  * Only the rooms that were moved get a line, so a prayer nobody tuned has nothing
+    written under it at all, and the rooms a prayer never named go on following what the
+    Outputs card asks of them. The one thing that changed for a file written before this:
+    a prayer's own `volume:` now covers the rooms it never named, ahead of the standing
+    `members:` lines on the output, because the number about this prayer is the more
+    specific one.
+  * A prayer pointed at a folder, or at the computer's own speakers, says there is
+    nothing to ask instead of offering a box. A name written under a prayer that no
+    speaker answers to any more is listed there with the same words and taken out from
+    the same place.
+  * What happens when the call ends is two things at once, and the line on the page says
+    which. A room of a group is handed back the level its owner had it at, while a
+    speaker the profile points at directly keeps the level it was asked for, the way that
+    output's own number always has. Each line puts what the room will be asked at that
+    call beside what it would have been asked anyway, because the figure next to a slider
+    is the figure the speaker is handed at 5 am and not a suggestion about one. A room
+    that is off, or that was moved by hand mid-call, is left alone and named in the log
+    rather than guessed at. So is a name in `members:` that no speaker out there answers
+    to any more, which the row says out loud instead of quietly dropping it.
+  * What was borrowed is kept in one book per process rather than one per output, because
+    a profile can reach one speaker twice: a whole-house group, and the kitchen group
+    that same kitchen is also in. Two sets of notes about one room would leave it at a
+    level nobody in the house chose. The number to go back to therefore belongs to
+    whoever picked the speaker up first, and whoever is last done with it writes that
+    number back. One daemon per machine is the honest setup, then; a daemon and a
+    `muezzin play-now` in another window keep separate books.
 * On macOS the firewall asks whether Python may receive incoming connections the
   first time you run a daemon or a box. Say allow, or the page will not answer and
   discovery will not work.
