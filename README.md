@@ -89,7 +89,12 @@ try: `--online "2456 w 12th st" --postcode 16508` answered with the door itself,
 none of them the door. The code travels with the words, in place of the town — a
 question containing both is the one that goes back to stretches of road. A code on its
 own answers for a whole code area, and the same code exists in more than one country,
-so read the label that comes back. Every ask goes through one door that waits at least
+so read the label that comes back. When it answers with more than one place the answers come
+back numbered rather than one of them chosen for you, because picking between two places is
+not the lookup's call to make: `--choose 3` takes the third of the list it just printed, and
+the line printed after the list is that same ask with `--choose N` in it, waiting for the
+number. A number past the end of the list comes back saying how many answers there were.
+Every ask goes through one door that waits at least
 a second between questions, because the search asks applications for one request a
 second; that is also why nothing here searches while you are still typing. The times
 themselves never depend on either service being up.
@@ -226,6 +231,11 @@ wall clock, weekday filter, and which output each event resolves to. A speaker
 muezzin has to find on the network gets the recording a few seconds before that
 time, so the first note is already in the air when the time arrives; `next` says so
 in brackets, and the times themselves do not move.
+
+That window is two days, which is the span the question usually needs; `--days 7` widens it to
+the week. `times` takes the same flag from the other end: one day by default, and `--days 3`
+prints that day and the two that follow it, which is how a trip gets checked before it is
+booked.
 
 ## Install
 
@@ -595,7 +605,11 @@ the device list, along with the player it picked for itself.
   the speakers' network? A Windows install opens both ports to the local subnet on
   any firewall profile for the same kind of reason: a home network is routinely
   filed as *Public* by Windows, and a Private-only rule there leaves every speaker
-  unreachable with nothing wrong anywhere else.
+  unreachable with nothing wrong anywhere else. The other half of that check is the debug
+  log: `muezzin -v daemon`, the flag typed before the subcommand because it belongs to the
+  program rather than to the command. The log then prints each request the media folder
+  answers with the address that asked for it, so a speaker that fetched the recording and
+  stayed silent and a speaker that never fetched it are two different lines.
 * One adhan at a time per box; overlapping events queue.
 * Network speakers are handed the recording a few seconds before the time, because
   finding a speaker and getting it to start takes seconds and can only be measured
