@@ -13,6 +13,7 @@ to. So the file is parsed here, and the places that ask for it are checked again
 from __future__ import annotations
 
 import base64
+import importlib.util
 import pathlib
 import re
 import struct
@@ -169,6 +170,53 @@ def test_the_mark_the_page_wears_is_the_mark_the_exe_wears():
     assert png[:8] == b"\x89PNG\r\n\x1a\n", "what the page carries is not a PNG"
     assert struct.unpack(">II", png[16:24]) == (favicon.FAVICON_SIZE,) * 2, \
         "the PNG in the page is not the square it claims to be"
+
+
+def _the_drawing_script():
+    """make-icon.py, loaded by path. Its name has a hyphen in it, which `import`
+    cannot spell - and the hyphen is on purpose, because the hyphenated name is what
+    keeps a script that draws build artifacts out of the package that ships."""
+    spec = importlib.util.spec_from_file_location("make_icon", PACKAGING / "make-icon.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_committed_pictures_are_the_ones_the_drawing_draws():
+    """A file that opens by saying it is generated needs its generator re-run
+    somewhere, or the sentence is a decoration.
+
+    Both pictures this repo commits come out of packaging/windows-service/make-icon.py:
+    the .ico the exe and the setup program take their mark from, and
+    src/muezzin/favicon.py, which is the tab. Nothing re-runs that script - not the
+    build script, not the installer, no test - so a coordinate changed in the drawing
+    and committed leaves both artifacts wearing the old mark. Every check above this
+    one stays green, because they look at the file's shape and at the handover from
+    one file to another, and never at the pixels against the code that made them.
+
+    Three sizes out of the seven, because 64, 128 and 256 pass through the same two
+    branches of the drawing that 48 does and cost six seconds between them. The mark
+    branches on detail at 48px and on the number of waves at 48 and at 24, so 16, 32
+    and 48 cover every branch it has, and any coordinate moved at all shows up in at
+    least one of them."""
+    draw = _the_drawing_script()
+    assert draw.SIZES == ICO_SIZES, "the drawing script and this file disagree about which sizes ship"
+
+    written = (HERE / "src" / "muezzin" / "favicon.py").read_text(encoding="utf-8")
+    assert written == draw.favicon_module("minaret"), \
+        "the tab icon is not what the drawing renders: re-run make-icon.py --favicon"
+
+    raw = (PACKAGING / "muezzin.ico").read_bytes()
+    for n in range(struct.unpack("<HHH", raw[:6])[2]):
+        entry = raw[6 + 16 * n: 22 + 16 * n]
+        width = entry[0] or 256
+        if width not in (16, 32, 48):
+            continue
+        _entry_len, entry_at = struct.unpack("<II", entry[8:16])
+        block = raw[entry_at + 40: entry_at + 40 + 4 * width * width]
+        assert len(block) == 4 * width * width, f"the {width}px entry is too short to hold its pixels"
+        assert block == draw.render("minaret", width), \
+            f"the {width}px picture in the .ico is not what the drawing renders today"
 
 
 def test_the_four_places_that_want_a_picture_want_the_same_one():
