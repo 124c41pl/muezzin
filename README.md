@@ -269,27 +269,31 @@ port). Open `http://<the machine's LAN address>:8020` from a phone on the same
 wifi — which is how you stand in the kitchen and find out whether the speaker you
 just added is actually reachable.
 
-On it: the **Events** card, which is the timetable - one day at a time, opening on today,
-since the page used to write the same minutes out twice in two cards. The strip above the
-list says which day is showing and carries that day's occasions, the arrows beside it walk to
-the day before and the day after and so do the left and right keys of a keyboard, and one
-press gives the whole list back; each row also says which output that call resolves to. Then:
-every output with a name
-you can type in, an on/off
-switch, a level slider for the speakers muezzin is allowed to ask a level of (on a row
-whose target the network called a speaker group, that number is what every room inside
-is asked for while a call plays, and each room goes back to its own level when it ends), one
-slider per room under that row - which is what writes the `members:` lines a person used to
-have to type by hand - and a
-**test** button; the method dropdown; a clip per prayer and a Friday
-column, and a `levels:` line under each prayer that opens on request into one slider per
-room that prayer plays through; the recordings in your folder, each with a **Random** switch
-for the drawing and an **Event**
-column that puts it on an event; what is on the LAN right now, with **use** /
-**stop using**; a **Where**
-section with a map on it; and the profile YAML itself with a save button. A band above
-it says out loud whatever is still missing — a location nobody chose, no speakers, or
-every speaker switched off.
+On it, card by card:
+
+* The **Events** card is the timetable, one day at a time and opening on today, because
+  the page used to write the same minutes out twice in two cards. The strip above the
+  list says which day is showing and carries that day's occasions. The arrows beside it
+  walk to the day before and the day after, and so do the left and right keys of a
+  keyboard, and one press gives the whole list back. Each row also says which output
+  that call resolves to.
+* Every output, with a name you can type in, an on/off switch, and a level slider for
+  the speakers muezzin is allowed to ask a level of. Where the network called the target
+  a speaker group, that number is what every room inside is asked for while a call
+  plays, and each room goes back to its own level when it ends. Under that row is one
+  slider per room, which is what writes the `members:` lines a person used to have to
+  type by hand. The row carries a **test** button.
+* The method dropdown.
+* A clip per prayer and a Friday column, and a `levels:` line under each prayer that
+  opens on request into one slider per room that prayer plays through.
+* The recordings in your folder, each with a **Random** switch for the drawing and an
+  **Event** column that puts it on an event.
+* What is on the LAN right now, with **use** and **stop using**.
+* A **Where** section with a map on it.
+* The profile YAML itself, with a save button.
+
+A band above all of it says out loud whatever is still missing: a location nobody chose,
+no speakers, or every speaker switched off.
 
 The **test** button on an output's row, and the **stop** that appears beside it while
 something is playing, are the pair to watch. The stop is there because the daemon says which
@@ -699,16 +703,22 @@ pytest -q                    # engine, config, scheduler, box protocol, web pane
 python tests/crosscheck.py   # oracle + invariants + published timetables
 ```
 
-Layout: `calc.py` (astronomy and the method table), `places.py` (the city table
-`muezzin where` reads), `config.py` (the YAML is the interface), `scheduler.py`
-(times → wall-clock events), `backends.py` (one class per kind of speaker, plus
-what is found on the LAN), `localplay.py` (the one platform-specific seam: which
-player this machine has, and how it gets asked for sound), `media.py` (the HTTP
-server speakers fetch from), `box.py` (the player agent), `web.py` (the LAN page and
-its JSON API), `page.py` (what that page looks like: the HTML, CSS and script the
-daemon hands over, one string, no build step and nothing fetched from outside),
-`yamledit.py` (writing one line of the profile without disturbing the rest of it),
-`cli.py` (the commands you type).
+Layout:
+
+* `calc.py`: astronomy and the method table
+* `places.py`: the city table `muezzin where` reads
+* `config.py`: the YAML is the interface
+* `scheduler.py`: times → wall-clock events
+* `backends.py`: one class per kind of speaker, plus what is found on the LAN
+* `localplay.py`: the one platform-specific seam, which player this machine has and how
+  it gets asked for sound
+* `media.py`: the HTTP server speakers fetch from
+* `box.py`: the player agent
+* `web.py`: the LAN page and its JSON API
+* `page.py`: what that page looks like, the HTML, CSS and script the daemon hands over,
+  one string, no build step and nothing fetched from outside
+* `yamledit.py`: writing one line of the profile without disturbing the rest of it
+* `cli.py`: the commands you type
 
 More detail — what the page will and will not answer, every field in the profile,
 the box protocol, running on a Pi or in a container, and how the engine is checked
