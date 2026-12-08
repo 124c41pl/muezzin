@@ -66,38 +66,45 @@ them.
 `muezzin where` knows 79 city centres and works with the network off. A
 city centre is a starting point, not your street: a couple of kilometres is a few
 seconds, and if you want the times for your address rather than for the middle of
-town, type your own numbers into the profile. Until you do, the starter's
-placeholder location is announced out loud — `muezzin times` and `muezzin daemon`
-print a note, and the page shows a gold band under the header — because a location
-nobody chose produces no error at all, just wrong times.
+town, type your own numbers into the profile. Until you do, the starter's placeholder
+location is announced out loud: `muezzin times` and `muezzin daemon` print a note, and
+the page shows a gold band under the header. A location nobody chose produces no error
+at all, just wrong times.
 
 `--online` is the one place in muezzin where words you typed leave your network, and
 it is a flag you type rather than a default. It asks Nominatim — the address search
-the OpenStreetMap project runs — once, in a request that carries this program's name
-instead of an account, and keeps nothing: no cache, no log, and a bad answer is not
-quoted back. No lookup anywhere in here needs an API key, because a search you can
+the OpenStreetMap project runs — once. The request carries this program's name
+instead of an account, and it keeps nothing: no cache, no log, and a bad answer is
+not quoted back. No lookup anywhere in here needs an API key, because a search you can
 only run after registering a card with somebody is a search most households will not
-run. What comes back usually carries a time zone; when it does not, muezzin borrows
-the zone of the nearest city it knows within 150 km and prints which city it
-borrowed, or says there is no honest guess and leaves that line to you. When a search
-answers with nothing, the terminal prints the same words with the town taken off, as a
-line for you to run rather than one it runs itself: the map files a street under the
-place it sits in, not under the town name people put in a posting address, so the town
-in a whole address is usually the word at fault. A postal code does that work in one
-try: `--online "2456 w 12th st" --postcode 16508` answered with the door itself, where
-`--online "2456 w 12th st erie pa"` answered with five stretches of that street and
-none of them the door. The code travels with the words, in place of the town — a
-question containing both is the one that goes back to stretches of road. A code on its
-own answers for a whole code area, and the same code exists in more than one country,
-so read the label that comes back. When it answers with more than one place the answers come
-back numbered rather than one of them chosen for you, because picking between two places is
-not the lookup's call to make: `--choose 3` takes the third of the list it just printed, and
-the line printed after the list is that same ask with `--choose N` in it, waiting for the
-number. A number past the end of the list comes back saying how many answers there were.
-Every ask goes through one door that waits at least
-a second between questions, because the search asks applications for one request a
-second; that is also why nothing here searches while you are still typing. The times
-themselves never depend on either service being up.
+run.
+
+What comes back usually carries a time zone. When it does not, muezzin borrows the
+zone of the nearest city it knows within 150 km and prints which city it borrowed, or
+says there is no honest guess and leaves that line to you.
+
+When a search answers with nothing, the terminal prints the same words with the town
+taken off, as a line for you to run rather than one it runs itself. The map files a
+street under the place it sits in, not under the town name people put in a posting
+address, so the town in a whole address is usually the word at fault. A postal code
+does that work in one try: `--online "2456 w 12th st" --postcode 16508` answered with
+the door itself, where `--online "2456 w 12th st erie pa"` answered with five
+stretches of that street and none of them the door. The code travels with the words,
+in place of the town: a question containing both is the one that goes back to
+stretches of road. A code on its own answers for a whole code area, and the same code
+exists in more than one country, so read the label that comes back.
+
+When it answers with more than one place, the answers come back numbered rather than
+one of them chosen for you, because picking between two places is not the lookup's
+call to make. `--choose 3` takes the third of the list it just printed, and the line
+printed after the list is that same ask with `--choose N` in it, waiting for the
+number. A number past the end of the list comes back saying how many answers there
+were.
+
+Every ask goes through one door that waits at least a second between questions,
+because the search asks applications for one request a second; that is also why
+nothing here searches while you are still typing. The times themselves never depend on
+either service being up.
 
 ### 2. Which numbers
 
