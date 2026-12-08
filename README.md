@@ -610,22 +610,22 @@ the device list, along with the player it picked for itself.
   page is served the same way, which is why the bar beside it can be dragged: the
   piece that was asked for is the piece that comes back.
 * The address in the URL a Cast speaker is handed is chosen per speaker out of this
-  machine's own adapters, rather than taken from whichever one owns the default
-  route: on a machine with a mesh VPN (Tailscale, ZeroTier) or a WSL virtual switch
-  attached, the default-route address belongs to the VPN and nothing on the wifi can
-  route back to it. When a speaker never reported playing, the log line carries the
-  URL it was handed, so the check on a silent house is one line — is that address on
-  the speakers' network? A Windows install opens both ports to the local subnet on
-  any firewall profile for the same kind of reason: a home network is routinely
-  filed as *Public* by Windows, and a Private-only rule there leaves every speaker
-  unreachable with nothing wrong anywhere else. The other half of that check is the debug
-  log: `muezzin -v daemon`, the flag typed before the subcommand because it belongs to the
-  program rather than to the command. The log then prints each request the media folder
-  answers with the address that asked for it, so a speaker that fetched the recording and
-  stayed silent and a speaker that never fetched it are two different lines. The two
-  rules a Windows install lays down are named for what they open, `muezzin panel` on
-  8020 and `muezzin media` on 8010, so what the installer actually did is one line to
-  read back: `netsh advfirewall firewall show rule name="muezzin panel"`.
+  machine's own adapters, rather than taken from whichever one owns the default route: on
+  a machine with a mesh VPN (Tailscale, ZeroTier) or a WSL virtual switch attached, the
+  default-route address belongs to the VPN and nothing on the wifi can route back to it.
+  When a speaker never reported playing, the log line carries the URL it was handed, so
+  the check on a silent house is one line: is that address on the speakers' network?
+* The other half of that check is the debug log: `muezzin -v daemon`, the flag typed
+  before the subcommand because it belongs to the program rather than to the command. The
+  log prints each request the media folder answers with the address that asked for it, so
+  a speaker that fetched the recording and stayed silent and a speaker that never fetched
+  it are two different lines.
+* A Windows install opens both ports to the local subnet on any firewall profile for the
+  same kind of reason: a home network is routinely filed as *Public* by Windows, and a
+  Private-only rule there leaves every speaker unreachable with nothing wrong anywhere
+  else. The two rules are named for what they open, `muezzin panel` on 8020 and `muezzin
+  media` on 8010, so what the installer actually did is one line to read back:
+  `netsh advfirewall firewall show rule name="muezzin panel"`.
 * One adhan at a time per box; overlapping events queue.
 * Network speakers are handed the recording a few seconds before the time, because
   finding a speaker and getting it to start takes seconds and can only be measured
@@ -638,15 +638,14 @@ the device list, along with the player it picked for itself.
 * The Hijri date is tabular arithmetic, not a sighting, and `hijri_offset` is there
   because the moon decides, not an integer. It is display only: no prayer time
   reads it.
-* The map is the one thing here that asks somebody something without being told to,
-  so the promise is stated with the exception in it: with `map_tiles: off` this
-  daemon asks nobody anything, and with the default it asks for nine squares per
-  view — three across and three down — a second apart, one fetch each and kept
-  forever, except that a square the tile server was too busy to answer gets exactly
-  one more ask, never a third. Those squares sit in `muezzin-tiles/` beside the
-  profile and nothing prunes that folder — it is a few hundred kilobytes per zoom
-  level a household looks at, and deleting it is safe, since the squares just come
-  back. A public tile layer can still be stretched, and then a square or two of a
+* The map is the one thing here that asks somebody something without being told to, so
+  the promise is stated with the exception in it. With `map_tiles: off` this daemon asks
+  nobody anything. With the default it asks for nine squares per view, three across and
+  three down, a second apart, one fetch each and kept forever. A square the tile server
+  was too busy to answer gets exactly one more ask, never a third. Those squares sit in
+  `muezzin-tiles/` beside the profile and nothing prunes that folder: it is a few hundred
+  kilobytes per zoom level a household looks at, and deleting it is safe, since the
+  squares just come back. A public tile layer can still be stretched, and then a square or two of a
   view stays dim; the page marks which ones, and **try those again** asks for exactly
   those and nobody else. A dim square is one that never arrived, which is not the
   same thing as one that arrived with almost nothing in it: measured, the square of
