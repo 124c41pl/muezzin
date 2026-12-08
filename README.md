@@ -185,15 +185,16 @@ until you choose it. Until then the page says so at the top, `muezzin times` and
 event would have played, naming the folder it looked in.
 
 The page gives every prayer its own clip, plus a second column for Fridays, and a
-file picker that puts a new recording into `media_dir` (judged by its first bytes,
-and never overwriting a file that already exists — and when a name is refused, for
-already being in the folder or for bytes that disagree with the suffix it wears, the
-reason is said in the line directly under the picker and not only in the status line at
-the foot of the page, which sits three cards below the button you just pressed). Before
-you assign one, press **play** beside the list: that plays the clip out of the computer
-you are
-looking at, at whatever level that computer is already at, and nothing on the
-network hears it — so you can compare recitations with the speakers silent. The
+file picker that puts a new recording into `media_dir`. A new file is judged by its first
+bytes, and it never overwrites a file that is already there. When a name is refused,
+for being in the folder already or for bytes that disagree with the suffix it wears,
+the reason is the line directly under the picker rather than the status line at the
+foot of the page, which sits three cards below the button you just pressed.
+
+Before you assign anything, press **play** beside the list: it plays the clip out of
+the computer you are looking at, at whatever level that computer is already at, and
+nothing on the network hears it, so you can compare recitations with the speakers
+silent. The
 level on your computer is yours to set and muezzin never touches it; a level in the
 profile means a speaker muezzin casts to. The two files in `media/` are short test
 tones generated for this repo: `muezzin play-now media/test-chime.wav` makes a
@@ -201,23 +202,26 @@ noise, so you find out now rather than at 5 am whether the wiring is right.
 
 That folder is the library: what is in it is what there is to hear, and there is no
 second list of anything to keep in step with it. An event can name its recordings, or
-ask that folder for some of them at the moment it fires — `random: 2` in the YAML, or the
-**(random from the library)** choice in each row of the panel's Sound card, and
-the two that go out are two of whatever is in there that day. The draw is made once for
+ask that folder for some of them at the moment it fires: `random: 2` in the YAML, or the
+**(random from the library)** choice in each row of the panel's Sound card. The two that
+go out are two of whatever is in there that day. The draw is made once for
 the event, so a house with three speakers hears one sequence rather than three, and the
 log says which ones went out. `library: exclude:` keeps a recording out of the drawing
 without deleting it, which is the answer to the recitation you own but would not want
 heard by accident.
 
-The **Recordings** card is that folder on the page: every file and how big it
-is, then three columns you work with. The **Random** switch keeps a recording out of the drawing
-and writes the name under `library: exclude:`; the **Event** column names an event and puts the
-recording at the *end* of its list, which is where a dua after the adhan goes; taking it back off
-an event is a line in the profile, which the card below edits; and **delete**, standing in a
-column of its own so the buttons line up down the page instead of falling wherever the longest
-name left them, refuses while an
-event still names it, because that is the one thing on the page you cannot undo — the answer says
-which event was in the way.
+The **Recordings** card is that folder on the page: every file and how big it is, then
+three columns you work with.
+
+* The **Random** switch keeps a recording out of the drawing and writes the name under
+  `library: exclude:`.
+* The **Event** column names an event and puts the recording at the *end* of its list,
+  which is where a dua after the adhan goes. Taking it back off an event is a line in
+  the profile, which the card below edits.
+* **delete** refuses while an event still names it, because that is the one thing on
+  the page you cannot undo, and the answer says which event was in the way. It stands
+  in a column of its own so the buttons line up down the page instead of falling
+  wherever the longest name left them.
 
 ### Then run it
 
