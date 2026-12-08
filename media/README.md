@@ -28,8 +28,13 @@ with wave.open("media/test-tone.wav", "wb") as f:
     f.setsampwidth(2)
     f.setframerate(44100)
     f.writeframes(b"".join(
-        int(12000 * math.sin(2 * math.pi * 440 * n / 44100)).to_bytes(2, "little", True)
+        int(12000 * math.sin(2 * math.pi * 440 * n / 44100)).to_bytes(2, "little", signed=True)
         for n in range(44100)
     ))
 ```
+
+`signed=` is spelled out rather than left in position, because which of the two
+Python accepts has changed once already: the Python on this machine answers the shorter
+form with `TypeError: to_bytes() takes at most 2 positional arguments`, and the keyword
+form is the one every Python version this project supports takes.
 
