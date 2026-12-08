@@ -172,6 +172,35 @@ def test_the_published_tag_is_the_one_the_readme_promises():
     assert "ghcr.io/124c41pl/muezzin:v" not in readme, "no v-prefixed tag is ever published"
 
 
+def test_no_deployment_file_holds_on_to_the_previous_image():
+    """A release commit used to touch six files, and then it touched three.
+
+    `chore(release): 0.1.6` updated the README, config/README, docker-compose,
+    docs/HOW-IT-WORKS, pyproject and `__init__`. The 0.2.0 equivalent updated
+    three of them, so three files went on naming the image a person would have to
+    delete before running the release they were reading about: compose tagged
+    whatever it built with the old number, and the container chapter told its
+    reader to pull the old number two documents away from a README that said
+    otherwise. Suite green, build green, release notes correct, and a stale
+    recipe that stays stale until somebody's speaker refuses to play.
+
+    Only tag-shaped mentions count: `muezzin:` with three numbers after it, which
+    is how a line picks an artifact. The dated rows in docs/UAT-CHECKLIST.md and
+    the packaging notes record what was pressed and what a candidate build would
+    be named, so they are deliberately not in this list.
+    """
+    from muezzin import __version__
+
+    stale = []
+    for name in ("README.md", "docker-compose.yml", "config/README.md", "docs/HOW-IT-WORKS.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        for found in re.finditer(r"muezzin:(\d+\.\d+\.\d+)\b", text):
+            if found.group(1) != __version__:
+                line = text[:found.start()].count("\n") + 1
+                stale.append(f"{name}:{line} names :{found.group(1)}")
+    assert not stale, "a deployment document pins an image that is not this release: " + ", ".join(stale)
+
+
 def test_the_image_can_also_be_published_by_hand():
     """A tag push is not the only day this build matters.
 
