@@ -673,19 +673,30 @@ which on a held-back recording would have put a clip the household had silenced 
 into the draw while its file sat there unchanged.
 
 That same `icacls`, run over the rest of the folder the next morning, found the shape
-twice more in places where no button has ever complained. `muezzin-tiles\12` was made on
-2026-11-23 by an install whose service ran as LocalSystem, and it and its squares grant
-everyone else read and execute, while the squares a later service wrote itself carry full
-control for that account. Keeping a square means writing a second file and moving it over
-the square already there, which is the same ask, and the whole answer when it fails is one
-line in the log — `the map square was not kept` — so the map paints and the house reaches
-the internet for the same nine squares at every look, with nothing on the page saying the
-cache stopped caching. `muezzin-state.json` and `muezzin-levels.json`, beside the profile,
-are the other shape: they are written over themselves rather than replaced, so the delete
-right would not move a word and what is needed is write access on the file. Both warn and
-carry on when the write is refused — the promise ledger says outright that it goes on
-paying them out of memory and that only a restart would lose them — so that fault arrives a
-week late, at a restart, with nothing pointing back at the write that failed. So the setup
+twice more in places where no button has ever complained — and the first reading of those
+two places claimed a consequence the machine does not support, so what is written here is
+the measured version, with the over-claim named rather than quietly rewritten.
+`muezzin-tiles\12` was made on 2026-11-23 by an install whose service ran as LocalSystem:
+it, and the 18 squares in it from that day, hold `BUILTIN\Users:(I)(RX)`, with the folder
+also allowing new things to be created — enough to write a fresh square, not enough to take
+an old one out. That has cost nothing here so far, and the proof is in the same folder: 9
+more squares in `12`, and two whole zoom folders `13` and `14`, were written on 2026-12-07
+at 15:51 and 15:52 by the account the service runs as now; they carry that account's full
+control through `CREATOR OWNER`; and the daemon's log from 2026-11-30 to 2026-12-08 has no
+`the map square was not kept` line in it at all. A square is fetched once, and every later
+look at the map is served from the file. What the shape does reach is the replace half of
+keeping one: `os.replace` over a square the account did not make asks Windows for DELETE on
+the file or `FILE_DELETE_CHILD` on the folder, and the ordinary way for that path to run is
+two screens asking for the same fresh square at once — the loser writes that one line and
+the browser still gets its picture, so nobody sees a thing. `muezzin-state.json` and
+`muezzin-levels.json`, beside the profile, are the other shape: written over themselves
+rather than replaced, so the delete right would not move a word and what is needed is write
+access on the file — and both of them are files this account made, so both carry its full
+control, and the state book was written at 05:57 on 2026-12-08 with no `cannot write` line
+anywhere in that log either. So this half of the sweep is insurance and not the repair of
+anything seen on this machine: the files that refuse are the ones an *older* install laid
+down, which is the very moment C12 and C20 are about, and `muezzin-tiles\12` is a folder
+full of evidence that this household has already had one of those moments. So the setup
 grants `M`, inherited and with `/T`, on the tile folder and on a file output's `out`, and
 on each of the two books when it is there. Folder by folder, and not as one sweep over
 `%ProgramData%\muezzin`: the recordings next door were given the right to take a file out
