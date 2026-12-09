@@ -953,4 +953,75 @@ def test_the_two_ticks_on_the_migration_page_ask_for_what_they_are_ticked_on():
         "which is the half of the promise that is easiest to lose"
 
 
+def test_the_installer_tells_a_profile_it_left_alone_from_a_profile_it_could_not_write():
+    r"""The step that lays the files also writes a household's first profile, by
+    running the program it just installed and looking at the number it answers with.
+    That number means two opposite things, and only one of them was ever written
+    down. `muezzin init` exits 1 when the profile is already there - the ordinary
+    case, on an upgrade or on a machine that migrated one - and it also exits 1 when
+    it never got as far as writing anything. Measured against this build: asked for a
+    profile at `...\a-file\muezzin.yaml`, where `a-file` is a file and not a folder,
+    `init` answers 1 with a `FileExistsError` traceback and leaves no profile on disk
+    at all, while the ordinary case answers 1 and prints that the file exists and was
+    not overwritten.
+
+    The installer cannot tell those apart from the exit code, and it throws away the
+    one thing that could: `Exec` is called with a hidden window and keeps the return
+    code and nothing else, so the complaint went to a window nobody saw. What the log
+    used to say in both cases was `a profile is already there; init left it alone`,
+    which is the reassuring sentence - and the state it was covering up is the one the
+    checklist's own C3 row names, that without a starter "the daemon exits on a
+    missing profile and the service just restarts forever". A setup log that reads
+    normally is the only record an install leaves, and this file writes lines for
+    exactly that reason, so the case with no file on disk now has a sentence of its
+    own: the exit code, the path, what it costs, and the command to run in a window to
+    read what `init` actually said.
+
+    The two sentences the checklist quotes as evidence, in rows C1, C6 and C20, are
+    pinned here word for word - those rows are a record of what the shipped setup
+    logged, and they stop being readable the moment the words drift. The
+    `FileExists` test in front of the middle one is pinned too, because that sentence
+    is only true on the far side of it."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    step = re.search(r"(?ms)procedure CurStepChanged\(.*?^end;$", setup)
+    assert step, \
+        "what happens after the files move is no longer one procedure, so the three " \
+        "answers about a first profile are being written in more than one place"
+    spine = step.group(0)
+
+    for quoted in (
+        "Log('muezzin: wrote a starter profile at ' + profilePath +",
+        "Log('muezzin: a profile is already there; init left it alone')",
+    ):
+        assert quoted in spine, \
+            f"the setup no longer logs {quoted!r} word for word, and the checklist rows " \
+            "C1, C6 and C20 quote that sentence as the evidence they report on"
+
+    left_alone = re.search(r"(?ms)else if FileExists\(profilePath\) then\s+Log\("
+                           r"'muezzin: a profile is already there", spine)
+    assert left_alone, \
+        "the sentence about a profile being left alone is no longer reached by way of a " \
+        "look at the file, so a first profile that could not be written logs exactly what " \
+        "an ordinary upgrade logs"
+
+    honest = re.search(r"(?ms)Log\('muezzin: muezzin init exited ' \+ "
+                       r"IntToStr\(resultCode\)(?P<body>.*?);\n", spine)
+    assert honest, \
+        "a first profile that could not be written has no sentence of its own again, and " \
+        "the exit code that means both things is read as the harmless one"
+    says = honest.group("body")
+    assert "profilePath" in says, \
+        "the log line no longer names the file the household is missing, which is the " \
+        "thing a person has to go and look at"
+    assert "restarting" in says, \
+        "the log line no longer says what a missing profile costs, and the cost is a " \
+        "service that comes back every ten seconds and never speaks"
+    assert "muezzin init -c " in says, \
+        "the log line no longer points at the one command whose complaint is not thrown " \
+        "away by a hidden window"
+    assert spine.index("a profile is already there") < honest.start(), \
+        "the case with a file already in place is no longer tried before the case with " \
+        "nothing there, so the two sentences have changed places"
+
+
 

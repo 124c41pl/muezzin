@@ -1142,8 +1142,28 @@ begin
   else if resultCode = 0 then
     Log('muezzin: wrote a starter profile at ' + profilePath +
         ' - the page finishes it, and no later install rewrites it')
+  else if FileExists(profilePath) then
+    Log('muezzin: a profile is already there; init left it alone')
   else
-    Log('muezzin: a profile is already there; init left it alone');
+    // The exit code carries two opposite answers and this step gets to read one
+    // bit of it. init exits 1 when a profile is already there, which is the
+    // ordinary upgrade, and it also exits 1 when it could not write the starter at
+    // all: asked for at a path whose parent is a file rather than a folder, this
+    // build answered 1 with a FileExistsError traceback and left nothing on disk,
+    // where the ordinary case answers 1 and prints "already exists; not
+    // overwriting". Both of those went to the window SW_HIDE above makes invisible,
+    // because Exec keeps the exit code and nothing else, so the sentence that would
+    // have said which case this was is gone before this line runs. The older version
+    // of these lines logged the reassuring sentence for both, which is the worst
+    // shape the mistake can take: the state the C3 row of the checklist calls "the
+    // service just restarts forever", recorded in the log as if it were the routine
+    // one. Asking whether the file is there is what separates them, and the case
+    // that has no file now says what it costs and where to read the sentence this
+    // step threw away.
+    Log('muezzin: muezzin init exited ' + IntToStr(resultCode) + ' and left no ' +
+        'profile at ' + profilePath + ' - the page needs one and the daemon exits ' +
+        'against a missing profile, so the service will keep restarting it. Run ' +
+        'muezzin init -c "' + profilePath + '" in a window to read what it says.');
 
   // Either way that file now gets rights for the account that is about to be
   // asked to run the service. A starter written by this install is owned by
