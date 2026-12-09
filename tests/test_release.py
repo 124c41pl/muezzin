@@ -226,7 +226,11 @@ def test_the_four_places_that_want_a_picture_want_the_same_one():
     the setup program wears Inno's default and the menu entry wears the browser's, which is
     exactly how this looked until somebody pointed at it."""
     spec = (PACKAGING / "muezzin.spec").read_text(encoding="utf-8")
-    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")   # Inno wants a BOM
+    # Read as utf-8-sig so that a BOM, if some editor ever adds one, cannot become three
+    # invisible characters glued onto the first directive. The committed script has no BOM
+    # and Inno has not asked for one since 6.3, which is the release whose own IDE writes
+    # scripts without it; the project measures against 6.7.3.
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
 
     assert "muezzin.ico" in spec and "icon=_icon" in spec, \
         "the exe does not name the icon, so it wears the one PyInstaller drew"
