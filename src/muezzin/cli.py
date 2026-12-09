@@ -72,80 +72,10 @@ def _port_busy(exc: OSError, what: str, port: int, env_name: str, where: str) ->
     return 2
 
 
-EXAMPLE = """\
-# muezzin profile - everything here is data; nothing needs a code change.
-location:
-  latitude: 40.7128
-  longitude: -74.006
-  timezone: America/New_York     # IANA name: DST is handled by the tz database
-  elevation_m: 10
-
-method:
-  preset: isna                   # any name from `muezzin methods`
-  asr_shadow: standard           # standard | hanafi
-  # override a single number to match your community's published table:
-  # fajr_angle: 15.0
-  # isha_angle: 15.0
-  # isha_interval: 90            # minutes after maghrib instead of an angle
-  # maghrib_angle_offset: 3.7    # e.g. Tehran institute maghrib at 4.5 deg
-  # high_latitude_rule: angle_based
-
-adjustments: {fajr: 0, dhuhr: 5, maghrib: 0}
-
-media_dir: media
-http_port: 8010                  # serves media_dir to Cast devices
-
-# Display only. The page shows a tabular Hijri date, and the moon gets the final
-# word, so shift it to line up with the calendar you follow. No prayer time and
-# no event reads this.
-hijri_offset: 0
-
-# Who the page credits, in its footer. Name a person: a person is who someone
-# can ask about the code, or tell that a time looks wrong.
-# attribution: "your name or handle"
-
-outputs:
-  - name: pc
-    kind: pc_speakers              # this machine, at whatever level it is already set to
-  - name: study
-    kind: google_cast
-    target: Study speaker      # `muezzin devices` lists names, groups included
-    volume: 0.5                  # the level on that speaker, and only on speakers
-  - name: landing-group
-    kind: google_cast
-    target: Landing group        # a Google Home speaker GROUP works as one target
-    volume: 0.45
-  - name: pi-box
-    kind: lan_box
-    host: 192.168.0.50
-    port: 8090
-  - name: testdir
-    kind: file
-    host: out
-    enabled: false
-
-events:
-  - name: fajr-adhan
-    at: fajr
-    media: [fajr.mp3]
-    targets: [pc, study, pi-box]
-    volume: 0.8              # one level for the cast targets in this event
-  - name: sunrise-tune
-    at: sunrise
-    offset_min: -5
-    media: [dua.mp3]
-    targets: [study]
-  - name: jumuah
-    at: dhuhr
-    offset_min: 15
-    days: [fri]
-    media: [khutbah.mp3]
-"""
-
-# What `muezzin init` writes, and it is deliberately smaller than EXAMPLE above.
-# The example is documentation, so it shows four kinds of output; a starter must
-# not name one device the reader does not own, because an output pointed at a
-# speaker nobody has is an error at every single prayer time.
+# What `muezzin init` writes, and it is deliberately smaller than a sample profile:
+# a sample is documentation, so it shows four kinds of output, and a starter must not
+# name one device the reader does not own, because an output pointed at a speaker
+# nobody has is an error at every single prayer time.
 STARTER = """\
 # muezzin profile. Everything here is data: change a number, not the code.
 #

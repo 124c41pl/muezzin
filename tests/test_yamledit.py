@@ -1,18 +1,96 @@
 """Editing a profile without wrecking the parts nobody asked to touch.
 
-The documented example profile is the fixture, on purpose: if the helpers cannot
-handle the exact file the project shows people, they are useless. The starter a
-new user gets from `muezzin init` is a smaller file with the same shapes, and
-test_cli.py checks that one stays loadable.
+The fixture is a sample profile with five outputs and three events, because these
+helpers have nothing to say about a file with one of each. It lives here, beside the
+tests that use it, rather than in the shipped package: it is not `config/example.yaml`,
+the file a person copies, which is container-shaped with one output and its speakers
+commented out. A copy of that file kept inside `muezzin.cli` goes stale quietly, and
+did - the two have had different locations, methods and outputs for some time now.
+The starter a new user gets from `muezzin init` is a smaller file with the same
+shapes, and test_cli.py checks that one stays loadable.
 Every mutation here is also loaded back with load_profile, because a YAML
 indent that is one space off is a crash at 5 am, not a test failure.
 """
 import pytest
 import yaml
 
-from muezzin.cli import EXAMPLE, STARTER
+from muezzin.cli import STARTER
 from muezzin.config import load_profile
 from muezzin import yamledit as ye
+
+
+# A sample profile, not the shipped one: a fixture with enough rows in it to
+# edit, and loaded back with load_profile in every test below the way a real
+# profile is. Kept byte for byte as the copy in `muezzin.cli` had it.
+SAMPLE = """\
+# muezzin profile - everything here is data; nothing needs a code change.
+location:
+  latitude: 40.7128
+  longitude: -74.006
+  timezone: America/New_York     # IANA name: DST is handled by the tz database
+  elevation_m: 10
+
+method:
+  preset: isna                   # any name from `muezzin methods`
+  asr_shadow: standard           # standard | hanafi
+  # override a single number to match your community's published table:
+  # fajr_angle: 15.0
+  # isha_angle: 15.0
+  # isha_interval: 90            # minutes after maghrib instead of an angle
+  # maghrib_angle_offset: 3.7    # e.g. Tehran institute maghrib at 4.5 deg
+  # high_latitude_rule: angle_based
+
+adjustments: {fajr: 0, dhuhr: 5, maghrib: 0}
+
+media_dir: media
+http_port: 8010                  # serves media_dir to Cast devices
+
+# Display only. The page shows a tabular Hijri date, and the moon gets the final
+# word, so shift it to line up with the calendar you follow. No prayer time and
+# no event reads this.
+hijri_offset: 0
+
+# Who the page credits, in its footer. Name a person: a person is who someone
+# can ask about the code, or tell that a time looks wrong.
+# attribution: "your name or handle"
+
+outputs:
+  - name: pc
+    kind: pc_speakers              # this machine, at whatever level it is already set to
+  - name: study
+    kind: google_cast
+    target: Study speaker      # `muezzin devices` lists names, groups included
+    volume: 0.5                  # the level on that speaker, and only on speakers
+  - name: landing-group
+    kind: google_cast
+    target: Landing group        # a Google Home speaker GROUP works as one target
+    volume: 0.45
+  - name: pi-box
+    kind: lan_box
+    host: 192.168.0.50
+    port: 8090
+  - name: testdir
+    kind: file
+    host: out
+    enabled: false
+
+events:
+  - name: fajr-adhan
+    at: fajr
+    media: [fajr.mp3]
+    targets: [pc, study, pi-box]
+    volume: 0.8              # one level for the cast targets in this event
+  - name: sunrise-tune
+    at: sunrise
+    offset_min: -5
+    media: [dua.mp3]
+    targets: [study]
+  - name: jumuah
+    at: dhuhr
+    offset_min: 15
+    days: [fri]
+    media: [khutbah.mp3]
+"""
 
 
 def _loads_ok(text, tmp_path):
@@ -21,9 +99,33 @@ def _loads_ok(text, tmp_path):
     return load_profile(path)
 
 
+def test_the_shipped_example_survives_the_same_edits(tmp_path):
+    """The file a person actually copies is the one these helpers have to be able to
+    edit. It was the fixture here once, and then a copy of it lived inside the shipped
+    package where the tests could see it and nobody could: the copy kept the five outputs
+    the tests liked while the real file became container-shaped with one output and its
+    speakers commented out. So the real file is exercised directly now, one number at a
+    time, with the commented speaker block and the container paths expected to come back
+    exactly as they were."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    example = (root / "config" / "example.yaml").read_text(encoding="utf-8")
+    edited = ye.set_scalar(example, "hijri_offset", 1)
+    edited = ye.set_in_block(edited, "method", {"preset": "isna"})
+    profile = _loads_ok(edited, tmp_path)
+    assert profile.hijri_offset == 1, "the offset did not arrive"
+    assert profile.params.label == "ISNA (North America)", \
+        "the method block was not the one edited"
+    assert edited.count("#") == example.count("#"), "a comment was lost"
+    for line in ("  #   kind: google_cast", "  #   target: Study speaker",
+                 "media_dir: /app/media", "out_dir: /app/out", "# map_tiles: off"):
+        assert line in edited, f"{line!r} came back changed, and it was never asked about"
+
+
 def test_a_block_is_found_with_its_own_key_line():
-    start, end = ye.find_block(EXAMPLE, "method")
-    lines = EXAMPLE.split("\n")
+    start, end = ye.find_block(SAMPLE, "method")
+    lines = SAMPLE.split("\n")
     assert lines[start] == "method:"
     # stops before the blank line and the `adjustments:` key, so the comment
     # block under method is ours but the rest of the file is not
@@ -32,11 +134,11 @@ def test_a_block_is_found_with_its_own_key_line():
 
 
 def test_a_missing_block_reports_none_rather_than_guessing():
-    assert ye.find_block(EXAMPLE, "no_such_thing") is None
+    assert ye.find_block(SAMPLE, "no_such_thing") is None
 
 
 def test_replacing_the_method_block_moves_only_that_block(tmp_path):
-    new = ye.set_block(EXAMPLE, "method", ["  preset: qom", "  asr_shadow: standard"])
+    new = ye.set_block(SAMPLE, "method", ["  preset: qom", "  asr_shadow: standard"])
     assert "preset: qom" in new
     assert "preset: isna" not in new
     # untouched neighbours keep their comments verbatim
@@ -48,7 +150,7 @@ def test_replacing_the_method_block_moves_only_that_block(tmp_path):
 
 
 def test_a_single_value_is_changed_in_place(tmp_path):
-    new = ye.set_scalar(EXAMPLE, "hijri_offset", 2)
+    new = ye.set_scalar(SAMPLE, "hijri_offset", 2)
     assert "hijri_offset: 2" in new and "hijri_offset: 0" not in new
     # the comment above it, which explains what the knob is for, is untouched
     assert "# Display only. The page shows a tabular Hijri date" in new
@@ -56,19 +158,19 @@ def test_a_single_value_is_changed_in_place(tmp_path):
 
 
 def test_a_value_only_mentioned_in_a_comment_is_appended_not_written_into():
-    new = ye.set_scalar(EXAMPLE, "attribution", "Written by me")
+    new = ye.set_scalar(SAMPLE, "attribution", "Written by me")
     assert '# attribution: "your name or handle"' in new      # the comment survives
     assert new.rstrip().endswith("attribution: Written by me")
 
 
 def test_a_whole_section_is_never_clobbered_by_a_single_value():
     with pytest.raises(ValueError) as err:
-        ye.set_scalar(EXAMPLE, "method", "qom")
+        ye.set_scalar(SAMPLE, "method", "qom")
     assert "whole section" in str(err.value)
 
 
 def test_the_output_entries_are_listed_in_order():
-    rows = ye.entries(EXAMPLE, "outputs")
+    rows = ye.entries(SAMPLE, "outputs")
     assert [r["name"] for r in rows] == ["pc", "study", "landing-group", "pi-box", "testdir"]
     assert rows[0]["index"] == 0
     assert "kind: pc_speakers" in rows[0]["text"]
@@ -92,9 +194,9 @@ def test_a_nested_list_is_not_mistaken_for_a_new_entry():
 
 
 def test_editing_one_entry_leaves_its_neighbours_alone(tmp_path):
-    rows = ye.entries(EXAMPLE, "outputs")
+    rows = ye.entries(SAMPLE, "outputs")
     study = next(r for r in rows if r["name"] == "study")
-    new = ye.edit_entry(EXAMPLE, "outputs", study["index"],
+    new = ye.edit_entry(SAMPLE, "outputs", study["index"],
                         {"volume": 0.35, "target": "Study speaker"})
     assert "volume: 0.35" in new
     assert "target: Study speaker" in new
@@ -107,10 +209,10 @@ def test_editing_one_entry_leaves_its_neighbours_alone(tmp_path):
 
 
 def test_a_field_the_entry_lacks_is_added_to_that_entry(tmp_path):
-    rows = ye.entries(EXAMPLE, "events")
+    rows = ye.entries(SAMPLE, "events")
     jumuah = next(r for r in rows if r["name"] == "jumuah")
     assert ye.entry_scalar(jumuah["text"], "targets") is None
-    new = ye.edit_entry(EXAMPLE, "events", jumuah["index"], {"targets": ["study"]})
+    new = ye.edit_entry(SAMPLE, "events", jumuah["index"], {"targets": ["study"]})
     profile = _loads_ok(new, tmp_path)
     event = next(e for e in profile.events if e.name == "jumuah")
     assert event.targets == ["study"]
@@ -130,7 +232,7 @@ def test_a_list_field_written_block_style_is_replaced_whole(tmp_path):
 
 
 def test_an_appended_output_lands_inside_its_own_section(tmp_path):
-    new = ye.append_entry(EXAMPLE, "outputs",
+    new = ye.append_entry(SAMPLE, "outputs",
                           {"name": "bedroom", "kind": "google_cast",
                            "target": "Landing group", "volume": 0.4})
     assert "\n  - name: bedroom\n" in new
@@ -158,7 +260,7 @@ def test_a_section_written_from_scratch_is_valid_yaml(tmp_path):
 
 
 def test_deleting_an_output_takes_its_blank_line_too(tmp_path):
-    new = ye.delete_entry(EXAMPLE, "outputs", 3)      # pi-box
+    new = ye.delete_entry(SAMPLE, "outputs", 3)      # pi-box
     assert "pi-box" not in new.split("events:")[0]
     assert "kind: pc_speakers" in new and "kind: file" in new
     assert new.split("events:")[0].count("  - name: ") == 4
@@ -180,15 +282,15 @@ def test_values_are_written_the_way_a_person_would_type_them():
 
 def test_an_index_that_is_not_there_is_an_error_not_a_silent_no_op():
     with pytest.raises(IndexError):
-        ye.edit_entry(EXAMPLE, "outputs", 9, {"volume": 1.0})
+        ye.edit_entry(SAMPLE, "outputs", 9, {"volume": 1.0})
     with pytest.raises(IndexError):
-        ye.delete_entry(EXAMPLE, "outputs", 9)
+        ye.delete_entry(SAMPLE, "outputs", 9)
 
 
 def test_only_the_fields_asked_for_are_written_into_a_section(tmp_path):
     # the method block is knobs plus a comment each; re-rendering it would drop
     # the knobs the person set by hand and every word explaining them
-    new = ye.set_in_block(EXAMPLE, "method", {"preset": "qom", "asr_shadow": "hanafi"})
+    new = ye.set_in_block(SAMPLE, "method", {"preset": "qom", "asr_shadow": "hanafi"})
     profile = _loads_ok(new, tmp_path)
     assert profile.params.label.startswith("Qom")
     assert profile.asr_shadow == 2.0
@@ -199,8 +301,8 @@ def test_only_the_fields_asked_for_are_written_into_a_section(tmp_path):
 
 
 def test_a_field_that_only_exists_as_a_hint_grows_a_real_line_above_the_hint(tmp_path):
-    new = ye.set_in_block(EXAMPLE, "method", {"fajr_angle": 15.0})
-    assert ye.block_fields(EXAMPLE, "method") == ["preset", "asr_shadow"]
+    new = ye.set_in_block(SAMPLE, "method", {"fajr_angle": 15.0})
+    assert ye.block_fields(SAMPLE, "method") == ["preset", "asr_shadow"]
     assert ye.block_fields(new, "method") == ["preset", "asr_shadow", "fajr_angle"]
     profile = _loads_ok(new, tmp_path)
     assert profile.params.fajr_angle == 15.0
@@ -210,7 +312,7 @@ def test_a_field_that_only_exists_as_a_hint_grows_a_real_line_above_the_hint(tmp
 
 
 def test_the_note_on_a_line_survives_changing_that_line(tmp_path):
-    new = ye.set_in_block(EXAMPLE, "method", {"asr_shadow": "hanafi"})
+    new = ye.set_in_block(SAMPLE, "method", {"asr_shadow": "hanafi"})
     assert "asr_shadow: hanafi" in new
     assert "standard | hanafi" in new
     _loads_ok(new, tmp_path)
@@ -234,8 +336,8 @@ def test_a_field_of_a_block_reads_back_in_either_style():
     one_line = ("method: {preset: isna, adjustments: {dhuhr: 0}}\n"
                 "media_dir: media\n")
     assert ye.block_value(one_line, "method", "preset") == "isna"
-    assert ye.block_value(EXAMPLE, "method", "preset") == "isna"
-    assert ye.block_value(EXAMPLE, "method", "fajr_angle") is None, \
+    assert ye.block_value(SAMPLE, "method", "preset") == "isna"
+    assert ye.block_value(SAMPLE, "method", "fajr_angle") is None, \
         "a commented-out hint is not a value the profile is using"
     nested = ("method:\n  preset: qom\n  adjustments:\n    dhuhr: 5\n"
               "  # fajr_angle: 15.0\nmedia_dir: media\n")
