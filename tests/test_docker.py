@@ -64,6 +64,29 @@ def test_the_compose_file_parses_and_keeps_what_discovery_needs():
     assert "Docker Desktop" in text, "the one thing Windows users hit must be said out loud"
 
 
+def test_a_service_type_named_in_the_prose_is_one_the_code_actually_uses():
+    """The reason the compose file asks for host networking is mDNS, and the
+    sentence that says so names the two service types a stuck person would look
+    for with an mDNS browser or a packet capture. One of them was written as
+    `_cast._tcp`, which is not a service type anything advertises, so that
+    troubleshooting step searched for traffic that was never there. A name in the
+    prose has to be a name in the code.
+    """
+    prose = ["docker-compose.yml", "Dockerfile", "README.md", "SECURITY.md",
+             "docs/HOW-IT-WORKS.md", "config/README.md"]
+    named: set[str] = set()
+    for rel in prose:
+        named.update(re.findall(r"_[a-z]+(?:\._sub)?\._tcp", (ROOT / rel).read_text(encoding="utf-8")))
+    assert named, "no service type is named in any document, so this check proves nothing"
+    used: set[str] = set()
+    for rel in ("src/muezzin/backends.py", "src/muezzin/box.py"):
+        used.update(re.findall(r'"(_[a-z]+\._tcp)', (ROOT / rel).read_text(encoding="utf-8")))
+    assert used, "the code browses or advertises no service type at all, so this check proves nothing"
+    unknown = sorted(named - used)
+    assert not unknown, (f"documents name mDNS service types the code never browses or advertises: "
+                         f"{unknown}; the code uses {sorted(used)}")
+
+
 def _instruction(text: str, word: str) -> str:
     """The Dockerfile's single ENTRYPOINT or CMD line, or a loud failure."""
     lines = [line.strip() for line in text.splitlines() if line.strip().upper().startswith(word)]
