@@ -310,11 +310,65 @@ def test_the_installer_does_not_take_the_household_back_when_it_leaves():
         "the uninstall is told to reach into the household, which is not its folder to empty"
 
 
+def test_the_wrapper_logs_the_uninstaller_waits_for_follow_the_roll_policy():
+    """ClearWrapperLogs waits for eighteen log names written out one per line, and it does
+    that because [Code] cannot search a folder: Inno 6.7.3 has FindFirst, but none of the
+    file-attribute constants its own documentation lists compile, measured here by building
+    one file per name. A written-out list is a copy of a rule that lives somewhere else - the
+    wrapper names its logs after its own installed file, and keeps as many rolled copies per
+    stream as the service definition's roll policy says. Those two sides drift apart in
+    silence: a rolled file the sweep does not wait for is left behind, the program folder
+    survives the uninstall that was supposed to remove it, and the next install cannot copy
+    over what the live process still had open. So the names are derived from both sides here
+    and compared against the list itself."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+
+    keep = re.search(r"<keepFiles>(\d+)</keepFiles>", xml)
+    assert keep, "the service definition sets no roll policy, so nothing bounds the sweep"
+    dest = re.search(r'DestName: "([^"]+)"', setup)
+    assert dest, "the wrapper is not installed under a name of its own, so its logs have no prefix"
+    stem = dest.group(1)[:-4] if dest.group(1).endswith(".exe") else dest.group(1)
+    streams = ("wrapper", "out", "err")
+    rolled = int(keep.group(1))
+    expected = {f"{stem}.{s}.log" for s in streams}
+    expected |= {f"{stem}.{s}.{n}.log" for s in streams for n in range(1, rolled + 1)}
+
+    listed = set(re.findall(r"(?m)^\s*names\[\d+\] := '([^']+)';", setup))
+    assert listed, "ClearWrapperLogs waits for no file at all, so it waits for nothing"
+    assert listed == expected, (
+        "the sweep and the roll policy disagree about what the wrapper leaves behind: named "
+        f"only by the sweep {sorted(listed - expected)}, only by the policy "
+        f"{sorted(expected - listed)}; the policy keeps {rolled} rolled copies of each stream")
+
+    # The list is only half the promise: the sweep has to work in the program folder. The
+    # same three streams now land in the household's logs folder, and a sweep that reached
+    # for those would delete the daemon's own log to hand back an empty program folder.
+    body = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.S)
+    assert body, "the sweep that empties the program folder is not in the installer"
+    spoken = [line.strip() for line in body.group(0).splitlines()
+              if line.strip() and not line.strip().startswith("//")]
+    joined = " ".join(spoken)
+    assert r"ExpandConstant('{app}')" in joined, "the sweep never says which folder it clears"
+    assert "commonappdata" not in joined, \
+        "the sweep reaches into the household's logs folder, which is not its folder to empty"
+
+    # And the wildcard that stands under the list has to name the same wrapper, or it is a
+    # net over some other file rather than the net under this one.
+    net = re.search(r"(?m)^\[UninstallDelete\][ \t]*\r?\n(.*?)^\[Run\]", setup, re.S)
+    assert net, "the installer never says what an uninstall may delete"
+    wild = re.search(r'Name: "\{app\}\\([A-Za-z0-9._-]+)\*\.log\*"', net.group(1))
+    assert wild, "no wildcard line stands under the list of names the sweep waits for"
+    assert wild.group(1) == stem, \
+        f"the net under the sweep names {wild.group(1)}*, while the wrapper's logs are {stem}.*"
+
+
 def test_the_service_definition_leaves_nothing_sitting_in_a_buffer():
-    """WinSW gives the daemon two files beside the exe and a forced kill is what stops it,
-    which is the worst combination for a buffer: CPython block-buffers stdout when it is
-    pointed at a file rather than a terminal, and a killed process never flushes what it was
-    holding. Measured on 2026-11-28, on a machine that had been running since the day before:
+    """WinSW writes the daemon's console output to log files of its own, and a forced kill is
+    what stops the daemon, which is the worst combination for a buffer: CPython block-buffers
+    stdout when it is pointed at a file rather than a terminal, and a killed process never
+    flushes what it was holding. Measured on 2026-11-28, on a machine that had been running
+    since the day before:
     `muezzin-service.out.log` held nought bytes, and everything the daemon had to say about
     itself was in the other file. So this line keeps stdout honest, and the daemon's opening
     line - the one a person is told to read, because it names which build the machine is
