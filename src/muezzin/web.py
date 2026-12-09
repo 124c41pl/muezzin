@@ -2681,7 +2681,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._fail(400, str(exc))
         except ConnectionError:
             pass  # the page went away mid-response, which is normal
-        except Exception as exc:                                  # never kill the thread
+        except Exception:                                         # never kill the thread
             # The exception's text names paths and values out of the profile; what
             # the page needs is that this side broke, and where to go for the rest.
             log.exception("GET %s failed", self.path)
@@ -2800,6 +2800,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._fail(502, str(exc))
         except ConnectionError:
             pass  # the page went away mid-response, which is normal
-        except Exception as exc:
+        except Exception:
             log.exception("POST %s failed", self.path)
             self._fail(500, "something went wrong on the daemon; its log has the detail")
