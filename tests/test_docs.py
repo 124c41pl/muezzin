@@ -63,6 +63,36 @@ SKIP_TOP = {"out", "notes", "research", "tools", "extracted", "extracted2",
 TEXT_SUFFIXES = {".py", ".md", ".yml", ".yaml", ".toml", ".txt", ".cfg", ".ini",
                  ".html", ".in"}
 
+# What a Windows build leaves behind, at any depth: its own work folder, its own
+# output folder, the staging folder an installer is assembled in. On 2026-12-08 those
+# folders held 362 paths naming the account of whoever last ran the build - the linker's
+# cross-reference page and its warning list - none of them written by a person, none of
+# them published, and git does not track any of them. A guard that reads them fails on a
+# build rather than on a document, so the next one to package this on their own machine
+# would be told their own folder name was a finding.
+BUILD_DIRS = {"build", "dist", "stage"}
+
+
+def _hand_written():
+    """Every text file a person wrote in this tree, as the guards below read them.
+
+    .github is the one hidden directory that is published, so it is read like the
+    rest; the others are this machine's working files. A top-level .yaml is the
+    developer's own untracked profile.
+    """
+    for path in sorted(REPO.rglob("*")):
+        rel = path.relative_to(REPO)
+        if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        if rel.parts[0] in SKIP_TOP or any(
+                part.startswith(".") and part != ".github" for part in rel.parts):
+            continue
+        if any(part in BUILD_DIRS for part in rel.parts[:-1]):
+            continue          # a build's own working files, which nobody published
+        if len(rel.parts) == 1 and path.suffix.lower() == ".yaml":
+            continue          # the developer's own untracked profile
+        yield path, rel
+
 
 def test_no_published_file_names_another_vendor():
     """muezzin describes what it does; it does not describe anyone else's product,
@@ -76,17 +106,7 @@ def test_no_published_file_names_another_vendor():
     service type either.
     """
     hits = []
-    for path in sorted(REPO.rglob("*")):
-        rel = path.relative_to(REPO)
-        if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
-            continue
-        if rel.parts[0] in SKIP_TOP or any(
-                part.startswith(".") and part != ".github" for part in rel.parts):
-            # .github is the one hidden directory that is published, so it is read
-            # like the rest; the others are this machine's working files.
-            continue
-        if len(rel.parts) == 1 and path.suffix.lower() == ".yaml":
-            continue          # the developer's own untracked profile
+    for path, rel in _hand_written():
         text = path.read_text(encoding="utf-8", errors="replace")
         for m in OTHER_PRODUCT.finditer(text):
             n = text.count("\n", 0, m.start()) + 1
@@ -124,15 +144,7 @@ def test_no_published_file_carries_double_encoded_punctuation():
     damage happens when a shell writes a file rather than an editor, and the file still
     reads like English to whoever wrote it, which is why it took a release to notice."""
     hits = []
-    for path in sorted(REPO.rglob("*")):
-        rel = path.relative_to(REPO)
-        if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
-            continue
-        if rel.parts[0] in SKIP_TOP or any(
-                part.startswith(".") and part != ".github" for part in rel.parts):
-            continue
-        if len(rel.parts) == 1 and path.suffix.lower() == ".yaml":
-            continue
+    for path, rel in _hand_written():
         text = path.read_text(encoding="utf-8", errors="replace")
         for m in MOJIBAKE.finditer(text):
             n = text.count("\n", 0, m.start()) + 1
