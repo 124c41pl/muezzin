@@ -15,6 +15,12 @@ printed, and a console prints the machine it was typed on, so a path under one
 person's account can ride into a published document inside a quotation. Same
 shape as the first guard: harmless to the person writing it, public for as long
 as the document is up.
+
+The fourth guard is about the ledger's evidence rather than its author. Part B records
+what was pressed and what came back, and it records it by quotation, so a row whose
+finding is a sentence the program refused with stops being evidence the moment that
+sentence changes. Those sentences are pinned from both sides: the ledger has to still
+quote them, and the code has to still print them.
 """
 from __future__ import annotations
 
@@ -215,4 +221,63 @@ def test_the_account_path_guard_names_the_shape_that_was_actually_found():
                  "C:" + bs + "..." + bs + "out" + bs + "bpart" + bs + "media",
                  "/home/pi/muezzin/.venv/bin/muezzin box --name attic-pi"):
         assert not UNDER_AN_ACCOUNT.search(fine), f"{fine!r} is documentation, not a leak"
+
+
+# The sentences the ledger quotes because the refusal is the finding. A row reading "the
+# panel would not write, and here is what it said instead" is worth exactly as much as
+# the sentence at the end of it, and nothing today connects the two files. Each of these
+# appears in a row of the ledger and in the code that prints it.
+LEDGER = REPO / "docs" / "UAT-CHECKLIST.md"
+
+QUOTED_PROMISES = [
+    # a panel that will serve times but change nothing
+    "this panel is read-only; restart without --read-only",
+    "the machine will not let muezzin write in the folder",
+    # a press naming a speaker nobody on the network can find, and what it was offered
+    "no Cast device or group named",
+    "Seen on this LAN",
+    # the difference between "it played" and "I asked it to stop"
+    "because you asked it to",
+    "nothing was playing",
+    "never reported playing",
+    "was left paused through",
+    "if the speaker stayed silent",
+    # refusals that stop one press walking on another
+    "a test is still playing; wait for it to finish",
+    "is disabled, so it has no player to send to",
+    # a box that will not fetch a URL it was never told to trust
+    "this box will not fetch URLs",
+    "refusing to fetch from",
+    # a level dial on a machine that has no level to set
+    "is ignored. muezzin sets a level only",
+    # the note that lets a row prove the sound left early rather than on time
+    "handed to the speakers",
+]
+
+
+def test_the_ledger_s_quoted_sentences_are_still_the_ones_the_program_prints():
+    """Both directions matter on their own. Code that stops printing a quoted sentence
+    turns a published finding into a story somebody once told; a ledger that stops
+    quoting a sentence the code still prints means the row behind it was rewritten
+    without anyone checking what the console actually said."""
+    ledger = LEDGER.read_text(encoding="utf-8")
+    code = "\n".join(path.read_text(encoding="utf-8")
+                     for path in sorted((REPO / "src" / "muezzin").glob("*.py")))
+    gone = [sentence for sentence in QUOTED_PROMISES if sentence not in code]
+    assert not gone, ("the ledger quotes these as what the program said, and this code "
+                      "no longer says them: " + " | ".join(repr(s) for s in gone)
+                      + " -- keep the sentence, or rewrite the rows that quote it")
+    unquoted = [sentence for sentence in QUOTED_PROMISES if sentence not in ledger]
+    assert not unquoted, ("the program prints these and no ledger row quotes them any "
+                          "more: " + " | ".join(repr(s) for s in unquoted))
+
+
+def test_each_pinned_quotation_is_a_sentence_rather_than_a_word():
+    """A pin of two or three words matches half of both files, and then the guard above
+    passes without proving anything about the row it came from."""
+    short = [sentence for sentence in QUOTED_PROMISES if len(sentence) < 15]
+    assert not short, "too short to carry a finding: " + ", ".join(repr(s) for s in short)
+    assert len(QUOTED_PROMISES) >= 12, (
+        f"only {len(QUOTED_PROMISES)} sentences are pinned; the guard has been "
+        "trimmed down to the point where it proves nothing")
 
