@@ -585,9 +585,6 @@ def test_taking_the_last_room_out_takes_the_empty_field_with_it(tmp_path):
     is a sentence left half-written. The comment outlives them both, because a comment is
     the person's, not ours to delete - except the note at the end of the line being taken
     out, which had nothing else it was written about."""
-    one_room = ('outputs:\n  - name: front-room\n    kind: google_cast\n'
-                '    members:\n      # keep it low at Fajr\n'
-                '      Kitchen speaker: 0.2  # by the window\n')
     first = ye.edit_entry_map(ROOMS, "outputs", 0, "members", "Kitchen speaker", None)
     assert "      Kitchen speaker" not in first and "      Study speaker: 0.4" in first, \
         "one room goes and the field keeps its other value"

@@ -477,10 +477,12 @@ def test_a_profile_the_operating_system_will_not_let_go_answers_with_words(panel
     profile_file = tmp_path / "muezzin.yaml"
     before = profile_file.read_text(encoding="utf-8")
     if os.name == "nt":
-        refused = lambda tmp: PermissionError(5, "Access is denied", str(tmp), 5, None)
+        def refused(tmp):
+            return PermissionError(5, "Access is denied", str(tmp), 5, None)
         said, said_code = "Access is denied", "Windows error 5"
     else:
-        refused = lambda tmp: PermissionError(13, "Permission denied", str(tmp))
+        def refused(tmp):
+            return PermissionError(13, "Permission denied", str(tmp))
         said, said_code = "Permission denied", None
     monkeypatch.setattr(webmod, "_replace_config",
                         lambda tmp, path: (_ for _ in ()).throw(refused(tmp)))
@@ -1980,7 +1982,6 @@ def test_the_speaker_scan_is_cached_and_says_when_it_ran(panel, monkeypatch):
 
 
 def test_a_scanned_speaker_can_be_added_and_the_name_is_taken_from_it(panel):
-    from muezzin import web as web_module
     web, _, tmp_path = panel
     status, reply = call(web.port, "/api/speaker/add", {"target": "Study speaker", "volume": 0.35})
     assert status == 200, reply
@@ -2175,10 +2176,10 @@ def test_a_group_and_a_room_the_last_scan_heard_inside_it_are_named_at_the_save(
     _, st = call(web.port, "/api/state")
     status, reply = call(web.port, "/api/config", {"text": st["config_text"]})
     assert status == 200, reply
-    line = next((l for l in reply.get("overlaps") or [] if "front-room" in l), None)
+    line = next((said for said in reply.get("overlaps") or [] if "front-room" in said), None)
     assert line is not None, reply
-    for said in ("nest", "Study speaker", "Whole-house group", "twice"):
-        assert said in line, said
+    for thing in ("nest", "Study speaker", "Whole-house group", "twice"):
+        assert thing in line, thing
 
 
 def test_a_scan_that_stayed_silent_about_its_rooms_saves_cleanly(one_speaker_one_computer,
