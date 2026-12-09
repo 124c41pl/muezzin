@@ -1604,6 +1604,32 @@ def test_the_stop_press_prints_its_sentence_instead_of_a_type_error(panel):
         "one of the two answers the stop press owes has no sentence to say it with"
 
 
+def test_no_line_of_the_script_asks_for_an_element_the_page_never_makes(panel):
+    """The type error C17 caught was a name in the script that did not match the thing it
+    was aimed at, and the suite had no way to see one: there is no browser here, and in
+    JavaScript a lookup for an element that is not there is not even an error - it answers
+    nothing, the statement after it runs on a `null`, and the button simply does nothing.
+
+    The textual half of that check is cheap and worth pinning: every id the script reaches
+    for by a written-out name has to appear as an id somewhere in the page, whether the
+    markup makes the element or a template makes it while drawing a row. Both halves of
+    that pair of names are hand-written in one long file, and renaming an id on one side
+    only is exactly the kind of edit this suite otherwise sleeps through. Lookups built out
+    of a variable are not matched here on purpose: there is no literal name to check."""
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    made = set(re.findall(r"""id=["']([A-Za-z][\w-]*)["']""", html))
+    wanted = set(re.findall(r"""getElementById\(\s*['"]([A-Za-z][\w-]*)['"]""", script))
+    wanted |= set(re.findall(r"""\$\(\s*['"]#([A-Za-z][\w-]*)['"]""", script))
+    wanted |= set(re.findall(r"""querySelector(?:All)?\(\s*['"]#([A-Za-z][\w-]*)['"]""", script))
+    missing = sorted(name for name in wanted if name not in made)
+    assert not missing, ("the script asks for elements nothing makes: " + ", ".join(missing))
+    assert len(wanted) >= 30, (
+        f"only {len(wanted)} written-out lookups were read; the guard is checking almost "
+        "nothing, which is how a rename on one side of the page gets past it")
+
+
 def test_a_refused_test_answers_on_the_card_it_was_refused_on(panel):
     """The tester has never once seen a refusal, and on 2026-12-01 said so about a second one.
     The daemon does refuse - a test is still playing, wait for it to finish - and the page does
