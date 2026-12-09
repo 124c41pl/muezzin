@@ -18,6 +18,7 @@ import pytest
 
 import muezzin
 from muezzin import RELEASE_FILE, geocode
+from muezzin import cli as climod
 from muezzin import web as webmod
 from muezzin.cli import STARTER
 from muezzin.config import AUDIO_SUFFIXES, load_profile
@@ -715,6 +716,68 @@ def test_a_read_only_panel_can_look_but_not_touch(tmp_path):
     finally:
         web.stop()
         runner.shutdown()
+
+
+def test_the_read_only_flag_promises_the_three_things_the_panel_refuses(tmp_path, capsys):
+    """`--read-only` gets decided before the panel is running, and its 403 is read after
+    something has already pressed against it. The two sentences live in different files,
+    and it is the one in `--help` that carries the decision about what to expose on the
+    wifi - so the list there has to be the list the gate enforces. Too short is the bad
+    direction: a person is told about two of the three doors and believes the third is
+    shut like the other two. `muezzin web --read-only` had no sentence at all until this
+    one was written, which is exactly how a help line goes stale on one subcommand while
+    the other one is still being maintained."""
+    STOPS = ("profile", "recordings", "test files")
+
+    def flag_help(sub):
+        """What `muezzin <sub> --help` says about --read-only, read out of its own help."""
+        capsys.readouterr()
+        try:
+            climod.main([sub, "--help"])
+        except SystemExit:
+            pass
+        text = " ".join(capsys.readouterr().out.split())
+        at = text.rindex("--read-only") + len("--read-only")
+        return text[at:text.index("--allow-host", at)].strip()
+
+    profile, _ = profile_for(tmp_path)
+    runner = Runner(profile)
+    web = WebPanel(runner, port=0, allow_edit=False)
+    web.start()
+    try:
+        status, res = call(web.port, "/api/test", {"output": "outbox", "media": ["fajr.mp3"]})
+        assert status == 403, res
+        unnamed = [thing for thing in STOPS if thing not in res["error"]]
+        assert not unnamed, (
+            f"the gate now refuses something its own answer does not name: {unnamed}; "
+            f"the answer reads {res['error']!r}")
+
+        # The other half of the sentence: a locked panel is not a dark panel.
+        status, body = call(web.port, "/api/clip?name=fajr.mp3", raw=True)
+        assert not (status == 403 and b"read-only" in body), (
+            "a locked panel can no longer hand over a clip to hear, while the flag's help "
+            "still promises it can")
+        status, res = call(web.port, "/api/geocode", {"text": "erbil"})
+        assert not (status == 403 and "read-only" in str(res)), (
+            "a locked panel no longer says what its own numbers are near, while the flag's "
+            "help still promises it does")
+
+        said = {sub: flag_help(sub) for sub in ("daemon", "web")}
+    finally:
+        web.stop()
+        runner.shutdown()
+
+    assert said["daemon"] == said["web"], (
+        "one flag describes itself two ways depending on which subcommand was asked, so "
+        f"only one of them is being kept true: daemon says {said['daemon']!r}, web says "
+        f"{said['web']!r}")
+    missing = [thing for thing in STOPS if thing not in said["web"]]
+    assert not missing, (
+        f"the gate refuses {', '.join(STOPS)} but `--read-only` only tells people about "
+        f"some of them: {said['web']!r}")
+    assert "clip" in said["web"] and "place" in said["web"], (
+        "the sentence no longer says what still works on a locked panel, and that is the "
+        f"part a person reads first: {said['web']!r}")
 
 
 def test_unknown_paths_do_not_bring_the_server_down(panel):

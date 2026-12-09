@@ -882,6 +882,26 @@ def main(argv=None) -> int:
     def add_config(p):
         p.add_argument("-c", "--config", type=Path, default=Path("muezzin.yaml"))
 
+    def add_panel_knobs(p):
+        # The two flags the page takes the same way whether the scheduler is running
+        # beside it or not, said once so the two subcommands cannot drift apart.
+        #
+        # The read-only sentence lists all three of the things the flag stops, in the
+        # same words the page itself answers with when something presses against it
+        # (`web.py`: "change the profile, add recordings or play test files"). A person
+        # deciding what to expose on the wifi is choosing between those three and the
+        # panel's refusal, and a summary of the list is the kind of thing that gets
+        # shortened. The second half names what still works, because the temptation
+        # with a locked panel is to assume it went dark.
+        p.add_argument("--read-only", action="store_true",
+                       help="the page may show state but changes nothing: no saving the "
+                            "profile, no adding recordings, no playing test files. Looking "
+                            "up a place and hearing a clip still work")
+        p.add_argument("--allow-host", action="append", type=_host_arg, default=[],
+                       metavar="NAME",
+                       help="extra name the panel answers to, if you reach it by a hostname; "
+                            "repeat for more than one")
+
     p = sub.add_parser("times", help="print the computed timetable")
     add_config(p)
     p.add_argument("-d", "--date", type=lambda s: dt.date.fromisoformat(s), default=dt.date.today())
@@ -936,20 +956,13 @@ def main(argv=None) -> int:
                    default=None, metavar="PORT",
                    help="also serve the browser control panel; a bare --web means port "
                         "8020, or MUEZZIN_WEB_PORT when that is set")
-    p.add_argument("--read-only", action="store_true",
-                   help="the web panel may show state but not save config or play test files")
-    p.add_argument("--allow-host", action="append", type=_host_arg, default=[], metavar="NAME",
-                   help="extra name the panel answers to, if you reach it by a hostname; "
-                        "repeat for more than one")
+    add_panel_knobs(p)
 
     p = sub.add_parser("web", help="serve the control panel only, without the scheduler")
     add_config(p)
     p.add_argument("--port", type=int, default=8020 if web_env is None else web_env,
                    help="the port to answer on: 8020, or MUEZZIN_WEB_PORT if that is set")
-    p.add_argument("--read-only", action="store_true")
-    p.add_argument("--allow-host", action="append", type=_host_arg, default=[], metavar="NAME",
-                   help="extra name the panel answers to, if you reach it by a hostname; "
-                        "repeat for more than one")
+    add_panel_knobs(p)
 
     p = sub.add_parser("box", help="run the speaker agent on a Pi or a second machine")
     p.add_argument("--name", default="muezzin-box", help="name to advertise on the LAN")

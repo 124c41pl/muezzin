@@ -366,8 +366,8 @@ error of its own.
 Toggles are for the running daemon; the YAML is what persists. There is no hidden
 database, so nothing can drift between what the page believes and what
 `muezzin times` computes. There is no login: the page binds the LAN interface and
-belongs on a network you trust, and `--read-only` serves it with saving and test
-playback disabled. `muezzin web -c muezzin.yaml` runs the page by itself, which is
+belongs on a network you trust, and `--read-only` serves it with saving, uploads and
+test playback disabled. `muezzin web -c muezzin.yaml` runs the page by itself, which is
 handy for editing a profile on a laptop while the real daemon keeps playing
 somewhere else.
 
