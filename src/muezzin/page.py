@@ -67,7 +67,11 @@ PAGE = ("""<!doctype html>
  th { text-align:left; color:var(--dim); font-weight:500; font-size:12.5px; padding:4px 8px 4px 0 }
  td { padding:5px 8px 5px 0; border-top:1px solid var(--line) }
  /* The occasions of a day - a fast, a mourning, a feast - are pills, and they ride along
-    with the day they belong to wherever that day is named on the page. */
+    with the day they belong to wherever that day is named on the page. The word after
+    .mark is the kind hijri.py wrote into that observance, so the three rules below are
+    that list's vocabulary: a kind added there and not here draws its pill without a
+    colour, and a kind that stops being written there leaves a colour nothing can ask
+    for. */
  .mark { font-size:12px; border:1px solid var(--line); border-radius:20px; padding:1px 9px }
  .mark.mourn { color:var(--mourn); border-color:#39566b; background:rgba(60,90,115,.18) }
  .mark.celebrate { color:var(--gold2); border-color:#5c4a22; background:rgba(217,171,78,.14) }

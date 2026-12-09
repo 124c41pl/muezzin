@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 import yaml
 
 import muezzin
-from muezzin import RELEASE_FILE, favicon, release_version
+from muezzin import RELEASE_FILE, favicon, hijri, release_version
 from muezzin.config import AUDIO_SUFFIXES
 from muezzin.page import PAGE
 
@@ -1102,3 +1102,42 @@ def test_the_uninstall_writes_down_everything_it_asked_for():
             f"the closing message {quoted!r} no longer reads as row C11 of the checklist " \
             "and the packaging README quote it, which is why this finding went to the " \
             "log instead of to the message box"
+
+
+def test_the_page_colours_every_kind_of_day_it_can_be_handed():
+    r"""A day's occasions ride along as pills, and which kind of occasion it is picks
+    the colour: ``mourn`` is the grey-blue of a mourning, ``celebrate`` the gold of a
+    feast, ``plain`` the plain turquoise of everything else. That vocabulary lives in
+    three places at once. The words are written into ``hijri.OBSERVANCES``, the page
+    takes whatever kind a mark carries and puts it straight into the element's class -
+    `class="mark ${esc(m.kind)}"` - and the stylesheet has one rule per word.
+
+    Two of the three are already held. Row for row, ``test_hijri`` refuses a kind
+    outside those three words, and ``test_web`` refuses one in what the panel is
+    handed. Neither looks at the stylesheet, which is the only one of the three where
+    a mistake is silent rather than loud: an observance added with a fourth kind, with
+    both of those checks updated to let it through, draws that pill on every machine
+    that ever sees the day with the bare `.mark` outline and no colour, and nothing
+    fails to say so - the pill still carries a name, so it reads as the page working.
+    The other direction is the same mistake arriving as furniture: a kind that stops
+    appearing anywhere leaves a rule in the stylesheet that no element can match, and
+    a rule nothing matches is a colour nobody can ask for and no test can reach."""
+    kinds = {kind for (_, _, _, _, kind) in hijri.OBSERVANCES}
+    assert kinds, \
+        "no observance carries a kind at all, so there is nothing left to colour and " \
+        "the pills have gone quiet rather than changed shape"
+
+    sheet = re.search(r"<style>(.*?)</style>", PAGE, re.S)
+    assert sheet, \
+        "the page no longer carries its stylesheet where the page itself does, so the " \
+        "colours this check is about are being written somewhere else now"
+    painted = set(re.findall(r"\.mark\.([a-z]+)", sheet.group(1)))
+
+    assert painted == kinds, (
+        f"the page has a colour for {sorted(painted)} and hands out days of kinds "
+        f"{sorted(kinds)}; a kind with no rule is a pill drawn without its colour, and a "
+        "rule with no kind is a colour nothing can ask for")
+
+    assert 'class="mark ${esc(m.kind)}"' in PAGE, \
+        "the page no longer puts a mark's kind on the pill at all, so rules and kinds " \
+        "can agree here while nothing on the page ever asks for either"
