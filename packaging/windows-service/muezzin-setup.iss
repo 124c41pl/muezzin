@@ -1290,7 +1290,7 @@ end;
 // only functions Inno allows while uninstalling. So the
 // words go to the log, which costs nothing and helps later when a folder has
 // to be chased down, and reach the screen only when there is a window for
-// them. All four notes say the same kind of thing, so they share one helper
+// them. All five notes say the same kind of thing, so they share one helper
 // and one icon; the scarier icon on the first was only ever a choice.
 procedure ExplainUninstall(const msg: String);
 begin
@@ -1359,8 +1359,31 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     // The wrapper first, while it still exists on disk: stop, then unregister.
-    Exec(ServiceExe(), 'stop', '', SW_HIDE, ewWaitUntilTerminated, resultCode);
-    Exec(ServiceExe(), 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, resultCode);
+    // Both answers go to the log, because these were the four calls in this whole
+    // file that threw an exit code away, and the step that follows them is Inno
+    // deleting the folder: a refusal that is not written down arrives as a file
+    // that would not delete, three steps later, with nothing naming the cause.
+    //
+    // Guarded by the wrapper being there, as the upgrade's twin above is and this
+    // one was not. An uninstall run after somebody took the program files out by
+    // hand has nothing left to ask, and the service entry can outlive that. The
+    // closing messages cannot carry the sentence - they are quoted word for word
+    // in row C11 of the checklist and in the packaging README - so the log does,
+    // with the reading (1060) and the command that clears it.
+    if not FileExists(ServiceExe()) then
+      Log('muezzin: uninstall: no muezzin-service.exe in ' + ExpandConstant('{app}') +
+          ' to ask the service to stop or unregister - if sc.exe query muezzin' +
+          ' answers anything other than 1060, an elevated sc.exe delete muezzin is' +
+          ' what clears the entry')
+    else
+    begin
+      Exec(ServiceExe(), 'stop', '', SW_HIDE, ewWaitUntilTerminated, resultCode);
+      Log('muezzin: uninstall: asked the service to stop (wrapper exit ' +
+          IntToStr(resultCode) + ')');
+      Exec(ServiceExe(), 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, resultCode);
+      Log('muezzin: uninstall: unregistered the service (wrapper exit ' +
+          IntToStr(resultCode) + ')');
+    end;
     // Then the process itself, which is the last thing holding the program
     // files: this step is the moment Inno goes on to delete those files, and a
     // "stopped successfully" from the wrapper does not mean the process is
@@ -1369,9 +1392,22 @@ begin
     // The service's own logs are then the last files in the folder, and while
     // they are there the folder outlives the program: see ClearWrapperLogs.
     UninstallLogsLeft := ClearWrapperLogs('uninstall');
-    // The two rules the installer opened, by the names it opened them under.
-    Exec('netsh', 'advfirewall firewall delete rule name="muezzin panel"', '', SW_HIDE, ewWaitUntilTerminated, resultCode);
-    Exec('netsh', 'advfirewall firewall delete rule name="muezzin media"', '', SW_HIDE, ewWaitUntilTerminated, resultCode);
+    // The two rules the installer opened, by the names it opened them under. The
+    // other half of the pair, the add, lives in [Run], where nothing it answers
+    // can be logged, so this is the only side of the firewall work that leaves a
+    // trace anywhere. The two halves are joined by two strings and nothing else:
+    // a rule left behind by a drifted name stays open on the local network,
+    // pointing at a program that no longer exists. Asked without elevation on
+    // this machine, this exact call answered 1 and deleted nothing, which is what
+    // a refusal looks like - and until now that number went nowhere.
+    Exec('netsh', 'advfirewall firewall delete rule name="muezzin panel"', '',
+         SW_HIDE, ewWaitUntilTerminated, resultCode);
+    Log('muezzin: uninstall: asked the firewall to close the panel rule (netsh exit ' +
+        IntToStr(resultCode) + ')');
+    Exec('netsh', 'advfirewall firewall delete rule name="muezzin media"', '',
+         SW_HIDE, ewWaitUntilTerminated, resultCode);
+    Log('muezzin: uninstall: asked the firewall to close the media rule (netsh exit ' +
+        IntToStr(resultCode) + ')');
   end;
   if CurUninstallStep = usDone then
   begin

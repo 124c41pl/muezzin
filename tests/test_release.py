@@ -1024,4 +1024,81 @@ def test_the_installer_tells_a_profile_it_left_alone_from_a_profile_it_could_not
         "nothing there, so the two sentences have changed places"
 
 
+def test_the_uninstall_writes_down_everything_it_asked_for():
+    r"""An uninstall leaves one record behind: the log file the person chose to hand
+    it, which is why rows C11 and C16 of the checklist can be read against anything.
+    Four commands run while it is happening - stop the service, unregister it, and
+    close the two firewall rules - and all four used to answer a number that this
+    file then threw away. They were the only four such calls in it: the same two
+    wrapper calls on the upgrade path name their exit codes and say why, that "a
+    failed stop shows up later as a file lock with nothing to explain it", and the
+    uninstall runs them three steps before Inno deletes the folder.
 
+    What that costs is the firewall. Asked without elevation on this machine, the
+    netsh delete answered 1 and deleted nothing, which is what a refusal looks like;
+    a rule left standing is an inbound allowance on the local network aimed at a
+    program path that no longer exists, and none of the five closing messages says a
+    word about anything except folders. The wrapper calls have a quieter version of
+    the same hole: an uninstall run after somebody took the program files out by
+    hand has no wrapper left to ask, and the service entry outlives that.
+
+    The closing messages cannot take the sentence, and that is a decision rather than
+    an oversight - the plain one is quoted word for word in row C11 of the checklist,
+    the leftover one in the packaging README - so they are pinned here as they are,
+    and the new detail goes to the log with the reading (`1060`) and the command that
+    clears it. The rule names are pinned on both sides as well: the setup adds them
+    in `[Run]`, where nothing it runs can be logged, and the uninstall closes them by
+    name at the other end of the file, with two strings and no compiler between them."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    step = re.search(r"(?ms)procedure CurUninstallStepChanged\(.*?^end;$", setup)
+    assert step, \
+        "what the uninstall asks of the machine is no longer in one procedure, so the " \
+        "answers this file keeps are being kept in more than one place"
+    out = step.group(0)
+    lines = out.splitlines()
+
+    asked = [i for i, line in enumerate(lines) if line.strip().startswith("Exec(")]
+    assert len(asked) == 4, \
+        f"the uninstall now runs {len(asked)} commands instead of the four this file " \
+        "accounts for, and an unaccounted one is a command nobody writes down"
+    for i in asked:
+        assert "IntToStr(resultCode)" in "\n".join(lines[i:i + 4]), \
+            f"the command on line {i} of that procedure no longer has its answer in the " \
+            "log, and the log is the only record an uninstall leaves"
+
+    guard = re.search(r"(?ms)if not FileExists\(ServiceExe\(\)\) then\s+Log\("
+                      r"(?P<body>.*?)\)\s*\n\s*else", out)
+    assert guard, \
+        "the uninstall no longer notices that the wrapper is gone, so a service entry " \
+        "outliving the program files is silent again"
+    says = guard.group("body")
+    assert "1060" in says and "sc.exe delete muezzin" in says, \
+        "the log says the wrapper is missing but not how to tell whether a service is " \
+        "still registered, which is the half that turns a line into something to act on"
+
+    run = re.search(r"(?ms)^\[Run\]\n.*$", setup)
+    assert run, \
+        "what the setup hands to the operating system is no longer a [Run] section, and " \
+        "the firewall rules are opened from there and closed from here"
+    opened = set(re.findall(r'add rule name=""([^"]+)""', run.group(0)))
+    renamed = set(re.findall(r'delete rule name=""([^"]+)""', run.group(0)))
+    closed = set(re.findall(r'delete rule name="([^"]+)"', out))
+    assert opened == renamed == closed, (
+        f"the rules are named {sorted(opened)} where they are opened, {sorted(renamed)} "
+        f"where the setup clears them first and {sorted(closed)} where the uninstall "
+        "closes them; a name that drifted leaves a rule open on the local network for a "
+        "program that no longer exists")
+
+    assert setup.count("ExplainUninstall(") == 6, \
+        "the uninstall now has another closing message, or one of the five the checklist " \
+        "and the packaging README quote has gone"
+    for quoted in (
+        "ExplainUninstall('muezzin is removed. Your profile, recordings and logs are "
+        "still in '",
+        "ExplainUninstall('muezzin is removed, but ' + appDir + ' is still there because "
+        "it is not'",
+    ):
+        assert quoted in setup, \
+            f"the closing message {quoted!r} no longer reads as row C11 of the checklist " \
+            "and the packaging README quote it, which is why this finding went to the " \
+            "log instead of to the message box"
