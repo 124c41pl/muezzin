@@ -858,3 +858,99 @@ def test_the_installer_copies_every_recording_the_library_offers():
         f"the installer is missing {sorted(offered - {k.casefold() for k in kinds})} and "
         f"only the library names {sorted({k.casefold() for k in kinds} - offered)}")
 
+
+
+def test_the_two_ticks_on_the_migration_page_ask_for_what_they_are_ticked_on():
+    r"""The page that offers the migration is an options page with two ticks, and
+    what each tick does is decided by which box it is - not by what it says. The
+    boxes are added one at a time and only when there is something to migrate, and
+    the two procedures that act on them name their box by position: `Values[0]` for
+    the profile, `Values[1]` for the recordings. `BuildMigrationPage` guards each
+    `Add` with a condition, so the positions are only stable while two facts hold:
+    the profile box is added first, and a recordings box never exists without a
+    profile box beside it. The second is not luck: `FindSources` names exactly one
+    recordings folder, built out of the path of a profile it actually found, and that
+    is what the comment at the recordings tick leans on.
+
+    Nothing about the boxes is matched by their words, so reordering the two `Add`
+    calls, or adding a box above them, leaves a person ticking "Copy the recordings"
+    and getting the profile moved while their recordings stay where they are - and
+    the log for that install reads correctly either way. So the order, the count and
+    the two positions are pinned here together.
+
+    The other promise on that page is in its own caption, quoted rather than
+    paraphrased: "Nothing is ever overwritten: a file already in the destination
+    folder is kept." Both copies honour it the same way, by refusing to write a name
+    that is already there and then asking the operating system to fail if the new
+    file already exists - `CopyFile`'s third word is `FailIfNewExists`, the opposite
+    sense of the older `FileCopy`'s, which is why the third argument is pinned here
+    rather than the call's existence alone. Flipping it to `False` would overwrite a
+    recording the household made in place of the one it came to fetch, silently, on a
+    tick whose caption promises the reverse."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+
+    page = re.search(r"(?ms)procedure BuildMigrationPage\(.*?^end;$", setup)
+    assert page, "there is no migration page being built, so the ticks have no boxes"
+    boxes = re.findall(r"MigrationPage\.Add\('([^']+)", page.group(0))
+    assert len(boxes) == 2, \
+        f"the migration page now offers {len(boxes)} box(es), and the two procedures that " \
+        "act on it name them by position, 0 and 1"
+    assert "profile" in boxes[0].lower(), \
+        f"the box at position 0 is no longer the profile ({boxes[0]!r}), so the tick that " \
+        "is named for recordings moves the household's timetable instead"
+    assert "recording" in boxes[1].lower(), \
+        f"the box at position 1 is no longer the recordings ({boxes[1]!r}), so the tick " \
+        "named for the profile copies the household's sound instead"
+    # The page's prose is Pascal, so its sentences are built out of quoted pieces
+    # joined with +: the sentence both copies are written to is not one string in
+    # this file, and comparing raw text against it reads a break that is not there.
+    # The comments go first, because an apostrophe in a sentence written for a
+    # reader would otherwise open a quote that runs into the next one.
+    text = re.sub(r"(?m)//.*$", "", page.group(0))
+    prose = " ".join(" ".join(re.findall(r"'([^']*)'", text)).split())
+    assert "Nothing is ever overwritten" in prose, \
+        "the page no longer says what it does to a file that is already there, and both " \
+        "copies are written to that sentence"
+    assert "a file already in the destination folder is kept" in prose, \
+        "the page no longer names the one case a person would worry about, which is the " \
+        "case both copy procedures handle by refusing"
+
+    sources = re.search(r"(?ms)procedure FindSources\(.*?^end;$", setup)
+    assert sources, "what counts as a previous copy is no longer decided in one place"
+    fills = re.findall(r"MediaFrom := (?!'')(.+);", sources.group(0))
+    assert fills == ["parent + 'media'"], \
+        "a recordings folder is now looked for somewhere other than beside a profile that " \
+        f"was found ({fills}), so the recordings box can exist on its own and box 1 is no " \
+        "longer the one its tick reads"
+    assert sources.group(0).count("parent := ConfigFrom") == 1, \
+        "the recordings folder is no longer built from the profile that was found, which " \
+        "is the only reason box 1 is safe to read"
+
+    for procedure, box in (("MigrateConfig", 0), ("MigrateMedia", 1)):
+        body = re.search(rf"(?ms)procedure {procedure}\(.*?^end;$", setup)
+        assert body, f"{procedure} is no longer a procedure of its own"
+        read = re.findall(r"MigrationPage\.Values\[(\d+)\]", body.group(0))
+        assert read == [str(box)], \
+            f"{procedure} reads box {read}, and box {box} is the one the page adds for " \
+            f"what {procedure} copies"
+    assert len(re.findall(r"MigrationPage\.Values\[", setup)) == 2, \
+        "a third place now reads the migration boxes by position, and the two this file " \
+        "knows about are the only ones whose meaning is pinned"
+
+    assert re.search(r"CopyFile\(ConfigSource\(\), dest, True\)",
+                     re.search(r"(?ms)procedure MigrateConfig\(.*?^end;$", setup).group(0)), \
+        "the profile copy no longer refuses to replace a profile that is already there"
+
+    # The recordings copy refuses twice, once for the first name FindFirst returns
+    # and once for every name after it, and only one of the two is easy to spot.
+    loop = re.search(r"(?ms)procedure CopyOneExtension\(.*?^end;$", setup).group(0)
+    refusals = re.findall(r"CopyFile\(fromDir \+ '\\' \+ search\.Name, fileName, (\w+)\)", loop)
+    assert refusals == ["True", "True"], \
+        "one of the two recording copies no longer asks the system to fail rather than " \
+        "replace, so a tick overwrites a recording the household already has"
+    assert loop.count("if not FileExists(fileName) then") == 2, \
+        "the copy no longer checks the destination for both the first name and the rest, " \
+        "which is the half of the promise that is easiest to lose"
+
+
+
