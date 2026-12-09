@@ -187,6 +187,23 @@ def test_a_profile_that_changed_one_number_is_not_lectured(tmp_path):
     assert any("no speakers" in n for n in notes)
 
 
+def test_both_starters_name_the_height_line_without_setting_it():
+    """Elevation is the one line under `location` that moves a time by minutes rather
+    than seconds - about six of them at the height Tehran sits at - and nothing in the
+    program asks for it: the page's Where card has no box, and a lookup answers with a
+    position rather than a height. So the only place a person learns the line exists is
+    the profile they started from. It is commented out in both, because a height
+    inherited from a sample is a wrong height quietly written into somebody's day."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    example = (root / "config" / "example.yaml").read_text(encoding="utf-8")
+    for text, where in ((STARTER, "the starter `muezzin init` writes"),
+                        (example, "config/example.yaml")):
+        assert "# elevation_m" in text, f"{where} never mentions the height line"
+        assert "\nelevation_m" not in text, f"{where} sets a height nobody chose"
+
+
 def test_a_starter_with_everything_switched_off_says_so(tmp_path):
     """Disabling every output is a thing the page lets you do, and the schedule
     then goes quiet with no other clue why."""

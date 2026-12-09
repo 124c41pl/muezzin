@@ -63,6 +63,14 @@ because the sun sits at a different angle over each of them. Latitude, longitude
 and — if you want it — elevation are what move the numbers; the zone just names
 them.
 
+Height is the one worth adding, because nothing asks you for it. It goes under
+`location:` as `elevation_m`, in metres above the sea, and the page has no box for it,
+so it is a line to write yourself. Higher ground sees the horizon further down, which
+brings sunrise earlier and Maghrib later: about forty seconds at 10 m, about six
+minutes at 1,150 m. Somewhere flat by the water can leave the line out. Somewhere up
+that high cannot, which is why the sample profile shows it commented out instead of
+not mentioning it at all.
+
 `muezzin where` knows 79 city centres and works with the network off. A
 city centre is a starting point, not your street: a couple of kilometres is a few
 seconds, and if you want the times for your address rather than for the middle of

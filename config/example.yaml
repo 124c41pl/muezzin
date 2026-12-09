@@ -6,6 +6,13 @@ location:
   latitude: 25.7123            # Tehran
   longitude: 51.0753
   timezone: Asia/Tehran
+  # Height above the sea, in metres, of the ground you are standing on. Higher ground
+  # sees the horizon drop below the line the sun sets into, so sunrise comes earlier and
+  # maghrib later: about forty seconds at 10 m, about six minutes at the 1,150 m this
+  # sample's own city sits at. With no height given, the day is computed against the
+  # sea-level horizon. The line stays commented out because the number is yours: an
+  # inherited one moves your times by minutes you never chose.
+  # elevation_m: 1150
 
 # Whether the page shows a map behind those numbers. osm is what you get by default:
 # this daemon fetches each square once, keeps it in `muezzin-tiles/` beside this file,

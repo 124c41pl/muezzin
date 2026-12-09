@@ -157,6 +157,11 @@ location:
   latitude: 40.7128            # your latitude, north positive
   longitude: -74.006           # your longitude, east positive
   timezone: America/New_York   # IANA name: DST is handled by the tz database
+  # Height above the sea, in metres, of the ground you are standing on. Higher ground
+  # sees the horizon drop, so sunrise comes earlier and maghrib later: about forty
+  # seconds at 10 m, about six minutes at 1,150 m. Without it the day is computed
+  # against the sea-level horizon, which at that height is six minutes of maghrib.
+  # elevation_m: 10
 
 method:
   preset: isna                 # `muezzin methods` lists the presets and their angles
