@@ -664,10 +664,35 @@ def test_the_installer_lets_the_service_rewrite_the_rest_of_what_it_writes():
     web = (HERE / "src" / "muezzin" / "web.py").read_text(encoding="utf-8")
     config = (HERE / "src" / "muezzin" / "config.py").read_text(encoding="utf-8")
 
-    state = re.search(r'(?m)^STATE_NAME = "([^"]+)"', scheduler).group(1)
-    levels = re.search(r'(?m)^LEVELS_NAME = "([^"]+)"', scheduler).group(1)
-    tiles = re.search(r'base / "(muezzin-tiles)"', web).group(1)
-    out = re.search(r'\.get\("out_dir", "([^"]+)"\)', config).group(1)
+    def read_name(pattern: str, source: str, what: str) -> str:
+        """One name, read out of the program that writes the file.
+
+        The whole point of reading these out rather than typing them is that a rename on
+        either side has to be noticed, and a `re.search` that no longer matches answers
+        with None: the sentence below about a folder the installer forgot is exactly the
+        wrong thing to say, and `None.group` is worse. So the read fails speaking."""
+        found = re.search(pattern, source, re.S)
+        assert found, \
+            f"{what} is no longer named the way this test reads it, so the four names the "\
+            "installer repairs are no longer checked against anything"
+        return found.group(1)
+
+    state = read_name(r'(?m)^STATE_NAME = "([^"]+)"', scheduler, "the state book")
+    levels = read_name(r'(?m)^LEVELS_NAME = "([^"]+)"', scheduler, "the promise book")
+    out = read_name(r'\.get\("out_dir", "([^"]+)"\)', config, "a file destination's root")
+
+    squares = re.search(r'(?s)def _tile_dir\(self\).{0,600}?return base / "([^"]+)"', web)
+    assert squares, \
+        "the map squares are no longer kept in one folder named in _tile_dir, so the name "\
+        "the installer repairs has to be found again there"
+    tiles = squares.group(1)
+    # The name is only half of it: the installer builds the path as the profile's own
+    # folder plus this name, which is true because _tile_dir starts from the profile's
+    # folder. A map cache that moved elsewhere would need a different path, not a
+    # different right.
+    assert "profile.path.parent" in squares.group(0), \
+        "the squares no longer sit beside the profile, so the installer repairs a folder "\
+        "the daemon stopped writing to"
 
     grant = re.search(r"(?ms)^procedure GrantFolderRights\(.*?^procedure TakeDownPreviousInstall",
                       setup)
