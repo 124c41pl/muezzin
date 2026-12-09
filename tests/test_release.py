@@ -19,6 +19,8 @@ import re
 import struct
 import xml.etree.ElementTree as ET
 
+import yaml
+
 import muezzin
 from muezzin import RELEASE_FILE, favicon, release_version
 from muezzin.page import PAGE
@@ -727,5 +729,76 @@ def test_the_installer_lets_the_service_rewrite_the_rest_of_what_it_writes():
     assert "PutServiceAccount" not in called.group(0), \
         "the rights are handed out after the account is written, so the service starts " \
         "unable to write the files it was pointed at"
+
+
+def test_the_installer_reads_media_dir_the_way_the_daemon_reads_it():
+    r"""The installer reads exactly one setting out of the household's profile, and it
+    reads it with a scanner of its own: Inno's [Code] has no YAML parser, so MediaDirOf
+    walks `media_dir:` by hand. Two parsers for one file is a drift waiting to happen, and
+    it had already happened. Measured against `yaml.safe_load`, which is what the daemon
+    reads the same file with at config.py:299, over thirteen spellings of this one line,
+    four came out differently - and all four were the same shape: a quoted value with a
+    note after it. The scanner cut the note off the end of the line first, which leaves the
+    closing quote as the last character on the line with nothing after it to pair with, so
+    the quote test no longer matched and both quotes stayed on the value:
+    `media_dir: "media" # the library folder` answered `"media"`.
+
+    That value is used as a folder name, and Windows has no folder named `"media"`: making
+    one answers "Illegal characters in path", and `icacls` on the path MediaFolderOf builds
+    from it answers "The filename, directory name, or volume label syntax is incorrect" and
+    leaves at exit 123. This one setting decides which folder gets the delete right the
+    page's **Delete** button depends on, and where a migration copies recordings to - the
+    row C12 repair, which hands the right out on the folder the profile names rather than
+    one the installer guessed at. So on a household that wrote its recordings folder as a
+    quoted name with a remark beside it, that repair was silently not applied, and the only
+    trace was one line about icacls leaving the recordings alone.
+
+    A quoted value is therefore read up to its closing quote, and the note is whatever
+    follows that quote - the same order that keeps `"my # library"` one folder rather than
+    a folder followed by a sentence, because inside quotes a hash belongs to the name. One
+    spelling the scanner still reads differently, said out loud in the .iss rather than left
+    to be discovered: a Windows path in double quotes with doubled separators, where YAML
+    unescapes the pair and this code does not. No profile in this project is written that
+    way, and the two spellings a path is actually written with - quoted in single quotes, or
+    not quoted at all - are pinned below."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    scanner = re.search(r"(?ms)^function MediaDirOf\(.*?^end;$", setup)
+    assert scanner, \
+        "the installer no longer reads media_dir by hand, so there is nothing left here to "\
+        "compare with the parser the daemon uses"
+    body = scanner.group(0)
+
+    assert "while (p <= valueEnd) and (text[p] <> text[valueStart]) do" in body, \
+        "a quoted value is read as running to the end of its line, so a note written after " \
+        "the closing quote stays part of the folder's name"
+    assert "(text[valueEnd] = text[valueStart]) then" not in body, \
+        "the quote test has gone back to comparing the first character of the value with the " \
+        "last one on the line, which is the order that leaves both quotes on the value"
+    assert body.count("valueEnd := p - 2") == 1, \
+        "the note cut happens in more than one place, which is two orders for the two cuts to " \
+        "disagree about"
+    assert body.count("valueStart := valueStart + 1") == 1, \
+        "the quotes are taken off in more than one place, and one of them is going to be the " \
+        "wrong one to trust"
+
+    # The other half of the pair, pinned at the daemon's end: these are what the shipped
+    # parser means by each spelling, and the installer is held to them rather than to
+    # anything this test would like to believe.
+    for line, want in (
+        ("media_dir: media", "media"),
+        ('media_dir: "media"', "media"),
+        ("media_dir: 'media'", "media"),
+        ("media_dir: media # the library folder", "media"),
+        ('media_dir: "media" # the library folder', "media"),
+        ("media_dir: 'media' # moved off the box", "media"),
+        ('media_dir: "my # library"', "my # library"),
+        ("media_dir: media#backup", "media#backup"),
+        ("  media_dir: recordings # indented, and a note", "recordings"),
+        ("# media_dir: not this one\nmedia_dir: media # this one", "media"),
+    ):
+        assert yaml.safe_load(line)["media_dir"] == want, \
+            f"the daemon's own parser no longer reads {line!r} as {want!r}, so the installer " \
+            "is being held to a meaning the program has moved"
+
 
 

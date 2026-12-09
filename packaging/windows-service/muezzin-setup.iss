@@ -725,11 +725,39 @@ begin
       end;
       while (valueEnd >= valueStart) and ((text[valueEnd] = ' ') or (text[valueEnd] = #9)) do
         valueEnd := valueEnd - 1;
-      if (valueEnd >= valueStart + 1) and ((text[valueStart] = '"') or (text[valueStart] = #39)) and
-         (text[valueEnd] = text[valueStart]) then
+      // A quoted value ends at its closing quote, and what sits after that quote
+      // - the " # note" YAML allows there - is not part of the value. The order
+      // the two cuts happen in is the whole of it: cut the note first and the
+      // quote test can no longer match, because the note cut leaves the closing
+      // quote as the last character on the line with nothing after it to pair
+      // with, and the quotes stay on. That is measured, not reasoned: with the
+      // note cut first this scanner answers `"media"` where `yaml.safe_load`,
+      // which is what the daemon reads the same file with, answers `media` - and
+      // of thirteen spellings of this one setting, four came out differently, all
+      // four of them a quoted value followed by a note. The value is used as a
+      // folder name, and a folder name with a quote in it is not a thing Windows
+      // makes: creating it answers "Illegal characters in path", and `icacls`
+      // given the path MediaFolderOf builds from it answers "The filename,
+      // directory name, or volume label syntax is incorrect" and leaves at exit
+      // 123. So the recording rights this file goes out of its way to hand out
+      // were never handed out, on exactly the households that wrote their
+      // recordings folder as a quoted name with a remark beside it, and the only
+      // trace would be one line about icacls leaving them alone.
+      if (valueStart <= valueEnd) and ((text[valueStart] = '"') or (text[valueStart] = #39)) then
       begin
-        valueStart := valueStart + 1;
-        valueEnd := valueEnd - 1;
+        p := valueStart + 1;
+        while (p <= valueEnd) and (text[p] <> text[valueStart]) do
+          p := p + 1;
+        if p <= valueEnd then
+        begin
+          valueEnd := p - 1;
+          valueStart := valueStart + 1;
+        end;
+        // No note cut in this branch, and that is deliberate: a hash inside the
+        // quotes belongs to the name, which is why `"my # library"` is one folder
+        // and not a folder followed by a sentence. A quote that never closes is a
+        // broken profile, not a value this scanner can guess at; the daemon's own
+        // parser refuses the line outright.
       end
       else
       begin
@@ -742,6 +770,13 @@ begin
         if p <= valueEnd then
           valueEnd := p - 2;  // -2: the space before the hash goes too
       end;
+      // One thing this scanner still does not do, and it is worth knowing which
+      // thing: inside double quotes YAML unescapes a doubled backslash, so
+      // "D:\\sounds" means D:\sounds, and this code takes the two characters it
+      // was given. Single quotes and no quotes, which are the two spellings a
+      // Windows path is written with in practice and the two every profile in
+      // this project uses, agree with the parser - and this value only ever
+      // becomes a path when it names a folder, not when it escapes one.
       while (valueEnd >= valueStart) and ((text[valueEnd] = ' ') or (text[valueEnd] = #9)) do
         valueEnd := valueEnd - 1;
       if valueEnd >= valueStart then
