@@ -15,8 +15,13 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# The manifests come first so a code change does not throw away the dependency
-# layer: `pip install` then stays cached until pyproject.toml itself changes.
+# The manifests come first so the dependency list is read from pyproject.toml
+# and never written out a second time in this file, where it would fall behind.
+# What that order does NOT buy is a cached install: `pip install .` has to build
+# this package, so it sits after COPY src, and a code change therefore re-runs it
+# and re-resolves everything this project declares. A two-stage build would
+# spare that at the price of a second stage to keep correct, for a list this
+# short; PIP_NO_CACHE_DIR above also means nothing survives between builds.
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install .
