@@ -51,8 +51,8 @@ def _mean_quantities(jd: float):
     """(mean anomaly of sun M, mean ecliptic longitude L) in degrees."""
     d = jd - 2451545.0
     m = math.remainder(357.5291 + 0.98560028 * d, 360.0)
-    l = math.remainder(280.459 + 0.98564736 * d, 360.0)
-    return m, l
+    lon = math.remainder(280.459 + 0.98564736 * d, 360.0)
+    return m, lon
 
 
 def _mod360(x: float) -> float:
@@ -70,15 +70,15 @@ def sun_position(jd: float):
     eqt follows the "apparent sundial minus mean clock" convention: positive
     means the sun crosses the meridian *before* mean (clock) noon.
     """
-    m, l = _mean_quantities(jd)
-    mr, lr = math.radians(m), math.radians(l)
+    m, lon = _mean_quantities(jd)
+    mr, lonr = math.radians(m), math.radians(lon)
     # ecliptic longitude including the equation of centre
-    lam = lr + math.radians(1.915 * math.sin(mr) + 0.020 * math.sin(2 * mr))
+    lam = lonr + math.radians(1.915 * math.sin(mr) + 0.020 * math.sin(2 * mr))
     decl = math.degrees(math.asin(math.sin(math.radians(_OBLIQUITY_DEG)) * math.sin(lam)))
     # right ascension from the same ecliptic longitude
     ra = _mod360(math.degrees(math.atan2(
         math.cos(math.radians(_OBLIQUITY_DEG)) * math.sin(lam), math.cos(lam))))
-    eqt = _wrap180(l - ra)          # degrees of arc
+    eqt = _wrap180(lon - ra)        # degrees of arc
     return decl, eqt * 4.0          # 1 deg of arc = 4 minutes of time
 
 
@@ -204,7 +204,10 @@ def compute_times(loc: Location, date, params: MethodParams, asr_shadow: float =
                   adjustments: Optional[Adjustments] = None) -> PrayerTimes:
     jd = _julian_day(date.year, date.month, date.day)
     tz_offset = _local_offset_hours(date, loc.timezone, loc.longitude)
-    transit = lambda jd_x: 12.0 - (loc.longitude - 15.0 * tz_offset) / 15.0 - sun_position(jd_x)[1] / 60.0
+    # local mean solar noon, in clock hours of the site's own zone: the longitude
+    # offset from the zone's meridian, corrected by the equation of time
+    def transit(jd_x: float) -> float:
+        return 12.0 - (loc.longitude - 15.0 * tz_offset) / 15.0 - sun_position(jd_x)[1] / 60.0
 
     # sample the sun at midnight, then re-sample at local solar noon (declination
     # moves ~0.4 deg/day, so sampling at noon removes most of that error)
