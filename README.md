@@ -319,28 +319,25 @@ never once seen, so a card that answers only down there says nothing where the h
 already is. A card also forgets its last answer the moment it is asked again, so what
 is standing under a table is the answer to the last thing that table was asked.
 
-None of that needs a config file. Type numbers and press **check** to
-be told the nearest names and what clock they would keep, with nobody being asked
-anything; type words and press **find it**, which asks OpenStreetMap once. The box
-beside it is a postal code, and a code answers better than the name of a town does: the
-lookup files a street under the place it physically sits in, which is often a suburb or
-a district, rather than under the town name people put in a posting address. Measured
-against that public search, a street with its number plus a code and no town came back
-with the door asked for, while the same words naming a town came back with five
-stretches of road, none of them the door — so the code goes in *instead of* the town,
-and a question holding both is the one that goes wrong. A code on its own answers for a
-whole code area, and the same code exists in two countries, which is why every answer
-prints its full label. When nothing comes back, the page offers the same words with the
-town taken off and sends them only if you press it, because a shorter ask is a second
-ask and it is yours to decide. When the answer is a street rather than a door, press
-**look there** and then click the door you live at: that row is a point somewhere along
-the road, and a mark a kilometre off moves a prayer time by under a second, so it is
-the street that has to be right rather than the dot. Clicking the map from scratch does
-the same thing, refills the two boxes above it and redraws the dial of nearby towns —
-and still changes nothing on disk until **apply**, because a click is a look. Speakers work
-the same way: **look again**, **use**, and a name you type into the row. The YAML is
-still the only thing that persists, and every write is validated before it lands,
-but it is a window rather than a prerequisite.
+None of that needs a config file. Type numbers and press **check** to be told the
+nearest names and what clock they would keep, with nobody being asked anything. Type
+words and press **find it**, which asks OpenStreetMap once; the box beside the words
+takes a postal code. Why a code answers better than the name of a town is spelled out
+under **1. Where you are**, and it is the same lookup behind this button, so the page
+adds one box and prints each answer's full label rather than repeating the argument.
+The page does one thing of its own: when nothing comes back, it offers the same words
+with the town taken off and sends them only if you press it, because a shorter ask is a
+second ask and it is yours to decide.
+
+When the answer is a street rather than a door, press **look there** and then click the
+door you live at: that row is a point somewhere along the road, and a mark a kilometre
+off moves a prayer time by under a second, so it is the street that has to be right
+rather than the dot. Clicking the map from scratch does the same thing, refills the two
+boxes above it and redraws the dial of nearby towns. And still nothing changes on disk
+until **apply**, because a click is a look. Speakers work the same way: **look again**,
+**use**, and a name you type into the row. The YAML is still the only thing that
+persists, and every write is validated before it lands, but it is a window rather than
+a prerequisite.
 
 The map is on from the first run, and that is the one honest exception to "this asks
 nobody anything": its squares come from `tile.openstreetmap.org`, fetched by the
