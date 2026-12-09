@@ -291,21 +291,27 @@ var
   appDir, path: String;
   names, left, keep: TArrayOfString;
 begin
-  // Delete the log files the service writes beside itself, so the program folder
-  // can leave with the program.
+  // Delete the console logs an older service definition left beside the wrapper's
+  // exe, so the program folder can leave with the program. The definition now sets
+  // a logpath and sends those three streams to {commonappdata}\muezzin\logs, and
+  // this function does not go there: that folder is the household's, marked
+  // uninsneveruninstall in [Dirs], and a sweep that reached into it would delete
+  // the daemon's own log in order to hand back an empty program folder.
   //
   // Measured on the machine this shipped to, 13:19 on 2026-11-24, from that
   // machine's own wrapper log: the uninstaller asked the service to stop, the
   // wrapper wrote "Service 'muezzin (adhan daemon) (muezzin)' stopped
   // successfully" and then "was uninstalled successfully", and both exes did get
   // deleted. The folder survived, holding muezzin-service.out.log,
-  // muezzin-service.err.log and muezzin-service.wrapper.log. Those are not the
-  // household's logs - those live in {commonappdata} and nothing here touches
-  // them - they are the console output WinSW keeps next to the service, and the
-  // wrapper had them open when Inno reached the folder, so the folder could not
-  // be removed. Row C11 of the UAT checklist asks whether the folder is gone, and
-  // a folder holding three files is not gone in any way that matters to the
-  // person checking it.
+  // muezzin-service.err.log and muezzin-service.wrapper.log. That is where the
+  // definition in force at the time sent them; the one shipped now sets a logpath,
+  // so on a machine installed from it these names turn up only as residue left by
+  // the older layout. They were never the household's logs, and nothing here
+  // touches the folder the household's live in - they are the console output WinSW
+  // writes, and the wrapper had them open when Inno reached the folder, so the
+  // folder could not be removed. Row C11 of the UAT checklist asks whether the
+  // folder is gone, and a folder holding three files is not gone in any way that
+  // matters to the person checking it.
   //
   // What gets waited for is the file, not the process. SweepOwnProcesses has
   // already spent about six seconds on the process by the time this runs, and a
@@ -1347,9 +1353,12 @@ begin
 end;
 
 [UninstallDelete]
-; The service's console logs, which it writes beside its own exe rather than in
-; the household's folder. ClearWrapperLogs above waits for these files and
-; reports what would not go; this is the same list written where Inno can see it,
+; The console logs an older service definition left beside the wrapper's own exe.
+; The definition now sets a logpath and sends those three streams to the logs
+; folder under ProgramData, which nothing in this file removes, so what this line
+; catches is the residue on a machine coming up from the earlier layout.
+; ClearWrapperLogs above waits for these files and reports what would not go;
+; this is the same list written where Inno can see it,
 ; and it is the net under that list rather than a copy of it: the roll policy in
 ; muezzin-service.xml may number a rolled file .err.1.log or .err.log.1, and the
 ; two stars catch either. Then the folder, but only if nothing is left in it, so
