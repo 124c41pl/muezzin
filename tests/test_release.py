@@ -23,6 +23,7 @@ import yaml
 
 import muezzin
 from muezzin import RELEASE_FILE, favicon, release_version
+from muezzin.config import AUDIO_SUFFIXES
 from muezzin.page import PAGE
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -801,4 +802,59 @@ def test_the_installer_reads_media_dir_the_way_the_daemon_reads_it():
             "is being held to a meaning the program has moved"
 
 
+def test_the_installer_copies_every_recording_the_library_offers():
+    r"""A tick on the migration page moves the household's recordings, and which
+    recordings that means is a list written out a second time in Pascal. The list
+    this project asks about lives in one place - `AUDIO_SUFFIXES` at
+    `src/muezzin/config.py:66`, whose comment says the media server, the upload
+    box, the picker on the page and the random draws all ask it the same question
+    and that "a suffix that is not in this set is not offered anywhere". A guard
+    in `tests/test_web.py` already holds the page's own second copy of the list to
+    it, because the web module had grown one and that is how a recording you can
+    see in the library becomes one the page refuses to add. The installer was the
+    third copy, and the only one nobody was watching: it named three of the eight.
+
+    Measured with a scratch folder holding one recording of each kind, the patterns
+    in `MigrateMedia` collected three of the eight and left behind every `.ogg`,
+    `.oga`, `.flac`, `.aac` and `.opus`. Those are not exotic files as far as this
+    build is concerned: the library lists them (`config.py:206-207`), the page's
+    file picker offers them, a `random:` draw can pick one, and
+    `backends._content_type` names the type a speaker is told for each of them -
+    its docstring asking that it cover every suffix the panel accepts, "or a clip
+    that uploads happily never plays on a speaker". Migration is also the only road
+    a previous copy's recordings take into an installed service: the `[Files]`
+    section lays down no media at all. So the household that had converted its
+    adhan to `.ogg` once ended up with a library of two recordings where it used to
+    have six, and the log gave no hint, because the line beside the copy counts
+    what arrived and never mentions what stayed.
+
+    One thing this deliberately does not hold the installer to: `CONTENT_TYPES` at
+    `web.py:109`, which is smaller than the set on purpose. It answers what a
+    browser can be handed for the page's own preview, and `web.py:105-108` says
+    plainly that a kind missing from it is refused "with a reason in it". A
+    recording the page cannot preview is still a recording the speakers can be sent,
+    so the copy follows the library's list and not the preview's."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    copier = re.search(r"(?ms)procedure CopyOneExtension\(.*?^end;$", setup)
+    assert copier, \
+        "the copy loop is no longer its own procedure, so what it selects has moved and " \
+        "this guard is reading the wrong place"
+    migration = re.search(r"(?ms)procedure MigrateMedia\(.*?^end;$", setup)
+    assert migration, \
+        "the recordings tick no longer has a procedure of its own, so there is no list " \
+        "here to compare with the one the program asks about"
+
+    kinds = re.findall(r"CopyOneExtension\(MediaFrom, destDir, '\*\.([A-Za-z0-9]+)'",
+                       migration.group(0))
+    assert kinds, \
+        "the recordings tick no longer selects by extension, so it is selecting by " \
+        "something this file has not said out loud"
+    assert len(kinds) == len({k.casefold() for k in kinds}), \
+        "one kind is passed to the copy loop more than once, which is a second list " \
+        "beginning beside the first"
+    offered = {suffix[1:] for suffix in AUDIO_SUFFIXES}
+    assert {k.casefold() for k in kinds} == offered, (
+        "the installer and the library no longer agree about what a recording is; only "
+        f"the installer is missing {sorted(offered - {k.casefold() for k in kinds})} and "
+        f"only the library names {sorted({k.casefold() for k in kinds} - offered)}")
 
