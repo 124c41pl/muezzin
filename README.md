@@ -303,19 +303,21 @@ A band above all of it says out loud whatever is still missing: a location nobod
 no speakers, or every speaker switched off.
 
 The **test** button on an output's row, and the **stop** that appears beside it while
-something is playing, are the pair to watch. The stop is there because the daemon says which
-row it is holding, and that same word keeps the row's **test** button out of reach until the
-rooms have really let go — a stop press adds a five-second breath on top of that, so the next
-press cannot turn into a fresh recitation over the house. A receiver takes a few seconds
-longer than the ask to fall silent, so the page looks again twice inside that stretch instead
-of waiting for its minute refresh to notice. And every card answers about itself, on a line of
-its own under its controls: a refused test, a recording whose name was already in the folder, a
-rename that was not allowed, a profile that did not take. The status line at the foot of the
-page repeats the same words, but the page is long enough that its foot sits off the screen in a
-desk window as often as on a phone — on one machine a refusal was lived with for two days and
-never once seen — so a card that answers only down there says nothing where the hand already
-is. A card also forgets its last answer the moment it is asked again, so what is standing under
-a table is the answer to the last thing that table was asked.
+something is playing, are the pair to watch. The stop is there because the daemon says
+which row it is holding. That same word keeps the row's **test** button out of reach
+until the rooms have really let go, and a stop press adds a five-second breath on top
+of that, so the next press cannot turn into a fresh recitation over the house. A
+receiver takes a few seconds longer than the ask to fall silent, so the page looks
+again twice inside that stretch instead of waiting for its minute refresh to notice.
+
+Every card answers about itself, on a line of its own under its controls: a refused
+test, a recording whose name was already in the folder, a rename that was not allowed,
+a profile that did not take. The status line at the foot of the page repeats the same
+words. But the page is long enough that its foot sits off the screen in a desk window
+as often as on a phone, and on one machine a refusal was lived with for two days and
+never once seen, so a card that answers only down there says nothing where the hand
+already is. A card also forgets its last answer the moment it is asked again, so what
+is standing under a table is the answer to the last thing that table was asked.
 
 None of that needs a config file. Type numbers and press **check** to
 be told the nearest names and what clock they would keep, with nobody being asked
@@ -390,13 +392,13 @@ which is what a bridge-network container sees, and the first thing everybody tri
 over.
 
 That is the install. An empty `./config` gets a starter profile on the first
-start, that profile's media folder is the `./media` you just mounted, and the page
-can edit the profile — so where you are, which calculation, which speakers and
-which recording are all set from the browser, with no YAML opened at all. Your
+start, and that profile's media folder is the `./media` you just mounted. The page can
+edit the profile, so where you are, which calculation, which speakers and which
+recording are all set from the browser, with no YAML opened at all. Your
 profile and your audio stay in those two folders; nothing personal is baked into
 the image, and the container runs as an ordinary user. Speaker discovery needs
 `network_mode: host`, which Docker Desktop on Windows or macOS cannot really
-provide — the measured numbers, and the two things a container is bad at here, are
+provide. The measured numbers, and the two things a container is bad at here, are
 in `docs/HOW-IT-WORKS.md`. On a real Linux machine, host networking is one line
 and works. If you would rather the page only show things, add `--read-only` to the
 arguments; the bottom of `docker-compose.yml` has that shape ready to uncomment.
@@ -529,9 +531,9 @@ the device list, along with the player it picked for itself.
   `volume:` knob is for the speakers it casts to, while the machine it runs on —
   and any box on the LAN — plays at whatever level you set on that machine.
 * A **speaker group** has no level of its own to be asked for. It is a name several
-  speakers share, and measuring it here: a level asked of the whole-house group reaches
+  speakers share. Measuring it here: a level asked of the whole-house group reaches
   its receiver, which answers by naming the four speakers inside it and the level each
-  of them is at — and not one of those four numbers moves, whatever it is asked at. So
+  of them is at. Not one of those four numbers moves, whatever it is asked at. So
   muezzin does not ask the group: it asks every room inside it, over a connection of
   that room's own, for the length of one call, and hands each room back to the level its
   owner had left it at the moment the call ends. A Fajr call can bring the kitchen up to
@@ -617,9 +619,9 @@ the device list, along with the player it picked for itself.
   page is served the same way, which is why the bar beside it can be dragged: the
   piece that was asked for is the piece that comes back.
 * The address in the URL a Cast speaker is handed is chosen per speaker out of this
-  machine's own adapters, rather than taken from whichever one owns the default route: on
+  machine's own adapters, rather than taken from whichever one owns the default route. On
   a machine with a mesh VPN (Tailscale, ZeroTier) or a WSL virtual switch attached, the
-  default-route address belongs to the VPN and nothing on the wifi can route back to it.
+  default-route address belongs to the VPN, and nothing on the wifi can route back to it.
   When a speaker never reported playing, the log line carries the URL it was handed, so
   the check on a silent house is one line: is that address on the speakers' network?
 * The other half of that check is the debug log: `muezzin -v daemon`, the flag typed
