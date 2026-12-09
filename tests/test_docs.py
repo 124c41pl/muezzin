@@ -9,6 +9,12 @@ un-published by deleting a file.
 The second guard is about other people's products: these files describe what this
 program does, so the name of another product should not appear anywhere in the
 published tree - not in a document, and not in a comment either.
+
+The third guard is about this machine. The test ledger quotes what a console
+printed, and a console prints the machine it was typed on, so a path under one
+person's account can ride into a published document inside a quotation. Same
+shape as the first guard: harmless to the person writing it, public for as long
+as the document is up.
 """
 from __future__ import annotations
 
@@ -161,4 +167,52 @@ def test_the_encoding_guard_names_the_sequence_that_was_actually_found():
     dotted = "muezzin 0.1.6-r8 " + "\u00c2" + "\u00b7" + " MIT"
     assert MOJIBAKE.search(dotted), "the middle dot that was really there slipped through"
     assert not MOJIBAKE.search("Part A - the container, said plainly")
+
+
+# A drive letter, a colon, the folder that holds everybody's account, and then a name
+# that belongs to one person. Written as a bracket expression on purpose, so that this
+# file does not match its own pattern the way the product-name guard above is built not
+# to. What stays legal: the shared folder the program owns, an elided root (a drive
+# letter, a colon and three dots), and the Raspberry Pi's own account, which is the
+# board's default rather than somebody's.
+UNDER_AN_ACCOUNT = re.compile(r"[A-Za-z]:[\\/]{1,2}[Uu]sers[\\/]")
+
+
+def test_no_published_file_prints_a_path_under_somebody_s_account():
+    """A row of the test ledger quotes what a console printed, and on 2026-12-08 three
+    of those quotations carried a path through this maintainer's own account folder,
+    in the middle of sentences about a missing media file and a mistyped command. None
+    of the three needed it: the same rows write every other path as the shared folder
+    the program owns or as an elided root, and the finding in each row is what came out
+    of the end of the path, not whose laptop it was on.
+
+    It is worth a guard rather than one edit because the ledger is the part of a
+    release that grows: every round of pressing buttons adds quotations, and a
+    quotation carries the machine with it.
+    """
+    hits = []
+    for path, rel in _hand_written():
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for m in UNDER_AN_ACCOUNT.finditer(text):
+            n = text.count("\n", 0, m.start()) + 1
+            hits.append(f"{rel.as_posix()}:{n}: {text[m.start():m.start() + 44]!r}")
+    assert not hits, "a path under one person's account, published:\n" + "\n".join(hits[:8])
+
+
+def test_the_account_path_guard_names_the_shape_that_was_actually_found():
+    """What was really in the ledger was a quoted console line and a quoted command, so
+    the guard has to catch both of those shapes, including the doubled backslashes a
+    command carries inside a JSON-ish string - and has to leave alone the two shapes the
+    documents use on purpose."""
+    bs = chr(92)
+    console = "it exited 2 with can't open file 'C:" + bs + "Users" + bs + "someone" \
+              + bs + "out'"
+    assert UNDER_AN_ACCOUNT.search(console), "the console line slipped through"
+    command = 'the service reads "C:' + bs * 2 + "Users" + bs * 2 + "someone" \
+              + bs * 2 + 'muezzin.yaml"'
+    assert UNDER_AN_ACCOUNT.search(command), "the doubled backslashes slipped through"
+    for fine in ("C:" + bs + "ProgramData" + bs + "muezzin" + bs + "muezzin.yaml",
+                 "C:" + bs + "..." + bs + "out" + bs + "bpart" + bs + "media",
+                 "/home/pi/muezzin/.venv/bin/muezzin box --name attic-pi"):
+        assert not UNDER_AN_ACCOUNT.search(fine), f"{fine!r} is documentation, not a leak"
 
