@@ -496,6 +496,42 @@ def test_the_wrapper_can_write_its_own_log_files_under_any_account():
         "an uninstall would take the log history away with the program that wrote it"
 
 
+def test_the_definition_still_holds_the_anchors_the_installer_splices_on():
+    r"""PutServiceAccount and CarryAccountBlock get into the service definition with Pos and
+    Copy, not with a parser: Pos('</service>') is where the account block is inserted, and
+    Pos('<serviceaccount>') / Pos('</serviceaccount>') is the block an upgrade carries over
+    from the install it is replacing. Neither call looks at whether what it found is markup
+    or prose, so both are only safe while each string appears once in the file and outside
+    every comment. That is not a hypothetical here: this definition spends a third of itself
+    talking about elements by name inside `<!-- -->`, ten lines above the element it names,
+    and it already carries `</stopexecutable>` and `<stoparguments>` in prose. A comment that
+    happened to write </service> early would put the account block in the middle of a
+    sentence, WinSW would register the service as LocalSystem without complaint, and the only
+    thing anybody would notice is which speakers answered. The release tests read this file
+    comment-first for exactly that reason, in the guard above; the installer does not."""
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+    prose = re.sub(r"<!--.*?-->", "", xml, flags=re.S)
+
+    for anchor in ("</service>", "<service>", "<serviceaccount>", "</serviceaccount>"):
+        assert xml.count(anchor) == prose.count(anchor), \
+            f"{anchor} is written in the definition's prose as well as its markup, and Pos "\
+            f"reads prose the same way it reads markup"
+
+    assert prose.count("</service>") == 1, \
+        "the place the account block goes is not unique, so Pos may pick the wrong one"
+    assert prose.count("<service>") == 1, \
+        "the definition does not have exactly one service element to splice into"
+    for anchor in ("<serviceaccount>", "</serviceaccount>"):
+        assert prose.count(anchor) == 0, \
+            f"the pristine definition already carries {anchor}, and an upgrade would then " \
+            f"stack a second account block under the first"
+
+    # The comments are the reason this is worth a test at all, so the test says so by
+    # counting them: a definition with no prose would leave this whole check vacuous.
+    assert xml.count("<!--") >= 5, \
+        "the definition carries no prose, so nothing here is at risk and this check proves nothing"
+
+
 def test_the_installer_lets_the_service_replace_its_own_profile():
     r"""An account that can write beside the profile still cannot save it, because a save moves
     a fresh copy **over** the old one and Windows asks for DELETE on the file being moved away.
