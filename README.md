@@ -210,7 +210,7 @@ noise, so you find out now rather than at 5 am whether the wiring is right.
 That folder is the library: what is in it is what there is to hear, and there is no
 second list of anything to keep in step with it. An event can name its recordings, or
 ask that folder for some of them at the moment it fires: `random: 2` in the YAML, or the
-**(random from the library)** choice in each row of the panel's Sound card. The two that
+**(random from the library)** choice in each row of the **Sound** card. The two that
 go out are two of whatever is in there that day. The draw is made once for
 the event, so a house with three speakers hears one sequence rather than three, and the
 log says which ones went out. `library: exclude:` keeps a recording out of the drawing
@@ -284,20 +284,21 @@ On it, card by card:
   walk to the day before and the day after, and so do the left and right keys of a
   keyboard, and one press gives the whole list back. Each row also says which output
   that call resolves to.
-* Every output, with a name you can type in, an on/off switch, and a level slider for
-  the speakers muezzin is allowed to ask a level of. Where the network called the target
-  a speaker group, that number is what every room inside is asked for while a call
-  plays, and each room goes back to its own level when it ends. Under that row is one
-  slider per room, which is what writes the `members:` lines a person used to have to
-  type by hand. The row carries a **test** button.
-* The method dropdown.
-* A clip per prayer and a Friday column, and a `levels:` line under each prayer that
-  opens on request into one slider per room that prayer plays through.
-* The recordings in your folder, each with a **Random** switch for the drawing and an
-  **Event** column that puts it on an event.
-* What is on the LAN right now, with **use** and **stop using**.
-* A **Where** section with a map on it.
-* The profile YAML itself, with a save button.
+* **Outputs**: one row per output, with a name you can type in, an on/off switch, and a
+  level slider for the speakers muezzin is allowed to ask a level of. Where the network
+  called the target a speaker group, that number is what every room inside is asked for
+  while a call plays, and each room goes back to its own level when it ends. Under that
+  row is one slider per room, which is what writes the `members:` lines a person used to
+  have to type by hand. The row carries a **test** button.
+* **Method**: the dropdown that picks which calculation the day's numbers come from.
+* **Sound**: a clip per prayer and a Friday column, and a `levels:` line under each
+  prayer that opens on request into one slider per room that prayer plays through.
+* **Recordings**: what is in your folder, each row with a **Random** switch for the
+  drawing and an **Event** column that puts it on an event.
+* **Speakers on the network**: what the LAN answers to right now, with **use** and
+  **stop using**.
+* **Where**, with a map on it.
+* **Profile**: the YAML itself, with a save button.
 
 A band above all of it says out loud whatever is still missing: a location nobody chose,
 no speakers, or every speaker switched off.
@@ -629,9 +630,9 @@ the device list, along with the player it picked for itself.
 * A Windows install opens both ports to the local subnet on any firewall profile for the
   same kind of reason: a home network is routinely filed as *Public* by Windows, and a
   Private-only rule there leaves every speaker unreachable with nothing wrong anywhere
-  else. The two rules are named for what they open, `muezzin panel` on 8020 and `muezzin
-  media` on 8010, so what the installer actually did is one line to read back:
-  `netsh advfirewall firewall show rule name="muezzin panel"`.
+  else. The two rules are named for what they let through: `muezzin panel` for the page on
+  8020, and `muezzin media` for the recordings on 8010. So what the installer actually did
+  is one line to read back: `netsh advfirewall firewall show rule name="muezzin panel"`.
 * One adhan at a time per box; overlapping events queue.
 * Network speakers are handed the recording a few seconds before the time, because
   finding a speaker and getting it to start takes seconds and can only be measured
@@ -708,7 +709,7 @@ fetches are the ones in your own profile.
 
 ```bash
 pip install -e .[dev]
-pytest -q                    # engine, config, scheduler, box protocol, web panel,
+pytest -q                    # engine, config, scheduler, box protocol, web page,
                              # and the editor that keeps a file's comments
 python tests/crosscheck.py   # oracle + invariants + published timetables
 ```
