@@ -1114,6 +1114,60 @@ def test_no_two_things_on_the_page_are_asked_for_by_the_same_name(panel):
     assert not missing, f"the page reaches for {', '.join(missing)}, which nothing on it answers to"
 
 
+def test_every_card_keeps_exactly_one_line_to_say_it_on(panel):
+    """`say()` writes the strip at the top of the page and, when the press came from inside
+    a card, that card's own quiet line as well. `saidline()` finds the card's line with
+    `section.querySelector('.said')` - the same first-element rule that once sent the scan's
+    rows into the wrong card, except it works on a class rather than a name, so the check
+    above cannot see it. Nothing in the page keeps a card to one such line: add a second
+    `.said` to a card - a caption, a note, a span copied sideways from a card that has one -
+    and every message from that card's controls starts landing on whichever comes first in
+    the document, usually a quiet line sitting under a table. The page still loads, still
+    answers, and never mentions what moved. Messages would not be lost, only misplaced, which
+    is how a fault like this surfaces weeks later, in front of someone reading a line they
+    were not told to watch.
+
+    Each card is allowed one line carrying the `said` class, and each such line has to carry
+    an id, because the UAT checklist names these lines to a person as the place an answer
+    appears. `#msg` is written by id and carries no such class: that is what keeps the
+    fallback in `saidline` apart from a card's line, and if the strip ever took the class on,
+    a press outside a card and a press inside one would become the same event."""
+    _, page = call(panel[0].port, "/", raw=True)
+    markup = page.split("<script", 1)[0]
+    cards = [c for c in re.split(r"(?=<section\b)", markup) if c.startswith("<section")]
+    assert len(cards) >= 7, \
+        f"the page's cards are no longer sections in the markup, so this finds {len(cards)} " \
+        "of them and the count below means nothing"
+
+    doubled = []
+    for card in cards:
+        held = re.findall(r'class="[^"]*\bsaid\b[^"]*"', card)
+        if len(held) > 1:
+            title = re.search(r"<h2>(.*?)</h2>", card)
+            doubled.append(f"{title.group(1) if title else '?'} ({len(held)})")
+    assert not doubled, \
+        "these cards hold more than one line the page will say it on, and saidline takes " \
+        "the first: " + ", ".join(doubled)
+
+    tags = re.findall(r'<div class="fine said"[^>]*>', markup)
+    assert len(tags) == 7, \
+        f"the page carries {len(tags)} lines a card can speak on, and the checklist tells " \
+        "a person to watch seven of them, one per card"
+    unnamed = [t for t in tags if 'id="' not in t]
+    assert not unnamed, \
+        f"a card's line carries no name ({unnamed}), so nothing in this file or the " \
+        "checklist can say which line an answer should appear on"
+
+    assert "querySelector('.said')" in page, \
+        "saidline no longer looks a card's line up by class, so this check is guarding a " \
+        "mechanism the page no longer uses"
+    assert 'id="msg"' in markup and re.search(r'<div id="msg"[^>]*>', markup) and \
+        "said" not in re.search(r'<div id="msg"[^>]*>', markup).group(0), \
+        "the top strip now carries the said class, and a press outside a card has become " \
+        "indistinguishable from a press inside one"
+
+
+
 def test_a_bad_asr_choice_is_refused(panel):
     web, _, _ = panel
     status, reply = call(web.port, "/api/method", {"preset": "isna", "asr_shadow": "maybe"})
