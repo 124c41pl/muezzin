@@ -1305,3 +1305,45 @@ def test_nothing_in_the_wizard_asks_where_the_folder_is_too_early():
         f"{too_early} expand the install folder, and the wizard reaches them from "
         "InitializeWizard, which runs before the folder page has been answered - Inno "
         "answers that with a runtime error naming no line, and the wizard never starts")
+
+
+def test_the_installer_only_waits_for_a_step_inno_says_it_sends():
+    r"""`PrepareToInstall` carries the most expensive lesson in this file. An earlier
+    version put the upgrade's teardown in `CurStepChanged` under `ssPreInstall`, and it
+    compiled: Inno Setup 6.7.3 accepts `ssPreInstall` as an identifier and never sends it,
+    which a probe build proved by logging every `CurStepChanged` call on the machine -
+    ordinals 1, 2 and 3 arrived, none of them `ssPreInstall`. The installer ran, the
+    teardown silently did nothing, and an upgrade reached the file copy with the previous
+    service still holding its executables open, which is the failure the header's first
+    bullet describes. The compiler is no witness here and neither is the run: the only
+    symptom is an install log that never mentions what did not happen.
+
+    So the identifier is refused in statements. Comments may name it and must - the
+    paragraph in `PrepareToInstall` is the reason anyone knows, and a guard that let that
+    note be tidied away would be throwing away the evidence for its own rule. The positive
+    half is pinned beside it: `ssPostInstall` has to still appear in a statement, because
+    the `[Run]` section leans on it ("The service is registered and started in [Code], at
+    ssPostInstall, not here") and a `CurStepChanged` that stopped acting on that step
+    would take the service registration with it.
+
+    Comments are cut at the first `//`, which is rough around a URL inside a string. The
+    only tokens compared are step names, so that roughness cannot reach the answer."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    section = re.search(r"(?ms)^\[Code\]\n(?P<body>.*?)^\[UninstallDelete\]", setup)
+    assert section, \
+        "the [Code] section no longer ends where this guard expects, so the statements " \
+        "below are read out of the wrong span"
+
+    awaited = set()
+    for line in section.group("body").splitlines():
+        statement = line.split("//", 1)[0]
+        awaited.update(re.findall(r"(?<![A-Za-z0-9_])ss[A-Za-z]+(?![A-Za-z0-9_])", statement))
+    assert awaited == {"ssPostInstall"}, (
+        f"the installer waits on {sorted(awaited)}, and only ssPostInstall is known to "
+        "arrive: ssPreInstall is accepted by the compiler and never sent, which is how "
+        "an upgrade once copied files under a running service")
+
+    assert "accepts ssPreInstall as an" in setup, \
+        "the paragraph explaining that ssPreInstall is accepted and never sent has gone, " \
+        "and with it the only record of why that identifier is not to be used"
+
