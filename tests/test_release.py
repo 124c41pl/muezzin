@@ -17,6 +17,7 @@ import importlib.util
 import pathlib
 import re
 import struct
+import wave
 import xml.etree.ElementTree as ET
 
 import yaml
@@ -28,6 +29,7 @@ from muezzin.page import PAGE
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
 PACKAGING = HERE / "packaging" / "windows-service"
+MEDIA_README = HERE / "media" / "README.md"
 
 
 def _bundle(tmp_path, contents: str) -> str:
@@ -1141,3 +1143,65 @@ def test_the_page_colours_every_kind_of_day_it_can_be_handed():
     assert 'class="mark ${esc(m.kind)}"' in PAGE, \
         "the page no longer puts a mark's kind on the pill at all, so rules and kinds " \
         "can agree here while nothing on the page ever asks for either"
+
+
+def test_the_media_page_recipe_rebuilds_the_tone_it_offers(tmp_path):
+    r"""Two test tones are checked into `media/` on purpose, and the page that explains
+    them carries a recipe: a dozen lines that remake `test-tone.wav`, in its own words,
+    "sample for sample, with nothing installed". That is the kind of promise that rots
+    quietly. A wav is a file nobody opens, so a regenerated tone, an edited recipe, or a
+    Python that answers differently all leave the sentence standing while the bytes
+    disagree - and this tone is the file a new install listens for first, the one the
+    setup's "play this through the speaker and listen" step needs a fresh clone to have.
+
+    So the recipe is run here and compared to the file the repository ships, byte for
+    byte. The only thing changed on the way is where it writes: the page points it at the
+    file it describes, and a test that overwrote a checked-in recording would be worse
+    than the bug it was looking for. The header is then checked against the sentence next
+    to the recipe - one second, 440 Hz, one channel, 16-bit - because the promise is only
+    as good as the shape of the thing it rebuilds.
+
+    The page also explains itself: the recipe spells `signed=` out instead of leaving it
+    in position, because which form Python takes has changed once. That sentence is the
+    part a future Python could quietly make untrue while every other line stayed right, so
+    it is measured here rather than trusted. Measured on the Python running these tests,
+    it still holds, and the page quotes the refusal as far as it goes: the real message
+    goes on to add "(3 given)"."""
+    page = MEDIA_README.read_text(encoding="utf-8")
+    recipe = re.search(r"```python\n(?P<body>.*?)```", page, re.S)
+    assert recipe, \
+        "media/README.md no longer carries the recipe it offers for rebuilding its own " \
+        "tone, so the file is shipped with no way to remake it"
+
+    target = tmp_path / "tone.wav"
+    code = recipe.group("body").replace('"media/test-tone.wav"', f'"{target.as_posix()}"')
+    assert code != recipe.group("body"), \
+        "the recipe no longer names media/test-tone.wav as what it writes, so what runs " \
+        "here stopped being the instruction on the page"
+    exec(compile(code, "media/README.md", "exec"), {})
+
+    shipped = (HERE / "media" / "test-tone.wav").read_bytes()
+    assert target.read_bytes() == shipped, \
+        "the recipe printed on the page and the tone the repository ships are no longer " \
+        "the same file, and the page promises them sample for sample"
+
+    assert "`test-tone.wav` (one second, 440 Hz)" in page, \
+        "the sentence describing the tone changed, and the header check below is written " \
+        "against those words rather than against numbers of its own"
+    with wave.open(str(HERE / "media" / "test-tone.wav"), "rb") as f:
+        header = (f.getnframes(), f.getframerate(), f.getnchannels(), f.getsampwidth())
+    assert header == (44100, 44100, 1, 2), \
+        f"the tone is now {header}, which is not one second of 440 Hz in mono 16-bit " \
+        "the page says it is - and a tone that is a different length changes what a " \
+        "person hears when they press test"
+
+    refused = None
+    try:
+        int(-1).to_bytes(2, "little", True)
+    except TypeError as exc:
+        refused = str(exc)
+    assert refused is not None and refused.startswith(
+        "to_bytes() takes at most 2 positional arguments"), \
+        "the shorter to_bytes form is accepted again, or refuses with different words, " \
+        "and either way the sentence explaining why the recipe spells signed= out is no " \
+        "longer the reason"
