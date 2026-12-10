@@ -1005,6 +1005,60 @@ def test_the_state_names_the_methods_the_page_can_offer(panel):
     assert {e["name"] for e in st["events"]} == {"fajr-adhan", "dhuhr-nudge", "friday-tune"}
 
 
+def test_the_page_has_a_row_and_a_word_for_every_time_it_can_be_handed(panel):
+    """`PRAYER_KEYS` is the one list of a day's moments, and the daemon sends nothing
+    outside it: `/api/state` builds its times from it, and a profile naming anything else is
+    refused with that list in the sentence. The page keeps three copies of the same
+    vocabulary by hand - `NAME` for the words a person reads, `AR` for the Arabic under them,
+    `ORDER` for which rows the Sound card draws and in what sequence - because the page is a
+    single document that makes no external requests, so there is nothing for it to import.
+
+    All four agree today, and nothing makes them agree tomorrow. Add a moment to
+    `PRAYER_KEYS` - a second division of the night, a festival time - and the daemon starts
+    sending it while the page goes on drawing the ten rows it knows: the Sound card takes
+    its rows from `ORDER`, so a name missing there is not an error, it is a hole somebody
+    has to notice for themselves. The Arabic column is the quieter half of the same fault,
+    because `AR[k]||''` renders an empty cell rather than falling back to the name, so a key
+    that reached `ORDER` but never reached `AR` loses its word in silence.
+
+    The other direction is checked as well, since a stale copy reads as a live feature: a
+    name in `ORDER` the daemon never sends is a row that can never fill, and a name in `NAME`
+    or `AR` that is not a moment at all is a word waiting for a time that does not exist."""
+    _, page = call(panel[0].port, "/", raw=True)
+
+    def written_out(opening):
+        found = re.search(opening, page, re.S)
+        assert found, \
+            f"the page no longer writes its moments out where this test can read them ({opening})"
+        return found.group(1)
+
+    named = re.findall(r"([a-z_]+):", written_out(r"const NAME=\{(.*?)\};"))
+    arabic = re.findall(r"([a-z_]+):", written_out(r"const AR=\{(.*?)\};"))
+    order = re.findall(r"'([a-z_]+)'", written_out(r"const ORDER=\[(.*?)\];"))
+
+    moments = set(PRAYER_KEYS)
+    for label, words in (("NAME", named), ("AR", arabic), ("ORDER", order)):
+        missing = sorted(moments - set(words))
+        extra = sorted(set(words) - moments)
+        complaint = []
+        if missing:
+            complaint.append("missing " + ", ".join(missing))
+        if extra:
+            complaint.append("naming " + ", ".join(extra) + " which is not a time")
+        assert not complaint, \
+            f"the page's {label} and the daemon's times no longer name the same moments: " \
+            + "; and ".join(complaint)
+
+    assert order.index("sunset") + 1 == order.index("maghrib"), \
+        "sunset no longer sits immediately before maghrib, which is the one reason this list " \
+        "is written out instead of following the daemon's order: on a Ja'fari profile the two " \
+        "are minutes apart and seeing the difference is the point"
+    assert "ORDER.filter(k=>k in times)" in page, \
+        "the Sound card no longer takes its rows from ORDER, so this test is guarding a list " \
+        "the page has stopped using"
+
+
+
 def test_the_method_list_names_both_groups_for_what_they_are(panel):
     """A dropdown where one group is called "Not Ja'fari" makes the other group the
     normal one and asks every household opening the page to place itself against that
