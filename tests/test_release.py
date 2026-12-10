@@ -1347,3 +1347,40 @@ def test_the_installer_only_waits_for_a_step_inno_says_it_sends():
         "the paragraph explaining that ssPreInstall is accepted and never sent has gone, " \
         "and with it the only record of why that identifier is not to be used"
 
+
+def test_the_setup_section_keeps_every_comment_off_its_lines():
+    r"""The header of this installer ends with a note written by whoever found it the
+    hard way: "The first version of this file carried a trailing comment on a [Setup] line
+    and Inno read it as part of the value - 'PrivilegesRequired is invalid', at line 41,
+    with nothing to say about the semicolon. Inno's own [Setup] section supports no inline
+    comments at all." Unlike the other two notes in that header this one does get caught,
+    eventually, by the compiler - but only on a Windows machine with Inno installed, at
+    packaging time, and the message points at a directive rather than at the semicolon
+    that caused it. A test can be the one that says the actual reason.
+
+    The check is deliberately confined to `[Setup]`, and that boundary is measured rather
+    than guessed. Elsewhere in this file the semicolon is not a comment at all: 21 lines in
+    `[Dirs]`, `[Files]`, `[Icons]`, `[Run]` and `[UninstallDelete]` use it as Inno's
+    parameter separator, which is why a blunt scan for semicolons in sections reported
+    those and nothing wrong. Inside `[Setup]` the same character has no legal use, so any
+    one there is the fault the note describes. Standalone comment lines are left alone in
+    every section - 88 of them in this file, and they are how the reasoning survives."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    section = re.search(r"(?ms)^\[Setup\]\n(?P<body>.*?)(?=^\[[A-Za-z]+\])", setup)
+    assert section, \
+        "the [Setup] section no longer ends at the next section header, so this check is " \
+        "reading an unknown span"
+
+    trailing = [number for number, line in enumerate(section.group("body").splitlines(), 1)
+                if ";" in line and not line.strip().startswith(";")]
+    assert not trailing, (
+        f"the [Setup] section carries a semicolon on line(s) {trailing} counted from its "
+        "own header, and Inno reads everything after it as part of the value - the "
+        "compiler will blame the directive and never mention the comment, which is the "
+        "trap this file's header warns about")
+
+    assert "supports no inline comments at all" in setup, \
+        "the sentence explaining why a [Setup] line may not carry a comment has gone, and " \
+        "the next editor has nothing left to learn from"
+
+
