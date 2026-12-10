@@ -861,6 +861,40 @@ def test_the_installer_copies_every_recording_the_library_offers():
         f"only the library names {sorted({k.casefold() for k in kinds} - offered)}")
 
 
+def test_the_media_page_names_every_kind_the_program_will_take():
+    r"""`media/README.md` is the page standing in the folder a person fills, and until
+    today it said "MP3, M4A, WAV, OGG and FLAC all work": five kinds, while the set this
+    program asks about holds eight. The gap was not cosmetic, because the program answers
+    a name it will not take by printing the whole set - the refusals at `web.py:1492`,
+    `web.py:1691` and `web.py:2337` each end with `', '.join(sorted(AUDIO_SUFFIXES))`,
+    eight names. So a person holding an `.opus` recording read a page listing five, put
+    the file back, and never learned that naming it would have worked - while the same
+    person, guessing instead, was told by the program that `.opus` is one of the eight.
+    The installer had the same fault one layer down and the guard above holds it; this is
+    the half that a human reads before deciding what to carry over.
+
+    The page now writes its kinds as backticked suffixes, which is what makes the claim
+    checkable in both directions: every kind the set offers has to be named, and the page
+    cannot keep promising a kind the program has stopped taking. That also reserves a
+    backticked word beginning with a dot in that page for exactly one purpose - saying
+    what a recording may be called - which is the right use of the one document whose job
+    is answering that question."""
+    page = MEDIA_README.read_text(encoding="utf-8")
+    named = set(re.findall(r"`(\.[a-z0-9]{2,4})`", page))
+    assert named, \
+        "media/README.md no longer writes its kinds as backticked suffixes, so there is " \
+        "nothing here to hold against the set the program asks about"
+    missing = sorted(AUDIO_SUFFIXES - named)
+    extra = sorted(named - AUDIO_SUFFIXES)
+    complaint = []
+    if missing:
+        complaint.append(f"only the program takes {' '.join(missing)}")
+    if extra:
+        complaint.append(f"only the page promises {' '.join(extra)}")
+    assert not missing and not extra, (
+        "the page standing in the media folder and the set the program lists back when it "
+        "refuses a name no longer agree: " + "; ".join(complaint))
+
 
 def test_the_two_ticks_on_the_migration_page_ask_for_what_they_are_ticked_on():
     r"""The page that offers the migration is an options page with two ticks, and

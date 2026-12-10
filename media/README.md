@@ -1,8 +1,10 @@
 Put your adhan and Quran audio files here.
 
 Anything the profile's `events:` block names goes in this directory, e.g.
-`fajr.mp3`, `dua.mp3`. MP3, M4A, WAV, OGG and FLAC all work; MP3 is the safest
-choice for network speakers. `muezzin init` creates this directory for you.
+`fajr.mp3`, `dua.mp3`. The eight kinds that work are `.mp3`, `.m4a`, `.ogg`,
+`.oga`, `.opus`, `.wav`, `.flac` and `.aac` — the same eight the program lists
+when it refuses a name. MP3 is the safest choice for network speakers.
+`muezzin init` creates this directory for you.
 
 This directory is served over HTTP (port 8010 by default) so that Cast devices
 and `muezzin box` machines fetch the files themselves instead of receiving an
