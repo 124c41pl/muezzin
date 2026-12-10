@@ -1239,3 +1239,69 @@ def test_the_media_page_recipe_rebuilds_the_tone_it_offers(tmp_path):
         "the shorter to_bytes form is accepted again, or refuses with different words, " \
         "and either way the sentence explaining why the recipe spells signed= out is no " \
         "longer the reason"
+
+
+def test_nothing_in_the_wizard_asks_where_the_folder_is_too_early():
+    r"""`{app}` is the install folder, and in Inno it does not exist until the folder
+    page has been answered. The installer's header records what that costs, learned the
+    expensive way: a `[Code]` call that expands it earlier aborts the entire wizard with
+    "Runtime error: Internal error: An attempt was made to expand the 'app' constant
+    before it was initialized", a message that names no line of this file, and the cause
+    was confirmed with a three-line installer whose only job was to ask for `{app}` in
+    `InitializeWizard`. So the fault is not a wrong value or a refusal, it is a dead
+    wizard with no pointer to the line that did it - the worst kind of thing to leave for
+    whoever edits next, and exactly the kind a comment cannot prevent on its own.
+
+    `InitializeWizard` is where Inno lets custom pages be built at all, so it is also
+    where the temptation lives: this wizard writes a previous profile's path onto the
+    welcome page, which sits *before* the folder page, and a later edit that tried to name
+    the destination folder in that sentence would abort the install. One procedure saying
+    the wrong thing is not the hazard, so this walks the call graph out of
+    `InitializeWizard` and asks whether any procedure it can reach expands the constant -
+    today the walk covers the wizard's two helpers and nothing that touches `{app}`, while
+    the six procedures that do expand it are all on the far side, in `CurStepChanged`,
+    `PrepareToInstall` and the uninstaller.
+
+    The two page callbacks this wizard defines are not roots, and that is measured rather
+    than assumed: every custom page here is created `after wpSelectDir`, so they only ever
+    run once the folder is known. The walk and the constant are both checked against
+    something first, because a guard that parsed nothing and asserted nothing would pass
+    forever."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    section = re.search(r"(?ms)^\[Code\]\n(?P<body>.*?)^\[UninstallDelete\]", setup)
+    assert section, \
+        "the [Code] section no longer ends where this guard expects, so the procedures " \
+        "below are read out of the wrong span"
+
+    procs = {}
+    for part in re.split(r"(?m)^(?=(?:function|procedure)\s)", section.group("body")):
+        head = re.match(r"(?:function|procedure)\s+([A-Za-z_][A-Za-z0-9_]*)", part.strip())
+        if head:
+            procs[head.group(1)] = part
+
+    def reaches(name):
+        return {other for other in procs
+                if other != name and re.search(rf"(?<![A-Za-z0-9_]){other}\s*\(", procs[name])}
+
+    seen, stack = set(), ["InitializeWizard"]
+    while stack:
+        current = stack.pop()
+        if current in seen or current not in procs:
+            continue
+        seen.add(current)
+        stack.extend(reaches(current))
+
+    assert {"InitializeWizard", "FindSources", "BuildMigrationPage"} <= seen, \
+        "the wizard no longer calls the helpers it has, or they were renamed, and this " \
+        "walk is now looking at less of the wizard than it means to"
+    early = sorted(p for p in procs if "ExpandConstant('{app}" in procs[p])
+    assert early, \
+        "no procedure in the file expands {app} any more, which means this guard's own " \
+        "notion of the fault has stopped matching the file rather than that the file is " \
+        "clean"
+
+    too_early = sorted(p for p in seen if "ExpandConstant('{app}" in procs[p])
+    assert not too_early, (
+        f"{too_early} expand the install folder, and the wizard reaches them from "
+        "InitializeWizard, which runs before the folder page has been answered - Inno "
+        "answers that with a runtime error naming no line, and the wizard never starts")
