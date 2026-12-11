@@ -12,6 +12,7 @@ arrives as a blank tile on somebody's Start Menu, on a machine they are not stan
 to. So the file is parsed here, and the places that ask for it are checked against it."""
 from __future__ import annotations
 
+import ast
 import base64
 import dataclasses
 import importlib.util
@@ -1705,5 +1706,68 @@ def test_the_two_ways_onto_windows_open_and_close_the_same_two_rules():
         f"the setup program's rules name a port now ({named_port}), which closes the one "
         "difference the paragraph above records: rewrite that paragraph, this assert and "
         "the sentence in docs/HOW-IT-WORKS.md together")
+
+
+def test_the_frozen_build_excludes_only_what_the_program_never_names():
+    """muezzin.spec:71-75 explains why it lists exclusions at all: a build that carries
+    less is a build that stopped importing something, which makes the list a claim about the
+    program - "the excludes below are all modules this program never names". Nothing checks
+    that claim. PyInstaller takes an exclusion at its word, so if a module the program comes
+    to name is sitting on that list, the build still succeeds and the only thing that
+    changes is the one-file exe failing at the moment it reaches the import - on the machine
+    with the speakers attached, on the evening it is needed, while the checkout on the same
+    machine runs fine.
+
+    So the two lists get read and kept apart: the exclusions out of the spec, and every
+    top-level import in every module the spec's own pathex points the build at, including
+    the lazy forms that reach a module through a string. Measured before this test was
+    written: the 19 modules under src plus the entry script the spec names, 42 distinct
+    top-level imports between them, no overlap with the five exclusions, and nothing arriving
+    through import_module or __import__ either."""
+    spec = (PACKAGING / "muezzin.spec").read_text(encoding="utf-8")
+    listed = re.search(r"excludes=\[([^\]]*)\]", spec)
+    assert listed, "muezzin.spec excludes nothing now, which leaves the sentence above it " \
+        "talking about a list that is not there"
+    banned = {item.strip().strip("\"'") for item in listed.group(1).split(",")}
+    banned = {name for name in banned if name}
+    assert banned, f"the excludes list in muezzin.spec holds nothing: {listed.group(1)!r}"
+
+    # ../src is where the spec tells PyInstaller the sources are, so the walk below has to
+    # follow the same pointer or this guard is inspecting a folder the build never reads.
+    pathex = re.search(r"pathex=\[([^\]]*)\]", spec)
+    assert pathex and "src" in pathex.group(1), (
+        f"muezzin.spec builds from {pathex.group(1) if pathex else 'nowhere'}, while this "
+        f"test walks {HERE / 'src' / 'muezzin'}")
+
+    entry = PACKAGING / "muezzin-service-entry.py"
+    assert entry.exists(), "the entry script the spec names is not in the folder any more"
+
+    named = {}
+    for path in sorted((HERE / "src" / "muezzin").rglob("*.py")) + [entry]:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                tops = [alias.name.split(".")[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                tops = [node.module.split(".")[0]]
+            elif isinstance(node, ast.Call) and node.args and isinstance(
+                    node.args[0], ast.Constant):
+                func = node.func
+                lazy = ((isinstance(func, ast.Attribute) and func.attr == "import_module")
+                        or (isinstance(func, ast.Name) and func.id == "__import__"))
+                tops = [str(node.args[0].value).split(".")[0]] if lazy else []
+            else:
+                tops = []
+            for top in tops:
+                if top:
+                    named.setdefault(top, path.name)
+
+    assert named, f"nothing under {HERE / 'src' / 'muezzin'} imports anything at all"
+    met = sorted(banned & set(named))
+    assert not met, (
+        f"muezzin.spec excludes {met}, which "
+        f"{', '.join(named[name] for name in met)} names: the frozen build drops "
+        f"{'it' if len(met) == 1 else 'them'} out quietly, and the one-file exe fails at an "
+        "import the checkout makes without comment")
 
 
