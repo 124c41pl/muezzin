@@ -1001,7 +1001,6 @@ def test_the_state_names_the_methods_the_page_can_offer(panel):
         "the page groups by which midnight a method solves for, so this set is load-bearing"
     assert st["method"]["preset"] == "isna"
     assert st["method"]["midnight"] == "solar"
-    assert st["prayers"] == list(PRAYER_KEYS)
     assert {e["name"] for e in st["events"]} == {"fajr-adhan", "dhuhr-nudge", "friday-tune"}
 
 

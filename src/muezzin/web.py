@@ -746,12 +746,11 @@ class WebPanel:
                                 # fires. The drawing has no answer yet, so the page says
                                 # that instead of leaving the cell blank.
                                 "random": ev.random})
-        text, mtime = "", None
+        text = ""
         if p.path and Path(p.path).exists():
             # a config saved as cp1252 by a notepad must not take the whole page
             # down with it: replace the odd bytes so the times still render
             text = Path(p.path).read_text(encoding="utf-8", errors="replace")
-            mtime = dt.datetime.fromtimestamp(Path(p.path).stat().st_mtime).isoformat(timespec="seconds")
         media_dir = Path(p.media_dir)
         # What is in the folder is asked of the profile, because that is the same
         # list an event drawing at random picks from and the same list the library
@@ -833,9 +832,7 @@ class WebPanel:
             # panel can say so instead of implying a dropdown did something it did not.
             "overridden": [f for f in yamledit.block_fields(text, "method")
                            if f not in _METHOD_OWN],
-            "adjustments": {k: v for k, v in vars(p.adjustments).items() if v},
             "config_path": str(p.path) if p.path else None,
-            "config_mtime": mtime,
             "config_text": text,
             "read_only": not self.writable,
             "media_dir": str(media_dir),
@@ -852,7 +849,6 @@ class WebPanel:
             "presets": [{"name": key, "label": value.label,
                          "jafari": value.midnight_from_fajr}
                         for key, value in sorted(calc.PRESETS.items())],
-            "prayers": list(PRAYER_KEYS),
             "scan_at": self.scan_at,
             # what the page should say out loud before anything else: an empty
             # profile is a valid profile, and a silent one
