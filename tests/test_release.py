@@ -1492,6 +1492,99 @@ def test_a_retired_step_is_only_named_next_to_the_sentence_that_retires_it():
         "out of the files that carry it")
 
 
+def test_no_one_is_told_to_ask_the_wrapper_for_a_verb_it_does_not_have():
+    r"""WinSW 2.12 takes a fixed set of commands, and every record of that set in this
+    repository is prose. The x64 binary is gitignored (`*.exe`, .gitignore:59), so no test
+    here can run `muezzin-service.exe --help` and read the twelve verbs off the tool the way
+    they were read by hand. Four places quote what that run printed - muezzin-setup.iss:465,
+    muezzin-setup.iss:1199-1201, packaging/windows-service/README.md:296-298 and this file's
+    own :533 - and a fifth tells a person to type one: docs/UAT-CHECKLIST.md:125 asks for
+    `muezzin-service.exe stop` and :148 for `muezzin-service.exe status`.
+
+    A list that is copied rather than read drifts, and the drift is not harmless here. The
+    setup used to call `muezzin-service.exe user <name> <password>`, and there is no such
+    command; the measured note at :1198-1202 says the call would have "succeeded" as a
+    process, done nothing, and left the wizard lying about the account it set. A service
+    running as LocalSystem while the log names somebody else is the failure this repository
+    has already paid for twice, so the four quotes are compared with each other, the verbs
+    the scripts and the checklist actually use are checked against them, and the retired
+    command is allowed to appear only beside the sentence that retires it.
+
+    The comparison reads the files as they are rather than against a list copied in here:
+    each is cut into blank-line-separated blocks, the installer's `//` markers are cut out so
+    a list spanning three comment lines is one sentence again, and the quoted run is found by
+    the words "lists ... help". The scripts are read as statements, and a checklist mention
+    only counts when the word after the exe is four letters or longer, which is what keeps
+    "the file named muezzin-service.exe in this folder" out of the set."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+
+    quoted = {}
+    plain = {}
+    for name, path, encoding in (
+        ("muezzin-setup.iss", PACKAGING / "muezzin-setup.iss", "utf-8-sig"),
+        ("README.md", PACKAGING / "README.md", "utf-8"),
+        ("test_release.py", pathlib.Path(__file__), "utf-8"),
+    ):
+        blocks = []
+        for block in re.split(r"\r?\n\s*\r?\n", path.read_text(encoding=encoding)):
+            lines = [ln.split("//", 1)[1] if ln.lstrip().startswith("//") else ln
+                     for ln in block.splitlines()]
+            blocks.append(" ".join(ln.strip() for ln in lines))
+        plain[name] = blocks
+        runs = set()
+        for block in blocks:
+            for quote in re.findall(r"lists ([a-z, !]+? help)", block):
+                words = (w.strip() for w in re.split(r",|\band\b", quote) if w.strip())
+                runs.add(frozenset(words))
+        assert runs, (
+            f"{name} no longer quotes the help output that names the wrapper's commands")
+        assert len(runs) == 1, f"{name} quotes that list two ways, and one of them is wrong"
+        quoted[name] = runs.pop()
+
+    assert len({tuple(sorted(verbs)) for verbs in quoted.values()}) == 1, (
+        "the four places that quote WinSW 2.12's commands have drifted apart: "
+        + " / ".join(f"{n}:{len(v)}" for n, v in sorted(quoted.items()))
+        + " - the tool cannot be run here to settle it, so the quotes have to agree")
+    listed = quoted["muezzin-setup.iss"]
+    assert len(listed) == 12, (
+        f"the quoted list holds {sorted(listed)}, and twelve verbs is what the measured run "
+        "printed - install, uninstall, start, stop, stopwait, restart, restart!, status, "
+        "test, testwait, version and help")
+
+    called = set(re.findall(r"Exec\(\s*ServiceExe\(\)\s*,\s*'([a-z!]+)'", setup))
+    for script in ("install.ps1", "uninstall.ps1"):
+        text = (PACKAGING / script).read_text(encoding="utf-8")
+        called |= set(re.findall(r"\$svcExe\s+([a-z!]+)", text))
+    assert called <= listed, (
+        f"the scripts ask the wrapper for {sorted(called - listed)}, which its help does not "
+        "list: an unknown verb still exits like a satisfied process and changes nothing, "
+        "which is exactly how the retired account command hid")
+    assert {"install", "start", "stop", "uninstall"} <= called, (
+        "the scripts no longer install, start, stop and unregister the service through the "
+        "wrapper, so the check above stopped covering the paths that matter")
+
+    typed = set()
+    for line in (HERE / "docs" / "UAT-CHECKLIST.md").read_text(encoding="utf-8").splitlines():
+        typed |= set(re.findall(r"muezzin-service\.exe `?([a-z]{4,}!?)", line))
+    assert typed <= listed, (
+        f"the checklist tells a tester to run {sorted(typed - listed)} on the wrapper, and a "
+        "row that cannot be carried out is a row that gets marked passed anyway")
+
+    retired = 0
+    for name in ("muezzin-setup.iss", "README.md"):
+        for block in plain[name]:
+            if "muezzin-service.exe user" in block:
+                retired += 1
+                assert "not a command" in block, (
+                    f"{name} still names the account command the setup used to call, without "
+                    "the sentence saying the wrapper has no such command - and that pair is "
+                    "the only reason the next reader will not put it back")
+    assert retired == 2, (
+        f"the retired account command is paired with its explanation in {retired} places, and "
+        "two is where it belongs: one in the installer where the call used to be, one on the "
+        "page where the claim used to be, and the story has to survive in both")
+
+
 def test_the_setup_section_keeps_every_comment_off_its_lines():
     r"""The header of this installer ends with a note written by whoever found it the
     hard way: "The first version of this file carried a trailing comment on a [Setup] line
