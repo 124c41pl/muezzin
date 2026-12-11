@@ -1771,3 +1771,104 @@ def test_the_frozen_build_excludes_only_what_the_program_never_names():
         "import the checkout makes without comment")
 
 
+def test_the_service_definition_names_the_one_service_everything_else_copies():
+    """muezzin-service.xml is the only place the service's identity is defined: the id
+    Windows files it under (:29), the program it starts (:38) and the program its stop
+    helper is told to end (:172). Everything else that uses those names has them written
+    out by hand, and the copies are everywhere - the installer's own uninstall log tells
+    the reader to run `sc.exe query muezzin` and, if it answers anything other than 1060,
+    `sc.exe delete muezzin` (:1375-1376); the packaging page says `sc qc muezzin` (:318);
+    the definition's own note quotes the measured `sc.exe stop muezzin` (:149); the
+    checklist names it in a dozen rows; and install.ps1 (:26-27) puts down a wrapper and a
+    program whose names the definition then has to match.
+
+    Two of those pairings carry an argument, not just a spelling. The `/IM` target and the
+    `<executable>` name are one decision, argued at :140-146: the frozen app is two
+    processes and `/IM muezzin.exe` takes both without needing an id substituted, which is
+    why the two shapes tried before it failed on the household machine. Split the two names
+    and the helper ends something else while the daemon goes on holding 8020 and 8010, the
+    state that note records twice. The wrapper and its definition are one name written
+    twice as well: WinSW reads the XML that carries its own name, which is why the setup
+    program renames WinSW-x64.exe at :142 and says so at :138-140 instead of staging the
+    name twice.
+
+    The definition is read as XML rather than searched as text, and that is a measured
+    choice: the first attempt at this scan took `<stoparguments>` as `/PID {PID} /T /F`,
+    which is the retired shape the file's comment at :125-138 quotes at length. A regex
+    finds the retired spelling first, because it comes earlier in the file and is longer
+    than the element it replaced."""
+    definition = ET.fromstring((PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8"))
+
+    def saying(tag):
+        node = definition.find(tag)
+        assert node is not None and (node.text or "").strip(), \
+            f"the service definition no longer says what its <{tag}> is"
+        return node.text.strip()
+
+    service = saying("id")
+    daemon = saying("executable").split("\\")[-1]
+    shown = saying("name")
+    told_to_end = re.search(r"/IM\s+(\S+)", saying("stoparguments"))
+    assert told_to_end, (
+        f"the stop helper is handed {saying('stoparguments')!r}, which names no program: the "
+        "note above it argues that naming one is the only shape that has ever worked here")
+    assert told_to_end.group(1) == daemon, (
+        f"the definition starts {daemon} and asks taskkill for {told_to_end.group(1)}, which "
+        "leaves the daemon holding 8020 and 8010 with nothing left that can ask it - the "
+        "state the note at muezzin-service.xml:140-146 says was measured twice")
+    assert shown.startswith(service), (
+        f"the display name {shown!r} no longer opens with the id, and the wrapper's own log "
+        "line prints both together - quoted in the .iss at :303 and in the checklist rows "
+        "that read that log back")
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8")
+
+    hand = re.search(r'\$svcExe = Join-Path \$installDir "([^"]+)\.exe"', install)
+    assert hand, "install.ps1 no longer says where it puts the service wrapper"
+    hand_xml = re.findall(r'Copy-Item \(Join-Path \$here "([^"]+)\.xml"\)', install)
+    assert hand_xml, "install.ps1 no longer copies a service definition beside the wrapper"
+    wrong = sorted({stem for stem in hand_xml if stem != hand.group(1)})
+    assert not wrong, (
+        f"install.ps1 puts the wrapper down as {hand.group(1)}.exe beside {wrong}: WinSW reads "
+        "the definition named after itself, so it would start a service with none")
+
+    renamed = re.search(r'DestName: "([^"]+)\.exe"', setup)
+    assert renamed, (
+        "the setup program no longer renames the wrapper, which is the one place the name "
+        "the whole install uses gets decided")
+    packed_xml = re.findall(r'Source: "\{#StageDir\}\\([^"]+)\.xml"', setup)
+    assert packed_xml, "the setup program no longer installs a service definition"
+    off = sorted({stem for stem in packed_xml if stem != renamed.group(1)})
+    assert not off, (
+        f"the setup program renames the wrapper to {renamed.group(1)}.exe and installs "
+        f"{packed_xml} as they are: {off} would be a definition no process ever reads")
+
+    copied = re.search(r'\$appExe = Join-Path \$installDir "([^"]+)"', install)
+    assert copied, "install.ps1 no longer names the program it puts down as the app"
+    assert copied.group(1) == daemon, (
+        f"install.ps1 copies {copied.group(1)} where the definition starts {daemon}, so the "
+        "service that script registers points at a file that script never installed")
+    assert daemon in re.findall(r'Source: "\{#StageDir\}\\([^"]+\.exe)"', setup), (
+        f"the setup program installs no {daemon}, which is what the definition starts and "
+        "what its stop helper is told to end")
+
+    asking = re.compile(r"\bsc(?:\.exe)? (?:qc|query|stop|start|delete|failure|qfailure)"
+                        r" ([A-Za-z0-9_-]+)")
+    named = set()
+    for rel in ("README.md", "SECURITY.md", "docs/HOW-IT-WORKS.md", "docs/UAT-CHECKLIST.md",
+                "packaging/windows-service/README.md",
+                "packaging/windows-service/muezzin-service.xml"):
+        body = (HERE / rel).read_text(encoding="utf-8")
+        named.update(asking.findall(body))
+        named.update(re.findall(r"Get-Service ([A-Za-z0-9_-]+)", body))
+    named.update(re.findall(r"sc\.exe (?:query|delete) ([A-Za-z0-9_-]+)", setup))
+    assert named, (
+        "nothing in the repository tells anyone to ask Windows about the service by name, "
+        "and the installer's uninstall log still does")
+    assert named == {service}, (
+        f"the repository runs commands against {sorted(named)} while the definition registers "
+        f"the service as {service!r}: every one of those commands would answer that nothing "
+        "is installed, which is the answer the .iss treats as proof the service is gone")
+
+
