@@ -2031,4 +2031,103 @@ def test_the_shipped_commands_leave_the_panel_port_to_the_environment():
         "the variable to change, and the same holds one file later")
 
 
+def test_the_restart_ladder_a_tester_is_told_to_expect_is_the_one_registered():
+    """What happens when the daemon dies is written once, in the service definition:
+    <resetfailure>1 hour</resetfailure> and two <onfailure action="restart"> steps, measured
+    at 10 seconds and 60. Five other places repeat those numbers in their own words, and
+    none of them is generated from the definition: the definition's own comment at :108-109
+    ("the 60-second back-off is the one written twice in effect"), the packaging page at
+    :88-89 ("restart at 10 seconds, restart at 60") and at :290, which quotes the 10-second
+    element verbatim as the spelling the pinned wrapper reads, and the story the packaging
+    page tells at :103 and the setup program repeats in its own log at :1252 - the install
+    that started the service a second before it wrote the profile, which the ten-second step
+    papered over - and docs/UAT-CHECKLIST.md:121, whose row C13 tells a tester to kill the
+    process and expect the service back "within about ten seconds".
+
+    The last of those is the reason this is worth a test rather than a comment. C13 is the
+    row that decides whether a machine is safe to hand to a household, and its pass
+    condition is a window measured against a number that lives in another file. Move the
+    first step and the row keeps demanding ten seconds while the install waits a minute, or
+    passes a build whose crash loop nobody would ever notice. Move the last step and the
+    definition's own comment describes a back-off that is no longer the one Windows repeats
+    on the third crash and every crash after it, which is exactly the crash-loop case the
+    comment at :99-101 exists for.
+
+    The action is checked too, because "comes back when it dies" is the sentence the
+    packaging page at :292 names as the thing a wrong spelling silently loses: an
+    <onfailure> that does not restart is a definition that still parses and still boots and
+    never comes back."""
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+    definition = ET.fromstring(xml)
+    readme = (PACKAGING / "README.md").read_text(encoding="utf-8")
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    uat = (HERE / "docs" / "UAT-CHECKLIST.md").read_text(encoding="utf-8")
+
+    units = {"sec": 1, "secs": 1, "second": 1, "seconds": 1, "min": 60, "mins": 60,
+             "minute": 60, "minutes": 60, "hour": 3600, "hours": 3600}
+    spelled_out = {5: "five", 10: "ten", 15: "fifteen", 20: "twenty", 30: "thirty",
+                   60: "sixty", 90: "ninety"}
+
+    steps = definition.findall("onfailure")
+    assert steps, (
+        "the definition no longer says what happens when the daemon dies, and the row a "
+        "tester works from promises the service comes back by itself")
+    ladder = []
+    for step in steps:
+        assert step.get("action") == "restart", (
+            f"a failure action reads {step.get('action')!r}, and the packaging page at :292 "
+            "names 'comes back when it dies' as the thing a wrong spelling here loses "
+            "silently")
+        words = (step.get("delay") or "").split()
+        assert len(words) == 2 and words[1] in units, (
+            f"the delay {step.get('delay')!r} is spelled in a way this test cannot count, "
+            "while five other files quote that same number in prose")
+        ladder.append(int(words[0]) * units[words[1]])
+    assert ladder == sorted(ladder), (
+        f"the ladder is {ladder}, which stops backing off at some point, and the note above "
+        "it says the point of two steps is to back off rather than spam the event log")
+
+    own_words = re.findall(r"the (\d+)-second back-off", xml)
+    assert own_words == [str(ladder[-1])], (
+        f"the definition says {own_words} is the back-off Windows repeats beyond the listed "
+        f"steps, while the last step it registers is {ladder[-1]} seconds away: the repeated "
+        "one is what a crash loop actually runs on")
+
+    retold = [int(n) for n in re.findall(r"restart at (\d+)", readme)]
+    assert retold == ladder, (
+        f"the packaging page walks a stuck person through restart at {retold}, and the "
+        f"install registers {ladder}: the page is how somebody finds out what to wait for")
+
+    quoted = re.findall(r'<onfailure action="restart" delay="(\d+) sec"/>', readme)
+    assert quoted and set(quoted) <= {str(step) for step in ladder}, (
+        f"the packaging page holds up {quoted} as the spelling the pinned wrapper reads, and "
+        f"the definition carries delays of {ladder}")
+
+    first = ladder[0]
+    assert first in spelled_out, (
+        f"the first step is {first} seconds, which this test cannot say in words, and two "
+        "comments and a checklist row say it in words rather than in digits")
+    telling = set(re.findall(r"([a-z]+)-second restart", readme))
+    telling.update(re.findall(r"([a-z]+)-second restart", setup))
+    assert telling == {spelled_out[first]}, (
+        f"{' and '.join(sorted(telling)) or 'nothing'} is the restart delay the install's own "
+        f"story blames for covering a missing profile, but the registered first step is "
+        f"{first} seconds: that story is the reason the order of the two steps is what it is")
+
+    rows = [line for line in uat.splitlines() if line.startswith("| C13 |")]
+    assert len(rows) == 1, (
+        f"the row that decides whether a crash brings the daemon back appears {len(rows)} "
+        "times, and it is the row a person works from at the machine")
+    assert f"{spelled_out[first]} second" in rows[0], (
+        f"row C13 tells a tester to expect the service back without mentioning the "
+        f"{first} seconds the install actually waits, so a build can pass that row by "
+        "waiting a different length of time than the definition asks for")
+
+    reset = definition.find("resetfailure")
+    assert reset is not None and (reset.text or "").strip(), (
+        "the definition no longer says when the failure count is cleared, which is what makes "
+        "the repeated last step apply to a crash loop instead of only to this boot")
+
+
+
 
