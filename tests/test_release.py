@@ -1872,3 +1872,101 @@ def test_the_service_definition_names_the_one_service_everything_else_copies():
         "is installed, which is the answer the .iss treats as proof the service is gone")
 
 
+def test_the_profile_the_service_reads_is_the_one_the_installer_writes():
+    """The service is started with a profile path, the installer writes a profile to a
+    path, and the two are written in different dialects by different people: WinSW expands
+    %ProgramData% (muezzin-service.xml:39, and :50 and :71 for the folder it works and
+    logs in), Inno expands {commonappdata} and spells the same folder 18 times across
+    muezzin-setup.iss, and install.ps1 (:24, :32) and uninstall.ps1 (:19) reach it through
+    $env:ProgramData. Measured before this test was written, all four agree: one folder
+    called muezzin, one file called muezzin.yaml.
+
+    Nothing says they have to keep agreeing, and the way this comes apart is quiet. Move
+    one spelling and the service starts, finds no profile at its own path, writes a starter
+    one there - which is the documented behaviour, "the service will write a starter on
+    first start" - and the household's schedule stays in the folder the installer made and
+    the page edits. The page would be showing one profile and the adhan would be playing
+    from another, on the right machine, at times that look plausible.
+
+    The definition's own header at :15-20 argues the split that makes this worth keeping
+    honest: everything paths-related points at ProgramData and only the exe sits in the
+    install folder, because "the exe is disposable and the profile is not". So the check
+    that no other element in the definition points at %BASE% is the same claim, read back
+    out of the file that makes it.
+
+    The checklist and the two long documents that name the folder are deliberately left
+    alone here: their rows quote what a machine printed during a run, which is the reason
+    they exist, and a folder rename means re-running those rows rather than editing them."""
+    xml_text = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+    definition = ET.fromstring(xml_text)
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8")
+    remove = (PACKAGING / "uninstall.ps1").read_text(encoding="utf-8")
+
+    def saying(tag):
+        node = definition.find(tag)
+        assert node is not None and (node.text or "").strip(), \
+            f"the service definition no longer says where its <{tag}> is"
+        return node.text.strip()
+
+    opened = re.search(r'-c "%ProgramData%\\([^"\\]+)\\([^"\\]+)"', saying("startarguments"))
+    assert opened, (
+        f"the service is started with {saying('startarguments')!r}, which names no profile "
+        "under %ProgramData%: the header above says the profile never lives in the install "
+        "folder, so there is nowhere else it could mean")
+    folder, profile = opened.groups()
+
+    in_front = sorted({node.tag for node in definition
+                       if "%BASE%" in (node.text or "") and node.tag != "executable"})
+    assert not in_front, (
+        f"the definition now points {in_front} at %BASE%, the folder the exe is disposable "
+        "in: the header at :15-20 says everything paths-related points at ProgramData "
+        "instead, and that is the decision it calls hardest to change later")
+
+    works = saying("workingdirectory")
+    assert works == f"%ProgramData%\\{folder}", (
+        f"the service works in {works!r} while the profile it reads sits in "
+        f"%ProgramData%\\{folder}: the note above that element says pinning it exists so a "
+        "stray relative path lands in the household's folder rather than in System32")
+    logs = saying("logpath")
+    assert logs == f"{works}\\logs", (
+        f"the definition writes its logs to {logs!r}, which is not under the folder it runs "
+        f"in ({works!r}): the move recorded at :52-70 was out of Program Files, not back "
+        "towards it")
+
+    written = sorted({found for found in re.findall(r"\{commonappdata\}\\([A-Za-z0-9_-]+)", setup)})
+    assert written, "the setup program no longer builds a folder under common app data"
+    assert written == [folder], (
+        f"the setup program fills {written} under ProgramData while the service reads its "
+        f"profile from {folder}: it would start, find nothing there and write a starter "
+        "profile of its own, two doors away from the one the page edits")
+    named = re.findall(r"\{commonappdata\}\\" + re.escape(folder) + r"\\([A-Za-z0-9_.-]+\.yaml)",
+                       setup)
+    assert named, (
+        f"the setup program makes {folder} but never names a profile inside it, while the "
+        f"service starts with {profile!r} in that folder")
+    assert set(named) == {profile}, (
+        f"the setup program writes {sorted(set(named))} into the folder the service reads "
+        f"{profile} from: a profile that is created by one program and read by another is "
+        "one profile, by name")
+
+    hand = re.search(r'\$data = Join-Path \$env:ProgramData "([^"]+)"', install)
+    hand_profile = re.search(r'\$configPath = Join-Path \$data "([^"]+)"', install)
+    assert hand and hand_profile, (
+        "install.ps1 no longer says where the folder and the profile are, and it is the "
+        "route the packaging page keeps so that the four moving parts stay visible")
+    assert (hand.group(1), hand_profile.group(1)) == (folder, profile), (
+        f"install.ps1 puts the profile at {hand.group(1)}\\{hand_profile.group(1)} where the "
+        f"service reads {folder}\\{profile}: that script's own service starts by asking for "
+        "a file that script never put anywhere")
+
+    kept = re.search(r"\$env:ProgramData\\([A-Za-z0-9_-]+)", remove)
+    assert kept, (
+        "uninstall.ps1 no longer tells the reader which folder survives, and its whole "
+        "opening comment is a promise about that folder")
+    assert kept.group(1) == folder, (
+        f"uninstall.ps1 promises {kept.group(1)} survives the uninstall while everything "
+        f"above lives in {folder}: it would leave the promise about a folder nothing wrote "
+        "and take the one the household actually has")
+
+
