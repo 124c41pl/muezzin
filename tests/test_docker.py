@@ -9,9 +9,14 @@ needs a Docker daemon.
 from __future__ import annotations
 
 from pathlib import Path
+import dataclasses
+import inspect
 import re
 
 import yaml
+
+from muezzin import web
+from muezzin.config import Profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -134,6 +139,41 @@ def test_a_second_container_can_move_the_ports_without_rewriting_the_command():
     for name in ("MUEZZIN_WEB_PORT", "MUEZZIN_HTTP_PORT"):
         assert name in docker, f"the image says nothing about {name}"
         assert name in (ROOT / "README.md").read_text(encoding="utf-8"), f"{name} is undocumented"
+
+
+def test_the_image_declares_the_ports_the_container_stands_on():
+    """`EXPOSE 8020 8010`, the sentence naming which is which, and the compose file's
+    first-run instruction are all prose, and the numbers they repeat come from the program:
+    what a daemon with no `MUEZZIN_WEB_PORT` set and no `http_port:` in its profile actually
+    binds. Nothing read them back, so a moved default would leave the image advertising the
+    door it no longer uses - `docker inspect` reporting one pair while the container answers
+    on another, and the sentence that tells a person what to dial sending them to a port
+    nothing is listening on. The media server's own default is pinned to the profile's on the
+    Windows side, so these two halves together join every number a container repeats."""
+    docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    declared = re.findall(r"(?m)^EXPOSE ((?:\d+ )*\d+)\s*$", docker)
+    assert declared, "the image stopped declaring which ports it answers on"
+    ports = [int(p) for p in declared[0].split()]
+
+    told = re.search(r"# (\d+) is the panel, (\d+) the media server", docker)
+    assert told, "the image no longer says which of its two ports is which"
+
+    page = inspect.signature(web.WebPanel.__init__).parameters["port"].default
+    recordings = next(f.default for f in dataclasses.fields(Profile)
+                      if f.name == "http_port")
+    assert sorted(ports) == sorted([page, recordings]), (
+        f"the image declares {ports}, but a container nobody configures answers on {page} "
+        f"for the page and {recordings} for the recordings")
+    assert [int(p) for p in told.groups()] == [page, recordings], (
+        f"the image calls {told.group(1)} the panel and {told.group(2)} the media server, "
+        f"while the program answers on {page} and {recordings}")
+
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    dial = re.search(r"open http://<this machine>:(\d+)", compose)
+    assert dial, "the compose file no longer tells a person what to dial on first run"
+    assert int(dial.group(1)) == page, (
+        f"the compose file sends a browser to {dial.group(1)}, where the page is on {page}")
 
 
 def test_the_first_run_of_a_container_has_a_profile_to_read():
