@@ -1057,6 +1057,41 @@ def test_the_page_has_a_row_and_a_word_for_every_time_it_can_be_handed(panel):
         "the page has stopped using"
 
 
+def test_the_page_reaches_for_exactly_the_names_the_state_carries(panel):
+    """`/api/state` builds its answer out of a hand-written dict and the page draws itself
+    out of hand-written `st.` reads, and nothing in the repository joins the two lists of
+    names. Measured here: 27 names each way, and they are the same 27.
+
+    The direction that hurts is the one a rename causes. `st.method_name` for a field the
+    answer does not carry is not an error in JavaScript - it answers nothing - so the row
+    that wanted it comes out short and no one is told why. That is the same silence this
+    suite already refuses for an element id the markup never makes and for `.length()`
+    called as a method, and it is why the check is textual: nothing here runs the page's
+    JavaScript.
+
+    The other direction is the one a cleanup causes. A field the daemon keeps building and
+    the page has stopped reading is bytes riding along on every refresh, and whoever trims
+    the answer next month has no way to tell which names were already weightless. Both
+    halves are pinned by the names, not by a count, so a failure says which field and on
+    which side it went missing."""
+    web, _, _ = panel
+    _, st = call(web.port, "/api/state")
+    _, page = call(web.port, "/", raw=True)
+    script = page.split("<script>", 1)[1]
+    read = set(re.findall(r"(?<![.\w$])st\.([a-zA-Z_]+)", script))
+    sent = set(st)
+
+    holes = sorted(read - sent)
+    assert not holes, \
+        "the page reads " + ", ".join(f"st.{n}" for n in holes) + " and the state never " \
+        "sends it; in JavaScript that answers nothing, so the row that wanted the name " \
+        "comes out short and says nothing about why"
+    weightless = sorted(sent - read)
+    assert not weightless, \
+        "the state still carries " + ", ".join(weightless) + " and no line of the page " \
+        "reads it: bytes on every refresh with nobody to spend them"
+
+
 
 def test_the_method_list_names_both_groups_for_what_they_are(panel):
     """A dropdown where one group is called "Not Ja'fari" makes the other group the
