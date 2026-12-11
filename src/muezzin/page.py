@@ -518,6 +518,7 @@ PAGE = ("""<!doctype html>
   <table id="soundtbl"><thead><tr><th>time</th><th></th><th>every day</th><th>Friday</th></tr></thead><tbody id="sound"></tbody></table>
   <div class="row"><button id="applysound">apply these clips</button><span class="tag" id="soundsay">nothing changed</span></div>
   <div class="row"><input type="file" id="file" multiple accept=".mp3,.m4a,.wav,.ogg,.oga,.flac,.aac,.opus,audio/*"><button id="upload">add</button><span class="tag" id="uploadsay"></span></div>
+  <div class="fine" id="capsay"></div>
   <div class="fine said" id="uploadwhy"></div>
   <div class="row"><select id="preview"></select><button id="hear">play</button><button id="hush" disabled>pause</button><button id="halt" disabled>stop</button><input id="seek" type="range" min="0" max="0" step="1" value="0" disabled aria-label="how far into it you are"><span class="tag" id="hearsay">nothing playing</span></div>
   <details class="finefold" open><summary>more info</summary>
@@ -652,6 +653,11 @@ MQN.addEventListener('change',foldFines);
 // into the page - apostrophes included, because "Sara's Nest" is a perfectly
 // ordinary thing to call a speaker and a quote is exactly what closes an attribute.
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// One way to say how big something is, for the two places that ask: the size on a
+// recording's row, and the limit the upload box states before anyone picks a file.
+// Rounded up at the kilobyte, because a recording that reads 0 KB is one nobody trusts.
+const size=b=>b==null?'?':b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+
 // Bilingual, the way the prayer itself is: English labels, Arabic names. These two
 // tables are fixed text in the page, not something downloaded and not translated
 // at runtime.
@@ -1039,6 +1045,12 @@ function lvRow(ev,at,friday){
   +`</div>`).join('')+`</td></tr>`;
 }
 function renderSound(){
+ // How big a recording may be, said before anyone goes looking for one rather than
+ // after the file came back refused. The number is the daemon's own: the page is
+ // repeating the limit of the thing that does the refusing, so this line cannot
+ // fall behind it the way a number written here would.
+ $('#capsay').textContent='the box takes a recording up to '+size(st.max_upload)
+  +'; over that the daemon refuses it and says the number it saw';
  const box=$('#sound');
  // A box with picks waiting for apply is rebuilt like any other: the picks come back out
  // of pend above, and a levels drawer that opened on an old drawing is a drawer that lies.
@@ -1101,11 +1113,9 @@ function renderLibrary(){
  // would leave one behind is refused by the daemon,
  // which answers with the event that was in the way. The names are what matters, not
  // the paths - the daemon only ever reads one level deep in media_dir - so a row is
- // addressed by its name and the profile is written by that name too. Sizes are
- // rounded up, because a recording that reads 0 KB is a recording nobody trusts.
+ // addressed by its name and the profile is written by that name too.
  const box=$('#library');
  const lib=st.media_library||[];
- const size=b=>b==null?'?':b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
  const rows=lib.map(f=>{
   const on=`<button class="switch" data-hold="${esc(f.name)}" aria-checked="${f.excluded?'false':'true'}"`
    +` aria-label="let the drawing pick ${esc(f.name)}"></button>`;

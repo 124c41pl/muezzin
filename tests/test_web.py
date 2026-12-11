@@ -3691,6 +3691,34 @@ def test_a_refused_upload_answers_where_the_button_was(panel):
     assert "$('#uploadwhy')" not in html, "a handler writes the card's line behind say's back"
 
 
+def test_the_upload_box_states_the_size_the_daemon_will_take(panel):
+    """The A8 row of the ledger closes by noting that the state carries the recording cap,
+    "so the page can say the limit before anyone tries". The state carried it and the page
+    never said it. A person found the cap the hard way: by offering a recording that was too
+    big and reading a byte count back out of the refusal, after the file had been sent up in
+    full. So the Sound card now says what it will take, under the box, before anything is
+    chosen.
+
+    The line is filled from the payload rather than typed out in the card, because the daemon
+    owns the figure: one constant is what the state carries and what the request is drained
+    against, and a copy written into this page would be a second thing to keep in step with
+    the first. The figure is read the one way the page already reads bytes, because the size
+    on a recording's row and the limit under the box are the same kind of number - and two
+    formatters rounding one figure differently is how a clip reading 64.0 MB and a limit
+    reading 64 MB come to sit on the same screen six lines apart."""
+    web, _, _ = panel
+    _, html = call(web.port, "/", raw=True)
+    assert 'id="capsay"' in html, "the Sound card has no line for what it will take"
+    line = re.search(r"\$\('#capsay'\)\.textContent=([^;]+;)", html)
+    assert line, "nothing writes the line under the file box"
+    said = line.group(1)
+    assert "st.max_upload" in said, \
+        "the card states a limit of its own instead of repeating the daemon's"
+    assert "size(" in said, "the cap is quoted to a person as a bare byte count"
+    assert html.count("const size=") == 1, "the page rounds bytes two different ways"
+    assert "67108864" not in html, "the cap is written out here as well as held by the daemon"
+
+
 def test_every_card_keeps_its_own_answer_where_the_hand_is(panel):
     """A page longer than the window hides what it says. On 2026-12-01 a refusal was pressed
     three times on the household machine and the tester reported nothing at all - no red line at
