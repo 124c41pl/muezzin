@@ -17,6 +17,7 @@ import base64
 import dataclasses
 import importlib.util
 import inspect
+import json
 import pathlib
 import re
 import struct
@@ -1968,5 +1969,66 @@ def test_the_profile_the_service_reads_is_the_one_the_installer_writes():
         f"uninstall.ps1 promises {kept.group(1)} survives the uninstall while everything "
         f"above lives in {folder}: it would leave the promise about a folder nothing wrote "
         "and take the one the household actually has")
+
+
+def test_the_shipped_commands_leave_the_panel_port_to_the_environment():
+    """Three files argue the same rule about the port the page answers on, in three shapes:
+    the Dockerfile at :62-66, docker-compose.yml at :34-40 and the service definition at
+    :73-76. A number written into the command outranks a variable, so every command this
+    repository ships carries a bare --web and the number lives in MUEZZIN_WEB_PORT.
+    Measured: the image's CMD is ["daemon", "-c", "/app/config/muezzin.yaml", "--web"] at
+    Dockerfile:67, the <startarguments> ends in a bare --web while :77 sets
+    MUEZZIN_WEB_PORT, and docker-compose.yml carries no command of its own.
+
+    What makes the bare spelling load-bearing is the parser, and that half is already
+    pinned: cli.py:955 gives --web a const that reads the environment, and
+    tests/test_cli.py:352 proves a number typed out loud beats the variable. Neither one
+    looks at the two commands that decide this on other people's machines. Pin a number in
+    one of them and nothing complains: the container comes up, the page answers, and the
+    commented port lines at docker-compose.yml:41-42 - the documented way to run a second
+    muezzin beside the first - become a knob that turns and changes nothing. Dropping
+    --web is the same mistake from the other side: the flag decides whether there is a page
+    at all, so an installed daemon without it serves nothing while the wizard's last tick
+    still dials the address it would be on.
+
+    Saying the number out loud stays legal wherever a person is typing it themselves, which
+    is what README.md:413 documents with `--web 8080` on the daemon. So this reads only the
+    files that decide the port for someone who never sees the command line."""
+    started = ET.fromstring((PACKAGING / "muezzin-service.xml").read_text(
+        encoding="utf-8")).find("startarguments")
+    assert started is not None and (started.text or "").strip(), \
+        "the service definition no longer says what it runs"
+    asked = started.text.split()
+    assert "--web" in asked, (
+        f"the installed daemon starts with {started.text.strip()!r}, which opens no page at "
+        "all: the flag decides whether there is one, and the install still ends by dialling "
+        "the address the page would have been on")
+    following = asked[asked.index("--web") + 1:]
+    assert not (following and following[0].isdigit()), (
+        f"the definition pins the page to {following[0]} inside the command, and a port said "
+        "there outranks MUEZZIN_WEB_PORT (cli.py:955), which is the line another test in "
+        "this file insists the definition sets")
+
+    image = (HERE / "Dockerfile").read_text(encoding="utf-8")
+    launched = re.search(r"(?m)^CMD (\[.*\])$", image)
+    assert launched, "the image no longer says what it runs when it is started without one"
+    asked = json.loads(launched.group(1))
+    assert "--web" in asked, (
+        f"the published image runs {asked}, which serves no page: docker-compose.yml:4 opens "
+        "with 'then open http://<this machine>:8020', and nothing would be listening")
+    following = asked[asked.index("--web") + 1:]
+    assert not (following and following[0].isdigit()), (
+        f"the image pins the page to {following[0]}, and a port in the command outranks the "
+        "variable: the commented MUEZZIN_WEB_PORT at docker-compose.yml:41 is the only knob "
+        "left to someone who already has a muezzin on that port, and it would stop working")
+
+    compose = (HERE / "docker-compose.yml").read_text(encoding="utf-8")
+    pinned = [line.strip() for line in compose.splitlines()
+              if not line.lstrip().startswith("#") and re.search(r'"--web",\s*"\d', line)]
+    assert not pinned, (
+        f"docker-compose.yml now pins the page in its own command ({pinned[0]}): the "
+        "Dockerfile's own note at :62-66 says a port pinned in the image leaves nothing for "
+        "the variable to change, and the same holds one file later")
+
 
 
