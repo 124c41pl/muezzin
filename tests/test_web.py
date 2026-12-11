@@ -177,8 +177,11 @@ def test_state_carries_the_hijri_date_and_the_credit(panel):
     _, st = call(web.port, "/api/state")
     assert st["version"]
     assert st["attribution"] is None and st["hijri_offset"] == 0
-    for key in ("hijri", "hijri_ar", "marks"):
+    for key in ("hijri", "hijri_ar"):
         assert key in st["today"]
+    assert "marks" not in st["today"], \
+        "the day strip of the Events card wears the pills from each day's own row, and " \
+        "today is one of those rows; a second copy of them here is bytes nobody reads"
     for day in st["days"]:
         assert day["hijri"] and day["hijri_ar"]
         assert all(m["kind"] in ("mourn", "celebrate", "plain") for m in day["marks"])
@@ -1142,9 +1145,12 @@ def test_the_asr_rides_with_the_method_and_an_override_survives_it(tmp_path):
         assert reply["asr"] == "hanafi"
         assert reply["still_overridden"] == ["fajr_angle"]
         _, st = call(web.port, "/api/state")
-        assert st["method"]["fajr_angle"] == 12.5
         assert st["method"]["asr"] == "hanafi"
-        assert "# notes" in (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+        written = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+        assert "fajr_angle: 12.5" in written, \
+            "the hand-written angle is still the number the engine reads; it is asked of " \
+            "the file, which is where it is written down"
+        assert "# notes" in written
     finally:
         web.stop()
         runner.shutdown()

@@ -742,7 +742,9 @@ class WebPanel:
             # is built from the instants the speakers will actually sound at.
             hours = clock_hours(times, p.location.timezone)
             row = {"date": date.isoformat(),
-                   "weekday": date.strftime("%a"),
+                   # No weekday of its own here: the calls below carry "%a %d %b %H:%M",
+                   # and the day strip above the list is cut out of that, so a second
+                   # weekday would be a name the page never reads.
                    "times": {k: _fmt(hours.get(k)) for k in PRAYER_KEYS}}
             row.update(hijri.day_info(date, p.hijri_offset))
             days.append(row)
@@ -803,6 +805,7 @@ class WebPanel:
         # about the network - which of these targets is a group, and which rooms the
         # speakers say are inside it - and a page that polls every few seconds should not
         # ask for them twice per speaker.
+        today = hijri.day_info(local_now.date(), p.hijri_offset)
         outputs = [self._output_row(o) for o in p.outputs]
         return {
             "now": local_now.strftime("%Y-%m-%d %H:%M %Z"),
@@ -810,7 +813,10 @@ class WebPanel:
             # service can see which build it is holding: a release build of the frozen
             # exe says `0.1.6-r7`, everything else says `0.1.6`.
             "version": release_version(),
-            "today": hijri.day_info(local_now.date(), p.hijri_offset),
+            # The two labels only. The occasion pills are worn in the day strip of the
+            # Events card, which takes them from that day's own row, and today is one of
+            # those rows - the year likewise, already inside the label.
+            "today": {key: today[key] for key in ("hijri", "hijri_ar")},
             "hijri_offset": p.hijri_offset,
             "attribution": p.attribution,
             # The position as the file holds it. Two decimals used to be sent here, on
@@ -822,7 +828,10 @@ class WebPanel:
             # where shortening is what is wanted, and nothing else has to lose digits.
             "location": {"latitude": round(p.location.latitude, 6),
                          "longitude": round(p.location.longitude, 6),
-                         "timezone": p.location.timezone, "elevation_m": p.location.elevation_m},
+                         # No elevation: the page has no box for it, as the README says
+                         # out loud, and the Where card writes these three back, so this
+                         # block is the answer to "what can I change here".
+                         "timezone": p.location.timezone},
             # What the page may show that other people made, and who made it. off means
             # no map appears and no tile request leaves the house at all.
             "map_tiles": p.map_tiles,
@@ -831,18 +840,20 @@ class WebPanel:
             # they are about to knock on.
             "geocoder": geocode.provider(),
             "method": {"label": p.params.label, "preset": preset,
-                       "jafari": p.params.midnight_from_fajr,
-                       "fajr_angle": p.params.fajr_angle,
-                       "isha_angle": p.params.isha_angle,
-                       "isha_interval": p.params.isha_interval,
-                       "shurf_angle": p.params.shurf_angle,
-                       "maghrib_angle_offset": p.params.maghrib_angle_offset,
+                       # No `jafari` of its own: the word below says which midnight the
+                       # file solves for, and a boolean beside it is the same answer in
+                       # a form the page cannot print.
+                       # The angles themselves are not answered here. The panel says
+                       # which preset the file names, which lines of the file outrank
+                       # it, and which midnight it solves for; the numbers a person
+                       # wrote are in the text the same page prints a card later. A
+                       # second copy of them here - the engine's effective numbers, with
+                       # a preset's defaults filled in - was never read by anything.
                        # The header prints this beside the word midnight, so the pair
                        # reads "solar midnight" or "jafari midnight" and says which
                        # night the file is using without a sentence about it.
                        "midnight": "jafari" if p.params.midnight_from_fajr else "solar",
-                       "asr": "hanafi" if p.asr_shadow == 2.0 else "standard",
-                       "high_latitude_rule": p.params.high_latitude_rule},
+                       "asr": "hanafi" if p.asr_shadow == 2.0 else "standard"},
             # what the file pins that a preset name would otherwise decide, so the
             # panel can say so instead of implying a dropdown did something it did not.
             "overridden": [f for f in yamledit.block_fields(text, "method")

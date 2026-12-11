@@ -220,6 +220,7 @@ def day_info(date: dt.date, offset_days: int = 0) -> dict:
     return {
         "hijri": h.label,
         "hijri_ar": f"{h.day} {h.month_ar}",
-        "hijri_year": h.year,
+        # No year of its own: the label is "12 Jumada al-Awwal 1448", and a page
+        # printing the year beside that label says it twice.
         "marks": observances_on(h),
     }
