@@ -510,7 +510,8 @@ RESCAN_FIGURE = re.compile(r"(?i)\brescans for (\w+) seconds? before telling you
                            r"speaker is gone\b")
 
 # Spelled-out figures, because prose writes "ten seconds" where the code writes 5.0.
-NUMBER_WORDS = {"four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+NUMBER_WORDS = {"one": 1, "two": 2, "three": 3,
+                "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
                 "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
                 "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
                 "nineteen": 19, "twenty": 20}
@@ -686,3 +687,178 @@ def test_the_scan_pairing_moves_with_the_wait_it_is_paired_to():
         "a scan spelled out in words and agreeing with the wait was still refused"
     assert _scan_figure_verdicts(spelled, "fixture", today), \
         "the same sentence reads as today's scan, so it is the figure being checked here"
+
+
+# The head start each kind of output gets before the moment: one sentence in
+# HOW-IT-WORKS.md gives a figure for every kind of output, the CLI prints a figure beside
+# every event it plans, and the figure itself is a class attribute (`lead_seconds`) on the
+# backend that drives that kind. Nothing in this repo joined the three: the only other test
+# that says the word "twelve" is a docstring.
+LEAD_ZERO = {"nothing": 0, "none": 0, "zero": 0}
+# Longest word first, so "nineteen seconds" cannot be read as nine of something.
+LEAD_FIGURE = r"(?:\d+|" + "|".join(sorted({**LEAD_ZERO, **NUMBER_WORDS},
+                                           key=len, reverse=True)) + r")"
+LEAD_CLAIM = re.compile(r"(?i)\b(" + LEAD_FIGURE + r")(?: seconds?)? for a "
+                        r"(cast speaker|Pi box|computer's own speakers"
+                        r"(?: or a file output)?)\b")
+
+# What each phrase in that sentence is about. One phrase speaks for two kinds because the
+# sentence gives them the same figure in one clause, and the phrase for the network box is
+# the name the documents use rather than the name the profile key uses.
+LEAD_KINDS = {"cast speaker": ("google_cast",),
+              "pi box": ("lan_box",),
+              "computer's own speakers": ("pc_speakers",),
+              "computer's own speakers or a file output": ("pc_speakers", "file")}
+
+
+def _lead_figure(word: str, where: str) -> int:
+    """A head start written as a word, as digits, or as the word for no wait at all."""
+    word = word.lower()
+    if word in LEAD_ZERO:
+        return LEAD_ZERO[word]
+    return _figure(word, where)
+
+
+def _lead_claims(text: str, where: str):
+    """Every sentence here that states how early one kind of output gets the recording.
+
+    Read off one line, for the reason the scan figures above are: the sentence is wrapped,
+    and a figure and the kind it belongs to can land on opposite sides of the break.
+    """
+    flat = " ".join(text.split())
+    flat = re.sub(r"(?://|#)\s+", "", flat)
+    found = []
+    for m in LEAD_CLAIM.finditer(flat):
+        phrase = m.group(2).lower()
+        kinds = LEAD_KINDS.get(phrase)
+        assert kinds, f"{where}: {m.group(0)!r} names a kind this test cannot map"
+        for kind in kinds:
+            found.append((kind, _lead_figure(m.group(1), where), m.group(0)))
+    return found
+
+
+def _code_leads():
+    """The head start each kind of output gets, read off the class that drives it."""
+    from muezzin import backends
+
+    return {kind: float(cls.lead_seconds) for kind, cls in backends.KINDS.items()}
+
+
+def _lead_verdicts(text: str, where: str, leads) -> list:
+    """Every head start stated in this file that the class it names does not carry."""
+    verdicts = []
+    for kind, figure, said in _lead_claims(text, where):
+        if kind not in leads:
+            verdicts.append(f'{where}: "{said}" promises a head start to {kind}, which is '
+                            "no longer a kind of output this program has")
+        elif float(figure) != leads[kind]:
+            verdicts.append(f'{where}: "{said}" says {figure} for {kind}, and that class '
+                            f"carries {leads[kind]}")
+    return verdicts
+
+
+def test_the_head_start_the_documents_promise_is_the_one_the_class_carries():
+    """The documents tell a reader how early each kind of speaker gets the recording, in
+    seconds, and those seconds were not the seconds the program starts with.
+
+    Measured out of the code on 2026-12-11: `KINDS` maps four kinds to four classes and
+    their `lead_seconds` read 12.0 for a network speaker that has to be found and woken, 1.0
+    for a box that takes one request, and 0.0 for the machine's own speakers and for a file
+    output. HOW-IT-WORKS.md states all four in one sentence, a test docstring restates the
+    twelve, and `muezzin next` prints the figure beside every event it plans, so the
+    sentence is what a person checks the schedule against.
+
+    The documents already know how this goes wrong. A later section records that a Cast
+    output "now starts twelve seconds before the moment instead of eight", which is a change
+    to one class attribute - and every sentence stating the older figure stayed published
+    with the older number until someone remembered to rewrite it. Nothing in this repo made
+    anyone notice, which is the same finding as the scan seconds above in a different
+    sentence: a published figure with no constant behind it.
+
+    So the figures come from the classes here, and every sentence in a published file that
+    attaches one to a kind has to agree with the class for that kind. The set of kinds is
+    part of the check: add a fifth kind to `KINDS` and this test fails until the sentence
+    says what it costs, and take one away and a document promising it a head start fails too.
+    """
+    from muezzin import backends
+
+    leads = _code_leads()
+    assert leads, "KINDS is empty, so there is no figure for a document to be paired with"
+
+    told, bad = set(), []
+    for path, rel in _hand_written():
+        name = rel.as_posix()
+        text = path.read_text(encoding="utf-8")
+        for kind, _, _ in _lead_claims(text, name):
+            told.add(kind)
+        bad += _lead_verdicts(text, name, leads)
+    assert not bad, ("a published head start disagrees with the class it names "
+                     f"({leads}):\n" + "\n".join(bad))
+    assert told == set(backends.KINDS), (
+        f"the files state a head start for {sorted(told)} and the program has kinds "
+        f"{sorted(backends.KINDS)}, so the sentence that pairs a figure to a kind no longer "
+        "covers every kind it used to, and one of these figures has stopped being checkable")
+
+
+def test_the_lead_guard_catches_a_figure_left_behind_by_a_moved_default():
+    """The fault this document admits to, rebuilt from pieces so this file cannot match its
+    own pattern: a Cast output's head start went from eight seconds to twelve, and a
+    sentence that kept eight stayed published. The sentence is intact - same shape, same
+    kinds named, same word "seconds" - and only one of its figures describes an older build.
+
+    The second half is the same mistake on a shorter figure, where the sentence does not
+    even have the word "seconds" to lose: the network box's one second, moved to three.
+    """
+    from muezzin import backends
+
+    leads = _code_leads()
+    stale = _spelled_out(int(leads["google_cast"]) - 4)
+    box = _spelled_out(int(leads["lan_box"])) if leads["lan_box"] else "nothing"
+    instant = _spelled_out(int(leads["pc_speakers"])) if leads["pc_speakers"] else "nothing"
+    assert _lead_figure(stale, "fixture") != leads["google_cast"], \
+        "this fixture is only worth having while it disagrees with the class"
+    assert leads["lan_box"] != 3.0, \
+        "the box already carries the figure this fixture moves its sentence to"
+
+    sentence = ("How early is what that kind of speaker costs: " + stale + " seconds for a "
+                "Cast " + "speaker - " + box[:2] + box[2:] + " for a Pi " + "box, "
+                + instant[:2] + instant[2:] + " for a computer's own speakers "
+                + "or a file output, which start instantly.")
+    claims = _lead_claims(sentence, "docs/HOW-IT-WORKS.md")
+    assert [kind for kind, _, _ in claims] == ["google_cast", "lan_box", "pc_speakers",
+                                               "file"], \
+        f"the rebuilt sentence no longer reads as the four kinds: {claims}"
+    verdicts = _lead_verdicts(sentence, "docs/HOW-IT-WORKS.md", leads)
+    assert len(verdicts) == 1 and backends.KINDS["google_cast"].kind in verdicts[0], \
+        f"the figure left behind was not the one and only thing caught: {verdicts}"
+
+    later = box[:1] + box[1:] + " for a Pi " + "box"
+    assert len(_lead_verdicts(later, "fixture", dict(leads, lan_box=3.0))) == 1, \
+        "a box that now takes three seconds reads as a box that takes its old figure"
+
+
+def test_the_lead_pairing_moves_with_the_default_it_is_paired_to():
+    """This is a pairing, not a ban on the number twelve: the same sentences are handed a
+    head start the code does not have today, spelled the way prose spells it, and are
+    accepted - and refused again the moment the figure is measured off today's classes.
+
+    The last case is the clause that gives two kinds one figure. Both are instant today, so
+    the clause is true today; give the file output a head start of its own and the clause
+    has to be written out again, which is what it means for one figure to stand for two
+    kinds."""
+    today = _code_leads()
+    moved = dict(today, google_cast=today["google_cast"] + 5.0)
+    word = _spelled_out(int(moved["google_cast"]))
+    sentence = "How early: " + word[:3] + word[3:] + " seconds for a Cast " + "speaker"
+    assert not _lead_verdicts(sentence, "fixture", moved), \
+        "the sentence and the class agree and the guard still refused it"
+    assert _lead_verdicts(sentence, "fixture", today), \
+        "the moved figure reads as today's default, so this fixture proves nothing"
+
+    shared = "nothing " + "for a computer's own speakers " + "or a file output"
+    assert not _lead_verdicts(shared, "fixture", today), \
+        "today both kinds are instant and the clause that says so was refused"
+    slower = dict(today, file=2.0)
+    verdicts = _lead_verdicts(shared, "fixture", slower)
+    assert len(verdicts) == 1 and "file" in verdicts[0], \
+        f"a file output that has to wait did not break the clause: {verdicts}"
