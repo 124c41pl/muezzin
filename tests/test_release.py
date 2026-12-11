@@ -1617,11 +1617,12 @@ def test_the_two_ways_onto_windows_open_and_close_the_same_two_rules():
     (muezzin-setup.iss:1500 and :1502) key on the exe and leave the port out, while
     install.ps1 (:75-84) keys on the exe and one port each. The last assert is the tripwire
     that keeps that sentence from going stale, and it asks to be rewritten along with the
-    paragraph above if somebody closes the difference on a machine that can print the rule
-    back."""
+    paragraph above and the sentence in docs/HOW-IT-WORKS.md if somebody closes the
+    difference on a machine that can print the rule back."""
     setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
     install = (PACKAGING / "install.ps1").read_text(encoding="utf-8")
     remove = (PACKAGING / "uninstall.ps1").read_text(encoding="utf-8")
+    how = (HERE / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
 
     specs = dict(re.findall(r'@\{ name = "([^"]+)"; port = (\d+) \}', install))
     assert specs, "install.ps1 no longer spells out the rules it puts up"
@@ -1691,10 +1692,18 @@ def test_the_two_ways_onto_windows_open_and_close_the_same_two_rules():
         f"{hand_dir.group(1)} and uninstall.ps1 looks in {svc_dir.group(1)}: a rule keyed "
         "to a folder nothing installs into matches nothing and cannot be taken down")
 
+    telling = re.search(r"The Windows installer's two rules.*?(?=^\* )", how, re.S | re.M)
+    assert telling, "HOW-IT-WORKS no longer tells a reader what the install opened"
+    spelled = sorted(set(re.findall(r"`(muezzin [a-z]+)`", telling.group(0))))
+    assert spelled == sorted(up), (
+        f"HOW-IT-WORKS sends a reader to {' and '.join(spelled)}, while the install puts up "
+        f"{' and '.join(sorted(up))} - and that paragraph is how anyone finds out which "
+        "rules to look for before they change one")
+
     named_port = [ln.strip()[:70] for ln in adds if "localport" in ln.lower()]
     assert not named_port, (
         f"the setup program's rules name a port now ({named_port}), which closes the one "
-        "difference the paragraph above records: rewrite that paragraph and this assert "
-        "together")
+        "difference the paragraph above records: rewrite that paragraph, this assert and "
+        "the sentence in docs/HOW-IT-WORKS.md together")
 
 

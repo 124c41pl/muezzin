@@ -789,12 +789,15 @@ URL handed to a speaker names whichever port the server actually got. That means
   that port** — this is the most common reason a speaker connects and stays
   silent. Run `muezzin -v daemon` and look for `media http: "GET /fajr.mp3 ...
   200"`; a request that never arrives is a firewall or VLAN problem, not muezzin.
-  The Windows installer's two rules, `muezzin panel` on 8020 and `muezzin media` on
-  8010, are scoped to the local subnet (`remoteip=localsubnet`,
-  any profile) rather than to the *Private* profile, because a home network is
-  routinely filed as Public by Windows — measured on the machine this was first
-  installed on, both adapters were Public — and a Private-only rule there strands
-  every speaker with nothing wrong anywhere in the setup.
+  The Windows installer's two rules are named for what they let through — `muezzin panel`
+  for the page on 8020, `muezzin media` for the clip a speaker pulls on 8010 — and keyed to
+  the installed exe rather than to a port, which is why SECURITY.md reads them back by name
+  and not by number. The manual path, `install.ps1`, scopes each of its rules to its port as
+  well. Both paths scope to the local subnet (`remoteip=localsubnet`, any profile) rather
+  than to the *Private* profile, because a home network is routinely filed as Public by
+  Windows — measured on the machine this was first installed on, both adapters were Public —
+  and a Private-only rule there strands every speaker with nothing wrong anywhere in the
+  setup.
 * the **address in that URL is one the speaker has to be able to route to**, which
   on a machine with more than one adapter is not automatic. A box with a mesh VPN
   (Tailscale, ZeroTier) or a WSL virtual switch attached holds several local
