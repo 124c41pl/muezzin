@@ -309,3 +309,42 @@ def test_the_ledger_s_upload_row_still_names_the_limit_the_code_holds():
     assert "the page can say the limit before anyone tries" in ledger, \
         "the reason that number is carried has gone out of the row that carries it"
 
+
+PUBLISHED_WITH_KNOBS = [
+    "README.md", "SECURITY.md", "config/README.md", "docker-compose.yml", "Dockerfile",
+    "docs/HOW-IT-WORKS.md", "docs/UAT-CHECKLIST.md",
+    "packaging/windows-service/README.md", "packaging/windows-service/muezzin-setup.iss",
+    "packaging/windows-service/muezzin-service.xml",
+]
+
+
+def test_the_environment_knobs_are_the_names_the_program_reaches_for():
+    """An environment knob has two ends, and nothing joined them. The program reads a
+    variable by spelling its name inside a string; the documents tell a person that name,
+    and two of the published files - the service definition and the compose file - do not
+    merely describe these names, they set them.
+
+    So a rename is silent in both directions. A name left in the docs or in the Windows
+    service definition is a switch a person pushes and nothing answers to, and on an
+    installed machine that means the daemon quietly falls back to its own default while the
+    install's own file says it was moved. A name the code reads and the profile's document
+    never offers is the same mistake arriving from the other side: the knob exists, works,
+    and nobody reaches for it because the page standing where a person would look for it
+    says nothing about it."""
+    source = "\n".join(path.read_text(encoding="utf-8")
+                       for path in sorted((REPO / "src" / "muezzin").glob("*.py")))
+    read = set(re.findall(r'"(MUEZZIN_[A-Z_]+)"', source))
+    assert read, "this code reads no environment variable, so every name below is a story"
+
+    written = {name: set(re.findall(r"MUEZZIN_[A-Z_]+",
+                                    (REPO / name).read_text(encoding="utf-8")))
+               for name in PUBLISHED_WITH_KNOBS}
+    offered = set().union(*written.values())
+    phantom = sorted(offered - read)
+    assert not phantom, ("these are named as switches in the published files, and nothing in "
+                         "this code reads them: " + ", ".join(phantom))
+
+    undocumented = sorted(read - written["config/README.md"])
+    assert not undocumented, ("the program reads these and the profile's own document never "
+                              "offers them: " + ", ".join(undocumented))
+
