@@ -1532,3 +1532,63 @@ def test_the_build_page_promises_no_number_of_its_own():
         "observed on 0.1.6-r8, and rewriting that describes a build nobody ran"
 
 
+def test_the_wrapper_the_build_fetches_is_the_one_the_page_says_was_read():
+    """One third-party program, four spellings of which version of it.
+
+    `build.ps1` fetches the service wrapper from a tagged GitHub release and calls that
+    ordering deliberate in the comment above it. The packaging page states the same pin
+    twice in prose - once where it says the binary downloads and stages fine, once where
+    it says everything this project knows about the wrapper was established by reading
+    that pinned version rather than trusting a memory. And a test in this file states what
+    the wrapper can and cannot do by quoting its own help output, which is a sentence
+    about one version of somebody else's program.
+
+    Nothing joined the four. Move the tag - the obvious thing to do when the wrapper ships
+    a fix - and the page goes on describing a download the build no longer makes, this
+    file goes on asserting a help list nobody re-read, and the UAT row that rests on that
+    help list becomes a claim about a wrapper no machine has. Carrying the number through
+    all four places is what keeping it is supposed to look like, and that is what this
+    asks for rather than a frozen version.
+
+    The byte count in the page's pin sentence is deliberately left out of it: it describes
+    a download this repository ignores (`*.exe` at .gitignore:59), and it was measured
+    rather than assumed to be true - the copy on this machine is 18,243,033 bytes, exactly
+    what the page says. A guard that reads a file only some machines have is a guard that
+    goes quiet on the ones that do not."""
+    build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+    page = (PACKAGING / "README.md").read_text(encoding="utf-8")
+
+    urls = re.findall(r'"(https://github\.com/winsw/winsw/releases/[^"]+)"', build)
+    assert urls, \
+        "build.ps1 no longer fetches the wrapper from anywhere, so there is no pin to read"
+    tagged = re.match(r"https://github\.com/winsw/winsw/releases/download/([^/]+)/", urls[0])
+    assert tagged, (
+        f"the first address build.ps1 tries is {urls[0]}, not a tagged release: fetching "
+        "whatever is newest is what the comment above it rules out, because a release "
+        "build that picks up a new wrapper silently is a UAT result about a program "
+        "nobody tested")
+    tag = tagged.group(1)
+
+    claimed = [a or b for a, b in
+               re.findall(r"pinned to (v\d[\w.]+)|the pinned (v\d[\w.]+)", page)]
+    assert claimed, \
+        "the packaging page no longer names the wrapper version it calls pinned, which is " \
+        "the claim this pairing is about"
+    stale = sorted({c for c in claimed if c != tag})
+    assert not stale, (
+        f"the page calls {stale} the pinned wrapper while build.ps1 fetches {tag}: that "
+        "sentence describes a download the build no longer does, and the section under it "
+        "says its findings came from reading that version")
+
+    measured = set(re.findall(r"WinSW (\d+\.\d+)", pathlib.Path(__file__).read_text(
+        encoding="utf-8")))
+    assert measured, \
+        "no sentence in this file claims anything about a wrapper version any more, and " \
+        "the ones that did quoted its help output"
+    unmoved = sorted({m for m in measured if not tag.lstrip("v").startswith(m)})
+    assert not unmoved, (
+        f"this file states what the wrapper does for {unmoved} while the build fetches "
+        f"{tag}: those sentences quote one version's own help list, so a new tag has to be "
+        "read before the sentence is kept")
+
+
