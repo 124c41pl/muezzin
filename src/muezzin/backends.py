@@ -1678,6 +1678,28 @@ def local_ip(peer: str | None = None) -> str:
         s.close()
 
 
+# How long a look at the network is willing to wait, named here instead of written into
+# an expression, because six sentences restate these waits as prose for a reader: two in
+# docs/HOW-IT-WORKS.md (:40 and :816), two in web.py (:1736 and :1781), one in the page's
+# own script at page.py:1483 and one in a scan test's docstring. Those sentences and these
+# numbers were written to mean the same thing and nothing joined them, so
+# tests/test_docs.py pairs each sentence with the wait it is describing, and a moved wait
+# has to move the sentence with it.
+#
+# The two are different because the two callers are: a scan of the whole network browses
+# two service types, is asked once, and is cached, so each round gets five seconds and
+# the scan is the ten the documents state. A playback looks one name up and pays for
+# both of its looks out of the lead time a call is given before a prayer, so the first
+# round is the shorter one and only the rescan is generous.
+SCAN_SECONDS = 5.0        # one round of mDNS per service type, in a whole-network scan
+FIRST_LOOK_SECONDS = 4.0  # the first time find_cast asks for one name
+SECOND_LOOK_SECONDS = 9.0  # the rescan, which is the 9 seconds the document states
+
+# The two discovery helpers below keep their own 4.0 for a caller that names no timeout,
+# which is what `muezzin devices --timeout` arrives with. They are not this 4.0 by
+# agreement; find_cast has always named its own figures.
+
+
 def browse_service(service_type: str, timeout: float = 4.0) -> list[dict]:
     """One mDNS query round for a service type; returns the raw records."""
     from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
@@ -1817,7 +1839,7 @@ def attach_group_members(groups: list[dict], claims: dict[str, set[str]],
     return out
 
 
-def scan_speakers(timeout: float = 5.0, ask_members: bool = True) -> dict:
+def scan_speakers(timeout: float = SCAN_SECONDS, ask_members: bool = True) -> dict:
     """One look at what can make sound on this network, groups unpacked.
 
     Discovery is not cached here on purpose: a speaker that was switched off, a
@@ -1857,7 +1879,7 @@ def find_cast(target: str, tries: int = 2) -> tuple[Optional[dict], list[dict]]:
     """
     seen: list[dict] = []
     for attempt in range(tries):
-        seen = discover_cast(4.0 if attempt == 0 else 9.0)
+        seen = discover_cast(FIRST_LOOK_SECONDS if attempt == 0 else SECOND_LOOK_SECONDS)
         dev = next((d for d in seen if d["name"] == target), None)
         if dev is not None:
             return dev, seen

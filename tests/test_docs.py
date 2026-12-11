@@ -501,3 +501,188 @@ def test_the_size_guard_catches_the_count_that_was_actually_written_there():
     assert not MEASURED_ON.search(line), ("the line this guard exists for now carries a "
                                           "timestamp, so the guard would let it through")
 
+
+# The seconds a document spends on a speaker scan, however they are written: the figure a
+# whole scan is worth and the figure one rescan is worth are the same kind of sentence, and
+# both state how long a piece of this program waits for a network that is not answering.
+SCAN_FIGURE = re.compile(r"(?i)\b(\w+) seconds? of (?:mDNS|broadcasts)\b")
+RESCAN_FIGURE = re.compile(r"(?i)\brescans for (\w+) seconds? before telling you a "
+                           r"speaker is gone\b")
+
+# Spelled-out figures, because prose writes "ten seconds" where the code writes 5.0.
+NUMBER_WORDS = {"four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+                "nineteen": 19, "twenty": 20}
+
+
+def _figure(word: str, where: str) -> int:
+    """A figure a sentence writes as a word, or as digits."""
+    word = word.lower()
+    if word.isdigit():
+        return int(word)
+    assert word in NUMBER_WORDS, (f"{where} says {word!r}, a number this test cannot read: "
+                                  "count the wait out of the code and add the word here only "
+                                  "if the code agrees with it")
+    return NUMBER_WORDS[word]
+
+
+def _scan_claims(text: str, where: str):
+    """Every sentence in this file that states how long a look at the network takes.
+
+    Which look the figure belongs to is read off the words around it, not off the number:
+    "of mDNS" or "of broadcasts" is a whole scan, and "rescans ... before telling you a
+    speaker is gone" is the second time a playback asks for one name. Both waits are
+    seconds and both are small, so the words are the only thing keeping a figure attached
+    to the wait it came from, and that crossing is what this guard is for.
+
+    The file is read onto one line first, because these documents wrap at 90 columns and
+    the number and the noun it belongs to land on opposite sides of a break, and the break
+    in a comment - in the page's own script, and in a markdown heading - puts a marker
+    where the sentence's next word goes.
+    """
+    flat = " ".join(text.split())
+    flat = re.sub(r"(?://|#)\s+", "", flat)
+    found = [("scan", _figure(m.group(1), where), m.group(0))
+             for m in SCAN_FIGURE.finditer(flat)]
+    found += [("rescan", _figure(m.group(1), where), m.group(0))
+              for m in RESCAN_FIGURE.finditer(flat)]
+    return found
+
+
+def _code_waits():
+    """What the code waits for each look, in whole seconds, measured out of backends.py.
+
+    A whole-network scan browses one service type per `browse_service` call and passes
+    its own default to each of them, so the count of those calls is the number of rounds
+    the scan pays for.
+    """
+    from muezzin import backends
+
+    source = (REPO / "src" / "muezzin" / "backends.py").read_text(encoding="utf-8")
+    rounds = re.findall(r'browse_service\("([^"]+)"', source)
+    assert rounds, ("nothing in backends.py browses a service type by name, so the seconds "
+                    "these documents state cannot be measured out of the code")
+    whole = backends.SCAN_SECONDS * len(rounds)
+    rescan = backends.SECOND_LOOK_SECONDS
+    assert whole == int(whole) and rescan == int(rescan), (
+        f"the code now waits {whole} s for a scan and {rescan} s for a rescan, and every "
+        "published sentence states whole seconds; write the documents out again before this "
+        "test can read them")
+    return {"scan": int(whole), "rescan": int(rescan)}, len(rounds)
+
+
+def _spelled_out(value: int) -> str:
+    """The word for a figure, so a fixture can be written the way prose writes it."""
+    for word, number in NUMBER_WORDS.items():
+        if number == value:
+            return word
+    raise AssertionError(f"this test cannot spell {value}; add the word only if a sentence "
+                         "in this tree would ever say it")
+
+
+def _scan_figure_verdicts(text: str, where: str, waits) -> list:
+    """Every scan figure in this file that disagrees with what the code waits."""
+    return [f'{where}: "{said}" says {figure} seconds, the code waits {waits[kind]}'
+            for kind, figure, said in _scan_claims(text, where)
+            if figure != waits[kind]]
+
+
+def test_the_scan_seconds_the_documents_state_are_the_ones_the_code_waits():
+    """Four documents and one docstring tell a reader how long a look at the network
+    takes, in seconds, and until today none of those seconds came from anywhere.
+
+    Measured out of the code on 2026-12-11: `scan_speakers` carries a 5.0 s default and
+    hands it to both discovery helpers, one round of mDNS each, so a scan is two rounds of
+    five before a single HTTPS round trip has started; `find_cast`, which is what a
+    playback runs when it looks one name up, gives 4.0 s to its first look and 9.0 s to its
+    second. Those two figures are restated six times - HOW-IT-WORKS.md:40 and :816,
+    web.py:1736 and :1781, page.py:1483 and the docstring of a scan test - and the 9 sat
+    inside a conditional expression with nothing near it.
+
+    So a reader is told the program is patient in figures, and the patience is a number
+    nobody holds. Move the rescan - a slower call to get out of, a shorter lead time - and
+    every one of those sentences goes on promising a patience no build ships, which is the
+    same class of finding as the size caps above: a published figure detached from its
+    constant. Read the other way, `scan_speakers`' default is what the scan's figure is:
+    add a third service type to the scan and that sentence quietly becomes wrong.
+
+    The figures are therefore computed from the code here, for both looks, and every
+    sentence in the tree that states one has to agree with the wait it names. The words
+    around the number are part of the check on purpose: today the two waits are 10 and 9,
+    and a sentence that keeps its seconds and loses which look they belonged to is the
+    fault, not a difference of one."""
+    from muezzin import backends
+
+    waits, rounds = _code_waits()
+    assert backends.SECOND_LOOK_SECONDS > backends.FIRST_LOOK_SECONDS, (
+        "find_cast calls its second look the longer one and it is not longer now, so the "
+        "sentence telling a reader muezzin is patient before it says a speaker is gone is "
+        "describing a wait the code stopped making")
+
+    told, bad = set(), []
+    for path, rel in _hand_written():
+        name = rel.as_posix()
+        text = path.read_text(encoding="utf-8")
+        for kind, _, _ in _scan_claims(text, name):
+            told.add(kind)
+        bad += _scan_figure_verdicts(text, name, waits)
+    assert not bad, ("a stated scan time disagrees with the wait it describes "
+                     f"({rounds} rounds of {backends.SCAN_SECONDS} s make the scan's "
+                     f"{waits['scan']} s, and the rescan is {waits['rescan']} s):\n"
+                     + "\n".join(bad))
+    assert told == {"scan", "rescan"}, (
+        f"these files now state {sorted(told) or 'nothing'} about how long a look at the "
+        "network takes, so the sentence that joins a figure to the wait it names has gone "
+        "out of the documents and the figure has stopped being checkable")
+
+
+def test_the_scan_guard_catches_a_figure_taken_from_the_other_look():
+    """The crossing this guard exists for, rebuilt from pieces so this file does not match
+    its own patterns. The sentence keeps its shape, keeps its noun and keeps the word
+    "seconds"; the only thing wrong with it is that it borrows the first look of a
+    playback, which is a different wait than the rescan the sentence is describing.
+
+    The second half is the looser version of the same mistake: a figure that has come
+    loose from its sentence entirely and is now describing a whole scan of the network."""
+    from muezzin import backends
+
+    waits, _ = _code_waits()
+    first = str(int(backends.FIRST_LOOK_SECONDS))
+    assert int(first) != waits["rescan"], \
+        "the two looks are the same length now, so there is no crossing left to catch"
+    sentence = "which is why muezzin rescans for " + first + " seconds before telling you " \
+               "a speaker is gone"
+    claims = _scan_claims(sentence, "docs/HOW-IT-WORKS.md")
+    assert [kind for kind, _, _ in claims] == ["rescan"], \
+        f"the rebuilt sentence no longer reads as a rescan: {claims}"
+    verdicts = _scan_figure_verdicts(sentence, "docs/HOW-IT-WORKS.md", waits)
+    assert len(verdicts) == 1, f"the borrowed figure was not caught: {verdicts}"
+
+    loose = "One is " + first + " seconds of mDNS and a few HTTPS round trips"
+    assert _scan_figure_verdicts(loose, "docs/HOW-IT-WORKS.md", waits), \
+        "a whole scan stated at the first look's shorter figure now reads as true"
+
+
+def test_the_scan_pairing_moves_with_the_wait_it_is_paired_to():
+    """A guard that only ever accepts 9 and 10 is a ban on two numbers, not a pairing. So
+    the same sentences are handed a wait the code does not have today - in digits, and
+    spelled out the way prose spells it - and each one is accepted, and then refused again
+    the moment the wait behind it is put back where the code keeps it. What moved is the
+    wait, and nothing else."""
+    today, _ = _code_waits()
+    moved = dict(today, rescan=today["rescan"] + 3)
+    sentence = "muezzin rescans for " + str(moved["rescan"]) + " seconds before telling you " \
+               "a speaker is gone"
+    assert not _scan_figure_verdicts(sentence, "fixture", moved), \
+        "the sentence and the wait agree and the guard still refused it"
+    assert _scan_figure_verdicts(sentence, "fixture", today), \
+        "the moved figure reads as today's wait, so this fixture proves nothing"
+
+    wider = dict(today, scan=today["scan"] + 5)      # a longer round, or a third service
+    word = _spelled_out(wider["scan"])
+    spelled = "One is " + word[:3] + word[3:] + " seconds of broadcasts and a few rounds"
+    assert not _scan_figure_verdicts(spelled, "fixture", wider), \
+        "a scan spelled out in words and agreeing with the wait was still refused"
+    assert _scan_figure_verdicts(spelled, "fixture", today), \
+        "the same sentence reads as today's scan, so it is the figure being checked here"
