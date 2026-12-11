@@ -1592,3 +1592,109 @@ def test_the_wrapper_the_build_fetches_is_the_one_the_page_says_was_read():
         "read before the sentence is kept")
 
 
+def test_the_two_ways_onto_windows_open_and_close_the_same_two_rules():
+    """Two ways put this daemon on a Windows machine: the setup program, and the script a
+    person runs from the folder build.ps1 assembled. Each puts up its own pair of allow
+    rules, through a different Windows API, and a third script is meant to be able to take
+    either pair down. Nothing joined the three. Rename a rule on one path and the other
+    path keeps the old name, and what follows is quiet: two machines running the same
+    release stand behind different rules, the line SECURITY.md:100 tells a person to read
+    back answers "No rules match the specified criteria", and the uninstall that comes
+    later leaves an allow rule open to the whole local subnet on a machine where nobody
+    wrote down that it is there.
+
+    The three files have to agree on more than the names. The names have to add up to the
+    two rules the documents describe; the rules have to stay inbound, permissive and scoped
+    to the local subnet, which is what a household machine was measured printing; and both
+    paths have to key the rules to the same file in the same folder. That last one is what
+    makes a disagreement between the paths fatal rather than untidy, because a rule keyed
+    to a path nothing installs matches nothing: it is invisible to the command that reads
+    the rules back and it is not the rule the uninstall looks for. The ports the script's
+    rules name come out of the code rather than out of the other script, since the setup
+    program's rules name no port at all.
+
+    One difference is recorded here rather than closed: the setup program's rules
+    (muezzin-setup.iss:1500 and :1502) key on the exe and leave the port out, while
+    install.ps1 (:75-84) keys on the exe and one port each. The last assert is the tripwire
+    that keeps that sentence from going stale, and it asks to be rewritten along with the
+    paragraph above if somebody closes the difference on a machine that can print the rule
+    back."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8")
+    remove = (PACKAGING / "uninstall.ps1").read_text(encoding="utf-8")
+
+    specs = dict(re.findall(r'@\{ name = "([^"]+)"; port = (\d+) \}', install))
+    assert specs, "install.ps1 no longer spells out the rules it puts up"
+    up = set(re.findall(r'add rule name=""([^"]+)""', setup))
+    assert up, "the setup program opens nothing through the firewall"
+    down = set()
+    for line in remove.splitlines():
+        if "-DisplayName" in line:
+            down.update(re.findall(r'"([^"]+)"', line))
+    assert down, "uninstall.ps1 takes no firewall rule down"
+
+    assert set(specs) == up == down, (
+        f"the paths in and out of the firewall no longer name the same pair: install.ps1 "
+        f"{sorted(specs)}, the setup program {sorted(up)}, uninstall.ps1 {sorted(down)}")
+    assert len(up) == 2, (
+        f"{sorted(up)}: the pair is the page and the recordings, one rule each, which is "
+        "what both documents describe and what both install paths promise")
+
+    panel = inspect.signature(web.WebPanel.__init__).parameters["port"].default
+    serves = inspect.signature(media.MediaServer.__init__).parameters["port"].default
+    dialled = {int(p) for p in specs.values()}
+    assert dialled == {int(panel), int(serves)}, (
+        f"install.ps1 opens {sorted(dialled)} through the firewall, while a daemon nobody "
+        f"tells stands on {panel} for the page and {serves} for the recordings")
+
+    adds = [ln for ln in setup.splitlines() if "firewall add rule" in ln]
+    assert len(adds) == 2, (
+        f"{len(adds)} lines in the setup program add a firewall rule, where the documents "
+        "describe two")
+    widened = [ln.strip()[:70] for ln in adds
+               if not all(w in ln for w in ("dir=in", "action=allow", "profile=any",
+                                           "remoteip=localsubnet"))]
+    assert not widened, (
+        "a setup rule stopped saying it is inbound, permissive and limited to the local "
+        f"subnet, which is what SECURITY.md describes and what the household machine "
+        f"printed back: {widened}")
+
+    # Written across three lines with backticks, so the statement goes back onto one line
+    # before the words that scope it can be read off it.
+    joined = re.sub(r"`\r?\n\s*", " ", install)
+    assert "New-NetFirewallRule" in joined, "install.ps1 creates no firewall rule"
+    at = joined.index("New-NetFirewallRule")
+    block = joined[at:joined.index("\n", at)]
+    narrowed = [w for w in ("-Direction Inbound", "-Action Allow", "-Profile Any",
+                            "-RemoteAddress LocalSubnet", "-Program") if w not in block]
+    assert not narrowed, (
+        f"the manual install's rule stopped saying {narrowed}: the script and the setup "
+        "program are one promise about how far the house is open, spelled twice")
+
+    keyed = re.findall(r'program=""\{app\}\\([^"]+)""', setup)
+    assert len(keyed) == len(adds), (
+        f"{len(keyed)} of the {len(adds)} setup rules are keyed to a program path, and a "
+        "rule keyed to anything else cannot be traced back to what opened it")
+    into = re.search(r"DefaultDirName=\{autopf\}\\([A-Za-z0-9_-]+)", setup)
+    hand_dir = re.search(r'\$installDir = Join-Path \$\{env:ProgramFiles\} "([^"]+)"',
+                         install)
+    hand_exe = re.findall(r'\$appExe = Join-Path \$installDir "([^"]+)"', install)
+    svc_dir = re.search(r'\$svcExe = Join-Path \$\{env:ProgramFiles\} "([^\\"]+)\\', remove)
+    assert into and hand_dir and hand_exe and svc_dir, (
+        "one of the two install paths stopped saying which folder the exe goes in, and "
+        "both firewall rules are keyed to that folder")
+    assert set(keyed) == set(hand_exe) == {"muezzin.exe"}, (
+        f"the setup rules key on {sorted(set(keyed))} and the script's rules on "
+        f"{sorted(hand_exe)}: two spellings, one exe")
+    assert into.group(1) == hand_dir.group(1) == svc_dir.group(1), (
+        f"the setup program fills {into.group(1)}, install.ps1 keys its rules to "
+        f"{hand_dir.group(1)} and uninstall.ps1 looks in {svc_dir.group(1)}: a rule keyed "
+        "to a folder nothing installs into matches nothing and cannot be taken down")
+
+    named_port = [ln.strip()[:70] for ln in adds if "localport" in ln.lower()]
+    assert not named_port, (
+        f"the setup program's rules name a port now ({named_port}), which closes the one "
+        "difference the paragraph above records: rewrite that paragraph and this assert "
+        "together")
+
+
