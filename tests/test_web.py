@@ -2445,6 +2445,30 @@ def test_a_speaker_level_lands_in_the_profile_where_the_backend_reads_it(one_spe
         "a speaker asked to be silent has to be asked to be silent"
 
 
+def test_the_level_sentence_quotes_the_number_the_daemon_wrote(one_speaker_one_computer):
+    """The slider's press kept the daemon's answer in a name and then never read it again:
+    the sentence under the outputs card said the percentage the page had just sent, while the
+    number the next call plays at is the one the daemon wrote into the profile. The pairing
+    looked finished from the other side - that same `volume` field is read back by the test
+    above, and the rename press a few lines further down in the same script answers out of
+    its reply - so one side of it existed on paper and the other did not exist in the page.
+
+    Nothing here runs the page's JavaScript, so the guard is the shape of the press: the
+    reply is kept, the sentence is built out of the kept reply, and the percentage the page
+    guessed is left to the tag that answers the press before the write has come back."""
+    web, _, _ = one_speaker_one_computer
+    _, html = call(web.port, "/", raw=True)
+    script = html.split("<script>", 1)[1]
+    press = script[script.index("querySelectorAll('[data-level]')"):
+                   script.index("querySelectorAll('[data-room]')")]
+    assert "vol=await api('/api/output/volume'" in press, \
+        "the level press throws the daemon's answer away instead of keeping it to say anything with"
+    assert "Math.round(vol.volume*100)+'% of its own scale" in press, \
+        "the level sentence no longer says the number the daemon wrote into the profile"
+    assert "pct+'% of its own scale" not in press, \
+        "the level sentence went back to quoting the number the page sent rather than the one it asked for"
+
+
 def test_a_level_can_be_put_back_to_not_saying_anything(one_speaker_one_computer):
     """`volume: 0.5` and no `volume:` at all do the same thing today, but they are not
     the same sentence: one is this household's decision and the other is whatever the

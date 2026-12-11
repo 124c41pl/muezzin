@@ -839,11 +839,16 @@ function render(){
  // Measured on a real LAN, a level aimed at a group's own receiver moves a number inside it
  // that the speakers behind it ignore, so muezzin asks every room inside over a connection of
  // that room's own and hands each one back to its own level when the call ends.
+ // The number in the sentence is the one the daemon wrote into the profile, not the one the
+ // slider was holding when the press happened: the tag beside the slider answers the press at
+ // once with what was under the finger, and the line underneath says what the profile now
+ // says, which is the number the next call plays at. The rename press already answers out of
+ // its reply, and this one had a name holding the reply with nothing ever reading it.
  document.querySelectorAll('[data-level]').forEach(s=>s.onchange=()=>{ const out=s.dataset.level,
   level=Number(s.value), pct=Math.round(level*100); let vol=null;
   s.closest('td').querySelector('.tag').textContent=pct+'%';
   act(async()=>{ vol=await api('/api/output/volume',{name:out,volume:level}); },
-   ()=>say(out+' will come out at '+pct+'% of its own scale, a test included','ok')); });
+   ()=>say(out+' will come out at '+Math.round(vol.volume*100)+'% of its own scale, a test included','ok')); });
  // A room's slider writes one members: line under the group's output: that room is asked for
  // that number while a call plays, over a connection of its own, and goes back to wherever its
  // owner had left it the moment the call ends. Leaving the room - taking its line out - is the
