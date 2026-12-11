@@ -90,4 +90,4 @@ $lan = (Get-NetIPAddress -AddressFamily IPv4 |
         Select-Object -First 1).IPAddress
 Write-Host ""
 Write-Host "service installed. The page answers at http://${lan}:8020 from anything on this network." -ForegroundColor Green
-Write-Host "the log lives in this folder (out.log / err.log), rolled by size."
+Write-Host "service logs (out.log / err.log / wrapper.log) land in $(Join-Path $data 'logs'), rolled by size."

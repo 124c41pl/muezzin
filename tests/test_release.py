@@ -2156,6 +2156,71 @@ def test_the_profile_the_service_reads_is_the_one_the_installer_writes():
         "and take the one the household actually has")
 
 
+def test_the_install_script_tells_you_where_the_logs_landed():
+    r"""`install.ps1` ends by telling a person what to dial and where to look if the page
+    never answers, and the second half of that sentence used to read "the log lives in this
+    folder (out.log / err.log)". Both halves of that were wrong in the same direction: the
+    script is run from the assembled build folder, which its own header at :1-2 says is the
+    one `build.ps1` printed and which is neither folder the service ever wrote a log into, and
+    the shipped definition has sent its logs elsewhere since the move recorded at
+    muezzin-service.xml:52-70 - `<logpath>` at :71 names one folder, and the UAT preamble at
+    docs/UAT-CHECKLIST.md:137-140 says the wrapper file and "the two log files beside it" are
+    in `%ProgramData%\muezzin\logs` from `r20` on. The installer agrees in two places,
+    muezzin-setup.iss:296 and :1474. A tester who believed the old sentence would open the
+    program folder, the one the uninstall sweep has already emptied by design - the guard at
+    :357-367 exists precisely so that sweep does not reach into the logs folder - and find
+    nothing there, on a build whose daemon had been writing for weeks a few directories away.
+
+    So the folder in that sentence is compared with the folder in the definition rather than
+    with a string copied in here: the script builds the household folder at :24 and is
+    required to compose the log folder out of it, which is what keeps the sentence honest if
+    someone renames the folder, and the three stream names it offers have to be the three the
+    uninstall sweep waits for. The old wording is not merely banned as a phrase; the sentence
+    may not point at the install folder either, because that is the specific wrong answer this
+    one was."""
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8")
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8-sig")
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+
+    logpath = re.search(r"(?m)^\s*<logpath>([^<]*)</logpath>$", xml)
+    assert logpath, "the shipped definition no longer names one folder for its logs"
+    folder = logpath.group(1).strip()
+    assert folder.upper().startswith("%PROGRAMDATA%\\"), (
+        f"the definition sends its logs to {folder!r}, outside the household folder, while "
+        "the installer and the checklist both describe them as sitting under it")
+    under_programdata = folder[len("%ProgramData%\\"):].lower()
+
+    made = re.search(r'\$data\s*=\s*Join-Path\s+\$env:ProgramData\s+"([^"]+)"', install)
+    composed = re.search(r"\$\(Join-Path\s+\$data\s+'([^']+)'\)", install)
+    assert made and composed, (
+        "install.ps1 no longer builds the log folder out of the household folder it already "
+        f"made - the definition names {folder!r}, and a sentence that spells a path out by "
+        "hand is a sentence that cannot follow a rename")
+    assert (made.group(1) + "\\" + composed.group(1)).lower() == under_programdata, (
+        f"install.ps1 sends a reader to {made.group(1)}\\{composed.group(1)} while the "
+        f"definition writes its logs to {folder}: the one line a stuck install is told to "
+        "read would name a folder nothing has ever written in")
+
+    spoken = [line for line in install.splitlines()
+              if "Write-Host" in line and "log" in line.lower()]
+    assert spoken, "install.ps1 no longer tells the person installing where to look for logs"
+    said = " ".join(spoken)
+    pointing_away = "this folder" in said or "$installDir" in said or "Program Files" in said
+    assert not pointing_away, (
+        "install.ps1 points at the folder it runs from or the folder the exe lives in: the "
+        "logs have been out of both since the definition grew a logpath, and the program "
+        "folder is the one the uninstall sweep clears on purpose")
+
+    names_line = r"(?m)^\s*names\[\d+\] := '[A-Za-z0-9_-]+\.([a-z]+)\.log';"
+    streams = set(re.findall(names_line, setup))
+    assert streams, "the installer no longer names the streams it waits for by name"
+    missing = {s + ".log" for s in streams} - set(re.findall(r"([a-z]+\.log)", said))
+    assert not missing, (
+        f"the sweep waits for {sorted(streams)} streams and the sentence offers everything "
+        f"except {sorted(missing)}: the one a service that never started usually needs is the "
+        "wrapper log, which is the file that records that WinSW could not launch the daemon")
+
+
 def test_the_shipped_commands_leave_the_panel_port_to_the_environment():
     """Three files argue the same rule about the port the page answers on, in three shapes:
     the Dockerfile at :62-66, docker-compose.yml at :34-40 and the service definition at
