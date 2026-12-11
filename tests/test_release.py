@@ -1585,6 +1585,50 @@ def test_no_one_is_told_to_ask_the_wrapper_for_a_verb_it_does_not_have():
         "page where the claim used to be, and the story has to survive in both")
 
 
+def test_the_definition_this_installer_ships_names_no_account_of_its_own():
+    r"""The service definition in this repository is the pristine one: the setup copies it
+    over whatever is on disk and then, in `ssPostInstall`, writes an account into the copy if
+    the person installing named one or a previous install had one. That order only works
+    because the shipped file asks for nobody. `PutServiceAccount` at :457-499 does not remove
+    an account before adding one - it finds `</service>` and inserts in front of it - so a
+    definition that arrived with a `<serviceaccount>` element would end up with two, and
+    which one WinSW obeyed would be a property of that parser rather than of this installer.
+    The log line the setup writes on that path, "the service will run as ..." at :1234, and
+    the fallback at :1248 that says it is on the Windows default, would then be describing an
+    account the file did not agree with - and the installer's own comment at :1195-1196 says
+    plainly that it ships a definition "which names no account and so runs as the Windows
+    default".
+
+    No test had ever opened the file to check that. The word does not appear in it at all,
+    even in its comments, which matters as much as the element: a commented-out example of
+    the account block is how a fixed log-on would creep back in, read as documentation and
+    uncommented by whoever needed one, and the file ships to every machine. The installer's
+    half of the pair is checked too, so the sentence and the file can only drift together."""
+    definition = PACKAGING / "muezzin-service.xml"
+    text = definition.read_text(encoding="utf-8-sig")
+    root = ET.fromstring(definition.read_bytes())
+
+    assert not [c.tag for c in root.iter() if c.tag == "serviceaccount"], (
+        "the shipped definition names an account to run as: this installer only ever inserts "
+        "a block in front of </service>, so the file would end up with two and the choice of "
+        "which one wins would belong to WinSW rather than to whoever installed the program")
+    assert "serviceaccount" not in text.lower(), (
+        "the shipped definition mentions an account block even in prose: on a machine where "
+        "the service runs as a named local account, an example in the file it reads is a "
+        "fixed log-on one keystroke away")
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    assert "names no account" in setup, (
+        "the installer no longer says the definition it ships names no account, and that "
+        "sentence is the only place this fact is written down where a reader will meet it")
+    write = re.search(r"function PutServiceAccount.*?\r?\nend;", setup, re.S)
+    assert write and "'<serviceaccount>'" not in write.group(0), (
+        "PutServiceAccount now looks for an existing account block: the insert is meant to be "
+        "the only edit it makes, and the search is what CarryAccountBlock does for a "
+        "different reason - if both start splicing, an upgrade can end up with two blocks in "
+        "one file and no log line that says which one is live")
+
+
 def test_the_setup_section_keeps_every_comment_off_its_lines():
     r"""The header of this installer ends with a note written by whoever found it the
     hard way: "The first version of this file carried a trailing comment on a [Setup] line
