@@ -1240,8 +1240,15 @@ Three tiers, and `tests/` is where the interesting ones live:
 
 ```bash
 python tests/crosscheck.py       # needs `pip install -e .[dev]`
-pytest -q                        # 650 tests
+pytest -q                        # engine, config, scheduler, box protocol, the
+                                 # page, the packaging files, and the editor that
+                                 # keeps a file's comments
 ```
+
+No count of the suite is written here on purpose. The suite grows with every
+finding this project lands, so a size stated as a standing fact is the first line
+in this section to go stale; the readings that were actually taken are recorded,
+with the moment they were taken, in the UAT ledger.
 
 CI runs the suite and the oracle on ubuntu, windows and macOS, on Python 3.10 and
 3.12. Three operating systems because the one part of this program that is

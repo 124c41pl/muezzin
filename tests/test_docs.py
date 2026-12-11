@@ -365,3 +365,74 @@ def test_the_environment_knobs_are_the_names_the_program_reaches_for():
     assert not undocumented, ("the program reads these and the profile's own document never "
                               "offers them: " + ", ".join(undocumented))
 
+
+# A count of the suite, and the moment it was taken. The two belong together or the
+# number is a story: "650 tests" reads as a fact about the program, and the next test
+# anyone writes makes it false.
+SUITE_SIZE = re.compile(r"(?i)\b\d[\d,]{1,6}\s+(tests?|passed|failing|skipped)\b")
+
+# A line that says when it was read. A date, or a clock time: the ledger quotes
+# consoles, and a console prints the time it printed at.
+MEASURED_ON = re.compile(r"20\d\d-\d\d-\d\d|\b\d{1,2}:\d{2}(:\d{2})?\b")
+
+
+def _published_prose():
+    """The documents a person reads, not the code a machine runs.
+
+    A count in a code comment is a note about how many tests carry one claim, which is
+    a different thing: it moves together with the tests it is describing, and the file
+    describing them lands in the same commit. A count in a document is a claim about
+    the project's size, addressed to whoever has not seen the project lately.
+
+    The folder holding the recordings is a folder of recordings to the walker in this
+    file, so it yields nothing at all for that folder. Its one tracked text file is
+    published prose, and the mailbox guard at the top of this file already reads it as
+    one, so this walk picks that file back up and leaves the recordings alone.
+    """
+    for path, rel in _hand_written():
+        if path.suffix.lower() in {".md", ".yml"}:
+            yield path, rel
+    media_readme = REPO / "media" / "README.md"
+    if media_readme.is_file():
+        yield media_readme, media_readme.relative_to(REPO)
+
+
+def test_a_suite_size_is_never_printed_without_the_reading_it_came_from():
+    """Every other number published here is a claim about behaviour, and it goes wrong
+    the day the behaviour changes. A suite size is the one number that goes wrong by
+    itself: it is false the moment anyone adds a test, which is to say the next commit
+    anyone makes.
+
+    The section telling a developer how to check the engine carried `# 650 tests` for
+    that long. Measured on 2026-12-11 the suite read 704 passed and 2 skipped, 54
+    readings past what the section printed as standing fact, and nothing in the tree
+    could tell the person reading it that the number was a leftover rather than a
+    measurement.
+
+    The UAT ledger is the opposite case and stays as it is: it is a record of sittings,
+    and every size in it names the moment that suite was run, which is why the rule is
+    not "no counts in documents" but "a count travels with the reading it came from".
+    A dated reading stays true forever; an undated one starts decaying immediately.
+    """
+    undated = []
+    for path, rel in _published_prose():
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for hit in SUITE_SIZE.finditer(line):
+                if not MEASURED_ON.search(line):
+                    undated.append(f"{rel.as_posix()}:{n}: {hit.group(0)!r}")
+    assert not undated, ("a suite size stated as a standing fact, with no reading attached "
+                         "to say when it was taken:\n" + "\n".join(undated))
+
+
+def test_the_size_guard_catches_the_count_that_was_actually_written_there():
+    """A guard that passes on the fixed file has to be shown to have caught the line it
+    was written for, or it is only as specific as the fix it was handed. This is the
+    line that was in docs/HOW-IT-WORKS.md, rebuilt from pieces so this file does not
+    match its own pattern."""
+    line = "pytest -q                        # " + "65" + "0 tests"
+    hit = SUITE_SIZE.search(line)
+    assert hit, "the count this project published no longer trips the size pattern"
+    assert hit.group(0) == "650" + " tests"
+    assert not MEASURED_ON.search(line), ("the line this guard exists for now carries a "
+                                          "timestamp, so the guard would let it through")
+
