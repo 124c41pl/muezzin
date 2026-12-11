@@ -977,6 +977,39 @@ def test_a_room_that_never_said_its_own_level_says_so(tmp_path, monkeypatch, cap
     assert "left at 0.4" in caplog.text
 
 
+def test_the_rooms_are_asked_at_the_same_time_and_not_one_after_another():
+    """`_ask_all` states that four rooms asked one after another is four seconds of an
+    adhan's lead spent on nothing, and that asked together they cost one round trip.
+    Nothing in this file made that true: every fake speaker here answers the moment it is
+    asked, so a serial loop - or a pool capped below the number of rooms on the LAN - would
+    pass every test above while quietly taking seconds off the lead the adhan is given,
+    which is the difference between a call that lands on the minute and one that lands
+    after it.
+
+    So the rooms answer only if all four were asked at once: a barrier that trips when all
+    four arrive, with a timeout far shorter than the deadline handed to `_ask_all`. Asked
+    together the barrier trips immediately and every answer comes back. Asked one after
+    another, or with two of the four left out of the pool, the room that got asked gives up
+    waiting, the barrier breaks, and nothing at all is answered - which is what the
+    sentence says it would cost, measured instead of asserted.
+
+    A pool larger than the number of rooms stays acceptable: the claim is that every room
+    is asked at once, not that the pool is exactly its size."""
+    import threading
+
+    asked = threading.Barrier(4, timeout=1.0)
+
+    def answer_together(room):
+        asked.wait()
+        return f"{room} at 0.4"
+
+    rooms = ("kitchen", "office", "bedroom", "hall")
+    answers = backends._ask_all(list(rooms), answer_together, 3.0)
+    assert answers == [f"{room} at 0.4" for room in rooms], (
+        "not every room was asked at the same time, so the round trip this file's "
+        f"sentences count is not one round trip: {answers}")
+
+
 def test_a_room_that_answers_nothing_does_not_hold_up_the_adhan(tmp_path, monkeypatch, caplog):
     """A switched-off speaker is a normal thing on a LAN. It stays at whatever level it
     is at, the log names it, and the adhan goes out on the rooms that are there - which
