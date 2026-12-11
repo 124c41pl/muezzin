@@ -1384,3 +1384,57 @@ def test_the_setup_section_keeps_every_comment_off_its_lines():
         "the next editor has nothing left to learn from"
 
 
+def test_the_build_page_promises_no_number_of_its_own():
+    """This page has two kinds of text in it, and they fail in opposite directions.
+
+    The Build it block shows the two commands and names the file each one makes. The
+    number in that name is not the page's to hold: the paragraph two lines under the
+    block says the version comes out of `pyproject.toml`, and `build.ps1` reads it from
+    there. The block still read `muezzin-0.1.6-setup.exe` after the project moved to
+    0.2.0, so anyone following it expected a setup file for a build that can no longer be
+    made, and the same stale figure sat in the sentence about what the bottom of the panel
+    prints - the one question the whole candidate machinery exists to make answerable. So
+    the block says `<version>`, which is what the prose under it had been doing all along,
+    and it holds no x.y.z at all: pasting today's number in would leave exactly the
+    original fault, only fresher.
+
+    "What has actually been run here" is the other kind. It records a Windows 11 pass
+    against 0.1.6 and its eighth candidate - four mentions of the number, three of the
+    candidate - and those have to stay as written: syncing a record to the current version
+    turns a real observation into a description of a build nobody ran. Both halves are
+    checked because the tempting repair for one is the fault in the other."""
+    page = (PACKAGING / "README.md").read_text(encoding="utf-8")
+    build = re.search(r"(?ms)^## Build it\n(.*?)^## ", page)
+    record = re.search(r"(?ms)^## What has actually been run here.*?\n(.*?)^## ", page)
+    assert build and record, \
+        "the build page no longer has a Build it section followed by a record of what was " \
+        "run, and those two sections are read differently on purpose"
+
+    baked = re.findall(r"\b\d+\.\d+\.\d+\b", build.group(1))
+    assert not baked, (
+        f"the Build it block names {sorted(set(baked))} as its own, and the version is "
+        "build.ps1's to read out of pyproject.toml - the block carried 0.1.6 through the "
+        "bump to 0.2.0 and promised a setup file no build makes")
+
+    version = re.search(r'^version = "([^"]+)"', (HERE / "pyproject.toml").read_text(
+        encoding="utf-8"), re.M).group(1)
+    assert version not in build.group(1), \
+        f"the Build it block now carries today's number ({version}), which is how it went " \
+        "stale once already: write <version> and let the build name itself"
+
+    for promise in ("muezzin-<version>-setup.exe", "muezzin-<version>-r7-setup.exe"):
+        assert promise in build.group(1), \
+            f"the block no longer shows what its own commands make ({promise} is gone), so " \
+            "the page explains the pipeline without saying what comes out of it"
+    assert "<version>-r7 · MIT" in build.group(1), \
+        "the sentence about what the panel's bottom line prints has lost the string it " \
+        "quotes, which is the one thing a household can be asked to read back"
+
+    assert "0.1.6-r8" in record.group(1), \
+        "the record of what was run no longer names the candidate it was run against, and " \
+        "a finding with no build number attached cannot be repeated"
+    assert version not in record.group(1), \
+        f"the record has been synced to the current version ({version}): it says what was " \
+        "observed on 0.1.6-r8, and rewriting that describes a build nobody ran"
+
+

@@ -30,8 +30,8 @@ everything else `build.ps1` needs is the repo's own venv plus PyInstaller.
 
 ```powershell
 pip install -e ..\.. ; pip install pyinstaller   # once; build.ps1 finds ..\..\.venv by itself
-.\build.ps1          # the release itself: muezzin-0.1.6-setup.exe
-.\build.ps1 -RC 7    # the seventh try at it: muezzin-0.1.6-r7-setup.exe
+.\build.ps1          # the release itself: muezzin-<version>-setup.exe
+.\build.ps1 -RC 7    # the seventh try at it: muezzin-<version>-r7-setup.exe
 ```
 
 That prints one line that matters: `dist\muezzin-<version>-setup.exe`, or
@@ -43,7 +43,7 @@ a UAT report can name what it tested.
 The candidate number is not only a filename. `-RC 7` also writes
 `MUEZZIN-RELEASE.txt` next to this script, which `muezzin.spec` swallows *inside*
 the exe; `muezzin.release_version()` reads it back out, and it is what the panel's
-bottom line prints (`muezzin 0.1.6-r7 · MIT · …`) and what the daemon's first log
+bottom line prints (`muezzin <version>-r7 · MIT · …`) and what the daemon's first log
 line says. The same string goes to the installer as `/DVersion=`, so the setup
 file's name and the version Programs and Features lists are the same words the
 running machine uses about itself. That is the point: a household in another
