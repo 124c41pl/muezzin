@@ -1095,6 +1095,38 @@ def test_the_page_reaches_for_exactly_the_names_the_state_carries(panel):
         "reads it: bytes on every refresh with nobody to spend them"
 
 
+def test_the_named_blocks_of_the_answer_hold_what_the_page_reads_them_for(panel):
+    """The check above stops at the outer dict, and the weight this suite keeps turning up
+    gathers one level in: a name added to a block looks at home beside the names already
+    there, and the page can go on never asking for it. The three blocks the page addresses
+    by a fixed name - `st.method.X`, `st.location.X`, `st.today.X`, and it never holds one
+    of them in a variable, which is what makes the count exact - are checkable the same way
+    and are measured here at 4, 3 and 2 names each way.
+
+    The rows are not checked like this, and that is not an oversight: a row reaches the
+    page through a local name that comes and goes (`days`, `day`, `x`, `o`, `f`), so the
+    set of property reads is not something the page could be held to in text. Their names
+    are pinned where the damage is instead - in the tests that ask a row to print a field
+    and read it back out of the answer."""
+    web, _, _ = panel
+    _, st = call(web.port, "/api/state")
+    _, page = call(web.port, "/", raw=True)
+    script = page.split("<script>", 1)[1]
+    for block in ("method", "location", "today"):
+        read = set(re.findall(r"st\." + block + r"\.([a-zA-Z_]+)", script))
+        sent = set(st[block])
+        holes = sorted(read - sent)
+        assert not holes, \
+            "the page reads " + ", ".join(f"st.{block}.{n}" for n in holes) + " and the " \
+            "answer's " + block + " block never sends it; in JavaScript that answers " \
+            "nothing, so the line that wanted it comes out short and says nothing about why"
+        weightless = sorted(sent - read)
+        assert not weightless, \
+            "the state still puts " + ", ".join(f"{block}.{n}" for n in weightless) + \
+            " in the answer and no line of the page reads it: bytes on every refresh with " \
+            "nobody to spend them"
+
+
 
 def test_the_method_list_names_both_groups_for_what_they_are(panel):
     """A dropdown where one group is called "Not Ja'fari" makes the other group the
