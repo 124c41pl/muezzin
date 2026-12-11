@@ -4753,3 +4753,76 @@ def test_the_page_says_what_a_dim_square_means_and_how_to_ask_again(panel):
     assert "MAPTAG=''" in page, "the retry has to clear the memo that stops the asking"
 
 
+def test_the_palette_is_the_only_place_the_page_writes_a_colour_down(panel):
+    """The panel styles itself from one document, and that document opens with a palette:
+    a block of names, then rules that read them. It only stays a palette while the rules
+    do read them, and some had stopped. The deeper of the two surface colours, `--card2`,
+    was spelled out as `#0d1815` by three rules - the form controls, the notice line, the
+    busy light - each with a name sitting available a few lines above it, and the switch
+    knob wrote `#0b1411` while `--bg` named the same number. A palette the rules walk
+    around is worse than no palette at all: it promises that a colour can be changed in
+    one place while the places that repeat the number are counted by nobody.
+
+    Three names are repeated as rgba triples, and that part cannot be helped: every one of
+    them needs an alpha, and `var()` has no form that carries one. `--card` is the colour
+    the cards themselves wear, at `rgba(16,29,24,.88)`, and nothing else wears it - which
+    is why it is the single name in the palette that no `var()` reads, and why deleting it
+    as dead would have been the wrong repair: the number is on every card on the page,
+    only written as three numbers and a decimal. `#next` wears `--card2` the same way, and
+    `--bg` is the far end of both gradients and the ring a focused button throws. The
+    palette says all of that in its own comment, and the comment is pinned along with the
+    triples it names, so the palette and the alpha rules are tied rather than merely
+    agreeing today.
+
+    The switch track had the opposite fault: two rules, one for a wide window and one for
+    a phone, both wrote `#2b3f38` and no name existed for it at all. It has a name now, so
+    the two halves of one control's track change together."""
+    web, _, _ = panel
+    _, page = call(web.port, "/", raw=True)
+    style = re.search(r"(?s)<style>(.*?)</style>", page)
+    assert style, \
+        "the page no longer carries its stylesheet somewhere this can read it"
+    css = style.group(1)
+
+    root = re.search(r"(?ms)^\s*:root \{\n(?P<body>.*?)\n\s*\}", css)
+    assert root, \
+        "the palette is no longer a :root block, so there is no longer one place a colour " \
+        "is written down before it is worn"
+    declared = dict(re.findall(r"(--[a-z0-9]+)\s*:\s*(#[0-9a-fA-F]{3,8})", root.group("body")))
+    assert declared, \
+        "the palette block holds no name and a number, so there is nothing here to compare " \
+        "the rules against"
+
+    # A comment cannot wear a colour, so the counting is done with the comments taken out.
+    outside = re.sub(r"/\*.*?\*/", "", css[:root.start("body")] + css[root.end("body"):],
+                     flags=re.S)
+    for name, value in sorted(declared.items()):
+        again = outside.count(value)
+        assert not again, (
+            f"{name} is written again as {value} in {again} rule(s) outside the palette: the "
+            "name then says one thing while the number says it in more places than anyone "
+            "can count, which is what a palette exists to prevent")
+
+    read = set(re.findall(r"var\((--[a-z0-9]+)\)", outside))
+    unread = sorted(set(declared) - read)
+    assert unread == ["--card"], (
+        f"the palette's names that no rule reads are now {unread or 'none'}; only --card may "
+        "go unread, and only because an alpha rule wears its number. If that has stopped, "
+        "the name and the comment naming it go out together; if another name has gone "
+        "unread, whatever wears it has stopped reading the palette")
+
+    for who, triple in (("section", "rgba(16,29,24,.88)"), ("#next", "rgba(13,24,21,.75)")):
+        assert re.search(rf"{re.escape(who)}[^{{]*\{{[^}}]*{re.escape(triple)}", outside), \
+            (f"{triple} is no longer what {who} wears, and the palette comment names that "
+             "pairing: an alpha rule and the name for its colour have come apart")
+    assert len(re.findall(r"rgba\(11,20,17,", outside)) == 3, \
+        "--bg is worn as an rgba triple by three rules - two gradients and the ring a " \
+        "focused button throws - and the palette comment counts them; the count changed " \
+        "without the sentence changing with it"
+
+    for sentence in ("a var() cannot carry", "--card is", "the far end of both"):
+        assert sentence in css, \
+            f"the palette has lost the phrase {sentence!r}, which is the only record of " \
+            "which of its numbers the alpha rules repeat by hand"
+
+

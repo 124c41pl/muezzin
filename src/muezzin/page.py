@@ -35,10 +35,17 @@ PAGE = ("""<!doctype html>
  /* Night green and gold, over a khatam (eight-point star) lattice drawn inline as
     an SVG: a LAN panel has no internet to fetch a tile from, and a prayer page
     that only works online is a bad prayer page. */
+ /* The palette is the only place a colour is written down: a rule that repeats one of
+    these numbers as a hex has gone around the name. Three names are also repeated as
+    rgba triples, because a var() cannot carry the alpha they are needed at: --card is
+    what the cards themselves wear (section, at rgba(16,29,24,.88)), --card2 is the strip
+    the next prayer sits on (rgba(13,24,21,.75)), and --bg is the far end of both
+    gradients and the ring a focused button throws. The triples are pinned, so the palette
+    and the rules that need an alpha cannot drift apart in silence. */
  :root {
   --bg:#0b1411; --card:#101d18; --card2:#0d1815; --line:#23453a; --fg:#ece7d9;
   --dim:#94a89c; --gold:#d9ab4e; --gold2:#f0cf8c; --turq:#5cb9a8;
-  --mourn:#9fb2c0; --bad:#e8897a;
+  --mourn:#9fb2c0; --bad:#e8897a; --track:#2b3f38;
  }
  * { box-sizing:border-box }
  body { margin:0; color:var(--fg); font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif;
@@ -82,16 +89,16 @@ PAGE = ("""<!doctype html>
  button { background:#163026; color:var(--fg); border:1px solid var(--line);
   border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit }
  button:hover { border-color:var(--gold) }
- .switch { width:38px; height:20px; border-radius:10px; background:#2b3f38; position:relative;
+ .switch { width:38px; height:20px; border-radius:10px; background:var(--track); position:relative;
   cursor:pointer; border:0; padding:0 }
  .switch:after { content:""; position:absolute; top:3px; left:3px; width:14px; height:14px;
   border-radius:50%; background:var(--fg); transition:left .15s }
  .switch[aria-checked=true] { background:var(--gold) }
- .switch[aria-checked=true]:after { left:21px; background:#0b1411 }
+ .switch[aria-checked=true]:after { left:21px; background:var(--bg) }
  textarea { width:100%; min-height:340px; background:#08110e; color:#dbe6df;
   border:1px solid var(--line); border-radius:8px; padding:12px;
   font:13px/1.45 ui-monospace,Consolas,monospace; tab-size:2 }
- select, input[type=file], input[type=number], input[type=text] { background:#0d1815; color:var(--fg); border:1px solid var(--line);
+ select, input[type=file], input[type=number], input[type=text] { background:var(--card2); color:var(--fg); border:1px solid var(--line);
   border-radius:6px; padding:5px 8px; font:inherit; max-width:100% }
  select:disabled, input:disabled { opacity:.45 }
  .row select { min-width:190px }
@@ -112,7 +119,7 @@ PAGE = ("""<!doctype html>
  footer { padding:8px 22px 30px; max-width:1200px }
  #credit { color:var(--gold); font-size:13.5px }
  .fine { color:var(--dim); font-size:12.5px; margin-top:6px }
- .notice { color:var(--gold); background:#0d1815; border:1px solid var(--line);
+ .notice { color:var(--gold); background:var(--card2); border:1px solid var(--line);
   border-left:3px solid var(--gold); border-radius:8px; padding:9px 13px;
   margin:10px 0 0; font-size:13.5px; max-width:1200px }
  .fine.warn { color:var(--bad) }
@@ -288,7 +295,7 @@ PAGE = ("""<!doctype html>
     second never show anything at all, and only a wait long enough to wonder about gets a
     light. The ring turns because a still mark next to a slow ask reads like a broken one. */
  #busy { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:5;
-  display:flex; gap:9px; align-items:center; pointer-events:none; background:#0d1815;
+  display:flex; gap:9px; align-items:center; pointer-events:none; background:var(--card2);
   border:1px solid var(--line); border-radius:20px; padding:8px 15px; font-size:13px;
   color:var(--dim); box-shadow:0 6px 22px rgba(0,0,0,.45) }
  #busy[hidden] { display:none }
@@ -325,7 +332,7 @@ PAGE = ("""<!doctype html>
   section { padding:12px }
   .switch { width:44px; height:44px; border-radius:8px; background:none }
   .switch:before { content:""; position:absolute; left:3px; right:3px; top:12px; height:20px;
-   border-radius:10px; background:#2b3f38 }
+   border-radius:10px; background:var(--track) }
   .switch[aria-checked=true] { background:none }
   .switch[aria-checked=true]:before { background:var(--gold) }
   .switch:after { top:15px; left:6px }
