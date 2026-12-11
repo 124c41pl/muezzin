@@ -1444,6 +1444,54 @@ def test_the_installer_only_waits_for_a_step_inno_says_it_sends():
         "and with it the only record of why that identifier is not to be used"
 
 
+def test_a_retired_step_is_only_named_next_to_the_sentence_that_retires_it():
+    r"""`ssPreInstall` is a constant that compiles and never arrives, and this repository
+    shipped a bug because of it: the upgrade teardown hung on that step took nothing down,
+    and the file copy met a running service holding two executables open. The record of how
+    that was measured lives in the installer's own `PrepareToInstall` note - Inno Setup
+    6.7.3 accepts the identifier, a probe build logging every `CurStepChanged` call printed
+    ordinals 1, 2 and 3, none of them that step, and the shipped help names only
+    `ssInstall`, `ssPostInstall` and `ssDone` as the steps that fire.
+
+    The wrong idea about it keeps coming back, because it is the obvious idea. A comment in
+    `CarryAccountBlock` said the pre-install step "is the only moment both" definitions
+    exist to be told apart, which names as the design the constant that never fires; and
+    the packaging page recorded a probe whose log had that step reaching, on the same page
+    that later reports no log can show it. Both read as authority to a reader who did not
+    run the probe, and both point at moving the teardown or the account carry back onto a
+    step that does not run - the second one would leave an upgrade sliding from a named
+    account to LocalSystem, which the installer's own note at :1081-1083 calls the
+    difference between which speakers answer.
+
+    So the name stays allowed wherever the retirement story travels with it: files are cut
+    into blank-line-separated blocks, and a block naming the constant has to say in the
+    same breath that it was never sent or never fires. That is a tripwire and not a proof
+    - it cannot tell a measured probe from an invented one - and the floor below keeps the
+    record itself from thinning: four blocks carried the story when this was written, two
+    in the installer and two on the page, and the floor sits one short of that so a
+    paragraph may be reworded or merged without tripping it."""
+    read = [(PACKAGING / "muezzin-setup.iss", "utf-8-sig"), (PACKAGING / "README.md", "utf-8")]
+    for rel in ("README.md", "SECURITY.md", "docs/HOW-IT-WORKS.md", "docs/UAT-CHECKLIST.md"):
+        read.append((HERE / rel, "utf-8"))
+
+    telling = 0
+    for path, encoding in read:
+        for block in re.split(r"\r?\n\s*\r?\n", path.read_text(encoding=encoding)):
+            if "ssPreInstall" not in block:
+                continue
+            telling += 1
+            assert re.search(r"never\s+(sent|sends|fired|fires)", block), (
+                f"{path.name} names ssPreInstall with nothing saying it never arrives: "
+                "6.7.3 accepts the constant and never sends it, which is exactly why the "
+                "upgrade teardown and the account carry sit in PrepareToInstall, and a "
+                "reader meeting the bare name will put them back where they silently did "
+                "nothing")
+    assert telling >= 3, (
+        f"only {telling} blocks anywhere still pair the retired step with the probe that "
+        "retired it: the measurement is what makes this rule knowable, and it is thinning "
+        "out of the files that carry it")
+
+
 def test_the_setup_section_keeps_every_comment_off_its_lines():
     r"""The header of this installer ends with a note written by whoever found it the
     hard way: "The first version of this file carried a trailing comment on a [Setup] line
