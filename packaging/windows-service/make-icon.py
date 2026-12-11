@@ -334,9 +334,10 @@ def favicon_module(variant, size=FAVICON_SIZE):
     game in the fourth; a constant is the same in all four.
 
     PNG at 32px rather than the .ico: a browser is told what it is being handed, the tab
-    asks for that size anyway, and a 32px PNG of this mark is about a kilobyte against
-    the .ico's three hundred and seventy. Same geometry, same palette, one render call -
-    which is the whole point of the file.
+    asks for that size anyway, and a 32px PNG of this mark is about a kilobyte against the
+    three hundred and seventy thousand bytes the .ico carries - or against the four
+    thousand it spends on its 32px entry alone. Same geometry, same palette, one render
+    call - which is the whole point of the file.
     """
     png = png_bytes(size, size, bgra_to_rgba(render(variant, size), size))
     b64 = base64.b64encode(png).decode("ascii")
