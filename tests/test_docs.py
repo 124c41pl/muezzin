@@ -281,3 +281,31 @@ def test_each_pinned_quotation_is_a_sentence_rather_than_a_word():
         f"only {len(QUOTED_PROMISES)} sentences are pinned; the guard has been "
         "trimmed down to the point where it proves nothing")
 
+
+def test_the_ledger_s_upload_row_still_names_the_limit_the_code_holds():
+    """The A8 row closes by saying "/api/state carries max_upload 67108864, so the page
+    can say the limit before anyone tries". That figure was read off a running daemon, so
+    it is not a second fact sitting in a document: it is the panel's own recording cap, the
+    number the upload handler drains a request against, and now the number the Sound card
+    states under its file box.
+
+    Nothing joined the published figure to the constant holding it, and the join matters in
+    both directions. Move the cap - a longer recording, a different drain - and the row goes
+    on quoting a limit no build ever had while the line beside the box quietly says the new
+    one. Drop the sentence explaining why the number is carried and a later reader is left
+    with a field that appears to answer nobody, which is exactly how max_upload came within
+    one pass of being deleted from the payload."""
+    # The number belongs to the panel, so the row is checked against the code that holds
+    # it rather than against a second figure typed into this file.
+    from muezzin.web import MAX_UPLOAD
+
+    ledger = LEDGER.read_text(encoding="utf-8")
+    figure = re.search(r"max_upload (\d+)", ledger)
+    assert figure, ("the upload row no longer states the byte limit it was measured "
+                    "against, so there is nothing here left to check against the code")
+    assert int(figure.group(1)) == MAX_UPLOAD, (
+        f"the ledger says a recording cap of {figure.group(1)} bytes and the code holds "
+        f"{MAX_UPLOAD}; one of the two is wrong, and only one of them is published")
+    assert "the page can say the limit before anyone tries" in ledger, \
+        "the reason that number is carried has gone out of the row that carries it"
+
