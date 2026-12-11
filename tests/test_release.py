@@ -13,7 +13,9 @@ to. So the file is parsed here, and the places that ask for it are checked again
 from __future__ import annotations
 
 import base64
+import dataclasses
 import importlib.util
+import inspect
 import pathlib
 import re
 import struct
@@ -23,8 +25,8 @@ import xml.etree.ElementTree as ET
 import yaml
 
 import muezzin
-from muezzin import RELEASE_FILE, favicon, hijri, release_version
-from muezzin.config import AUDIO_SUFFIXES
+from muezzin import RELEASE_FILE, favicon, hijri, media, release_version, web
+from muezzin.config import AUDIO_SUFFIXES, Profile
 from muezzin.page import PAGE
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -387,8 +389,54 @@ def test_the_service_definition_leaves_nothing_sitting_in_a_buffer():
 
     assert env.get("PYTHONUNBUFFERED") == "1", \
         "a forced stop throws away whatever the daemon had not yet written out"
-    assert (env.get("MUEZZIN_WEB_PORT"), env.get("MUEZZIN_HTTP_PORT")) == ("8020", "8010"), \
-        "the ports the installer opened through the firewall no longer match the ports served"
+
+
+def test_the_installed_daemon_is_opened_at_the_ports_it_listens_on():
+    """A Windows install both decides which two doors the daemon stands on and opens a
+    shortcut to one of them, and until now nothing joined the two halves. The service
+    definition names the ports to listen on; the code has its own idea what those ports are
+    when nobody tells it; the Start Menu entry and the tick at the end of the wizard each
+    dial an address written out in full. Change one number and the install stays quiet: the
+    shortcut opens a door nothing is standing behind, or the daemon answers on a port the
+    install stopped opening for it.
+
+    The two firewall rules are the reason this test says what it says. The assert that used
+    to sit in the buffering test claimed a mismatch there would show up "through the
+    firewall", but the rules are scoped to the program - `program="{app}\\muezzin.exe"`,
+    measured on the two `add rule` lines - and name no port at all, so a port moving could
+    never have been caught that way. What they could pin is a port they do name someday, and
+    that is what the last assert does."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+    env = dict(re.findall(r'(?m)^\s*<env name="([A-Z_]+)" value="([^"]*)"', xml))
+    panel, recording = env.get("MUEZZIN_WEB_PORT"), env.get("MUEZZIN_HTTP_PORT")
+    assert panel and recording, "the definition stopped naming the ports to listen on"
+
+    # What the program itself answers on when nothing tells it otherwise: the page and the
+    # recordings, and the number the starter profile writes down for the recordings.
+    answers = inspect.signature(web.WebPanel.__init__).parameters["port"].default
+    serves = inspect.signature(media.MediaServer.__init__).parameters["port"].default
+    starter = next(f.default for f in dataclasses.fields(Profile)
+                   if f.name == "http_port")
+    assert int(panel) == answers, (
+        f"the install is told to answer on {panel}, but a daemon nobody tells "
+        f"answers on {answers}")
+    assert int(recording) == serves == starter, (
+        f"the recordings sit on {recording} in the install, {serves} in the media server "
+        f"and {starter} in the starter profile")
+
+    dialled = {int(p) for p in re.findall(r"http://127\.0\.0\.1:(\d+)/", setup)}
+    assert dialled, "the installer opens no local address for the page it just served"
+    assert dialled == {int(panel)}, (
+        f"the install opens {' and '.join(str(d) for d in sorted(dialled))}, while the "
+        f"service it starts listens for the page on {panel}")
+
+    rules = re.findall(r'(?m)^Filename: "netsh".*add rule.*$', setup)
+    assert rules, "the installer opens nothing at all through the firewall"
+    scoped = {int(p) for line in rules for p in re.findall(r"localport=(\d+)", line)}
+    assert scoped <= {int(panel), int(recording)}, (
+        f"a firewall rule opens {sorted(scoped - {int(panel), int(recording)})}, and the "
+        f"daemon only ever stands on {panel} and {recording}")
 
 
 def test_the_stop_helper_is_handed_only_its_own_arguments():
