@@ -69,9 +69,12 @@ wrong: the `releases/latest` URL 404s, and the versioned asset does not. The
 `.iss` compiles clean, and the `[Code]` section it ships was run: compiled
 straight out of the file into a probe installer with no `[Run]` and no `[Dirs]`
 sections, run `/VERYSILENT`, exit 0, log showing the welcome/migration/account
-pages built, `ssPreInstall` and `ssPostInstall` both reached and the account
-fallback written. That probe is how the crash below was found and how the fix
-was checked, and it installed a text file into a temp folder.
+pages built and the account fallback written, which is the post-copy step
+firing. The first version of this sentence listed `ssPreInstall` as a step that
+probe reached; the probe further down is the one that settled it, and it says
+Inno Setup accepts that constant and never sends it, which is why the teardown
+lives in `PrepareToInstall` now. That probe is how the crash below was found
+and how the fix was checked, and it installed a text file into a temp folder.
 
 The first builds of that wizard did crash, on a tester's screen and not in the
 build log: asking for `{app}` in `InitializeWizard` aborts the whole setup with

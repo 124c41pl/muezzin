@@ -438,9 +438,11 @@ var
   startAt, endAt: Integer;
 begin
   // Read the definition that is on disk *now*, before [Files] replaces it with
-  // the pristine one the installer ships: ssPreInstall is the only moment both
-  // exist to be told apart. Whatever an earlier install wrote goes back
-  // verbatim - no parsing, no re-escaping, because it was already working.
+  // the pristine one the installer ships. This runs from TakeDownPreviousInstall,
+  // called by PrepareToInstall - the step this file tears down on, for the
+  // reason spelled out there: 6.7.3 accepts ssPreInstall as an identifier and
+  // never sends it. Whatever an earlier install wrote goes back verbatim - no
+  // parsing, no re-escaping, because it was already working.
   CarriedAccount := '';
   if not LoadStringFromFile(ServiceDefinition(), xmlText) then Exit;
   startAt := Pos('<serviceaccount>', xmlText);
