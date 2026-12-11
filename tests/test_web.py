@@ -3305,12 +3305,21 @@ def test_a_recording_an_event_still_plays_refuses_to_be_deleted(panel):
     """Deleting a recording is the one thing on this page with no undo, so the guard sits
     in front of it: an event that still holds the name would fire at its minute into a
     file that is not there. The refusal says which events, in the words the row next to
-    them shows, because the fix is a different clip and the page has to say for what."""
+    them shows, because the fix is a different clip and the page has to say for what.
+    Those words and that row are checked against each other here, not just against the
+    fixture: read twice, a refusal can name events that never play this clip, and the
+    person at the button spends the evening clearing the wrong rows."""
     web, _, tmp_path = panel
     status, reply = call(web.port, "/api/library/delete", {"name": "dua.mp3"})
     assert status == 400, reply
-    assert "dhuhr-nudge" in reply["error"] and "friday-tune" in reply["error"], \
+    _, st = call(web.port, "/api/state")
+    row = next(r for r in st["media_library"] if r["name"] == "dua.mp3")
+    assert row["named_by"] == ["dhuhr-nudge", "friday-tune"], \
         "every event holding the name is named, not just the first"
+    spoken = "what " + ", ".join(row["named_by"]) + " still plays"
+    assert spoken in reply["error"], \
+        "the refusal names the events the folder listing says play this recording, and " \
+        "nothing beside them"
     assert (tmp_path / "media" / "dua.mp3").is_file(), "refused means nothing was deleted"
     _, st = call(web.port, "/api/state")
     assert "dua.mp3" in st["media_files"]

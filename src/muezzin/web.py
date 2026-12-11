@@ -450,6 +450,24 @@ def _save_refused(path: Path, attempted: str, exc: OSError) -> ValueError:
         f"it, and press the button again.")
 
 
+def _named_by(events) -> dict[str, list[str]]:
+    """Which events name each recording, in the order the profile writes them.
+
+    Two questions ask this, and the answer has to be one answer. The folder listing
+    publishes it so the page's row can say who plays a file; the guard in front of
+    the one press with no undo speaks it as the reason a delete was refused. Read
+    separately they can disagree, and a person standing at the button is then told to
+    clear events that do not play this clip at all, or hears nothing about one that
+    does. The order is the order the file writes them, which is the order they play
+    in - which is why the listing can be read as a playlist.
+    """
+    named: dict[str, list[str]] = {}
+    for ev in events:
+        for item in ev.media:
+            named.setdefault(item, []).append(ev.name)
+    return named
+
+
 def _remove_recording(path: Path) -> None:
     r"""Take one recording out of the media folder.
 
@@ -763,10 +781,7 @@ class WebPanel:
         # missing file at 5 am - and the hold list decides whether an event drawing
         # at random may pick it. The sizes are here because a 400 kB chime and a
         # 4 MB recitation are not the same thing to lose.
-        named_by: dict[str, list[str]] = {}
-        for ev in p.events:
-            for item in ev.media:
-                named_by.setdefault(item, []).append(ev.name)
+        named_by = _named_by(p.events)
         held = set(p.library_exclude)
         library = []
         for name in sorted(set(files) | held):
@@ -1629,9 +1644,12 @@ class WebPanel:
         event still names would leave that event firing into a missing file, and being
         there at the right minute is the one thing this program is for. So the page is
         told to give those events something else first, in the words of the event that
-        is in the way. If the file was held out of the drawings, its name leaves the
-        hold list in the same breath - a name with no file behind it is a row that can
-        never mean anything again, and it would outlive the recording it explained.
+        is in the way - words taken from `_named_by`, which is the same answer the
+        folder listing publishes a row away, so the refusal and the row cannot name
+        different events at each other. If the file was held out of the drawings, its
+        name leaves the hold list in the same breath - a name with no file behind it is
+        a row that can never mean anything again, and it would outlive the recording it
+        explained.
 
         The file goes first and the profile second, which is the order that fails
         kindly. Row C12's press on 2026-12-07 found it the other way round: the hold
@@ -1645,7 +1663,7 @@ class WebPanel:
         """
         name = self._recording_name(payload)
         full = self._recording_path(name)
-        keepers = [ev.name for ev in self.runner.profile.events if name in ev.media]
+        keepers = _named_by(self.runner.profile.events).get(name, [])
         if keepers:
             raise ValueError(f"{name} is what {', '.join(keepers)} still plays; give "
                              f"{'them' if len(keepers) > 1 else 'it'} something else "
