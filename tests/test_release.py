@@ -439,6 +439,52 @@ def test_the_installed_daemon_is_opened_at_the_ports_it_listens_on():
         f"daemon only ever stands on {panel} and {recording}")
 
 
+def test_the_security_document_describes_the_rules_the_install_puts_up():
+    """SECURITY.md is where a person finds out how far an install opened the house, and one
+    sentence there makes three claims about machine state: that the installer puts two allow
+    rules up, that the rules it names are the ones the installer created, and that each of
+    them accepts the whole local subnet. Every one of those is a fact about lines in
+    `muezzin-setup.iss`, and nothing had ever read the installer to check them.
+
+    The wrong direction is the quiet one. Narrow a rule to one address, or add a third one
+    for some new box, and the security document goes on explaining that the wide rules are
+    the thing to change - advice about a machine that no longer exists, in the one document
+    a careful reader consults before deciding they are exposed. Rename a rule and the
+    document sends `netsh advfirewall firewall show rule name="muezzin panel"` at a name the
+    firewall has never heard, which answers "No rules match" and tells the reader nothing."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    security = (HERE / "SECURITY.md").read_text(encoding="utf-8")
+
+    lines = [ln for ln in setup.splitlines() if "firewall add rule" in ln]
+    assert lines, "the installer no longer opens anything at all through the firewall"
+    created = sorted(set(re.findall(r'add rule name=""([^"]+)""', "\n".join(lines))))
+    assert created, "the installer's firewall lines no longer name the rules they create"
+
+    promised = re.search(r"has already put (\w+) allow rules", security)
+    assert promised, ("SECURITY.md no longer says how many allow rules the installer puts up, "
+                      "and that sentence is how a reader knows what to go and narrow")
+    counting = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+    assert promised.group(1) in counting, (
+        f'SECURITY.md counts the rules as "{promised.group(1)}", which is not a number this '
+        "guard can read; keep the count in a word this test can see")
+    assert counting[promised.group(1)] == len(lines), (
+        f"SECURITY.md tells a reader the install puts up {counting[promised.group(1)]} allow "
+        f"rules, and the installer puts up {len(lines)}")
+
+    bullet = re.search(r"(?m)^\* a firewall rule scoping.*?(?=^\*|\Z)", security, re.S)
+    assert bullet, "SECURITY.md no longer carries the bullet that describes these rules"
+    named = sorted(set(re.findall(r"`(muezzin [a-z]+)`", bullet.group(0))))
+    assert named == created, (
+        f"the security document sends a reader to {' and '.join(named)}, while the installer "
+        f"creates {' and '.join(created)}")
+
+    wide = [ln for ln in lines if "remoteip=localsubnet" in ln]
+    assert len(wide) == len(lines), (
+        f"the document says each of the install's {len(lines)} rules accepts the whole local "
+        f"subnet and {len(lines) - len(wide)} of them no longer does, which is the sentence a "
+        "reader uses to work out what is open and what to change")
+
+
 def test_the_stop_helper_is_handed_only_its_own_arguments():
     """WinSW appends the `<arguments>` element to every process it launches, the stop helper
     included, and says so itself two sentences under that element: "When you use the
