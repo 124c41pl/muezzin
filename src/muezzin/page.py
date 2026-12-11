@@ -35,17 +35,29 @@ PAGE = ("""<!doctype html>
  /* Night green and gold, over a khatam (eight-point star) lattice drawn inline as
     an SVG: a LAN panel has no internet to fetch a tile from, and a prayer page
     that only works online is a bad prayer page. */
- /* The palette is the only place a colour is written down: a rule that repeats one of
-    these numbers as a hex has gone around the name. Three names are also repeated as
-    rgba triples, because a var() cannot carry the alpha they are needed at: --card is
-    what the cards themselves wear (section, at rgba(16,29,24,.88)), --card2 is the strip
-    the next prayer sits on (rgba(13,24,21,.75)), and --bg is the far end of both
-    gradients and the ring a focused button throws. The triples are pinned, so the palette
-    and the rules that need an alpha cannot drift apart in silence. */
+ /* The palette is the only place a colour is written down, in either notation: a rule
+    that repeats one of these numbers as a hex has gone around the name, and a rule that
+    wears a number no name exists for has left the palette altogether. Where a rule needs
+    an alpha, which a var() cannot carry, its triple is written down here in words:
+    --card is what the cards themselves wear (section, at rgba(16,29,24,.88)), --card2 is
+    the strip the next prayer sits on (rgba(13,24,21,.75)), --bg is the far end of both
+    gradients (rgba(11,20,17,0)) and the ring around the dot that marks where the house is
+    on the map (rgba(11,20,17,.8)), and --gold is the wash inside a celebration pill
+    (rgba(217,171,78,.14)). Four triples wear no name of ours: rgba(31,74,58,.55) and
+    rgba(20,48,37,.75), the near ends of the two washes of night green, rgba(60,90,115,.18)
+    the wash inside a mourning pill, and rgba(0,0,0,.45) the shadow the busy lamp throws.
+    The lattice tile is stroked at %231d3a30, a colour inside a URL, where a var() cannot
+    reach either. The five names the palette block ends with are the colours that had no
+    name until now: the border of each kind of occasion pill, the ground a button sits on,
+    and the ground and text of the one text area on the page, which is the profile. Both
+    directions are pinned: no rule may wear a colour that was not named here, and nothing
+    named here may go unworn. */
  :root {
   --bg:#0b1411; --card:#101d18; --card2:#0d1815; --line:#23453a; --fg:#ece7d9;
   --dim:#94a89c; --gold:#d9ab4e; --gold2:#f0cf8c; --turq:#5cb9a8;
   --mourn:#9fb2c0; --bad:#e8897a; --track:#2b3f38;
+  --mournline:#39566b; --goldline:#5c4a22; --btn:#163026;
+  --editor:#08110e; --editorfg:#dbe6df;
  }
  * { box-sizing:border-box }
  body { margin:0; color:var(--fg); font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif;
@@ -80,13 +92,15 @@ PAGE = ("""<!doctype html>
     colour, and a kind that stops being written there leaves a colour nothing can ask
     for. */
  .mark { font-size:12px; border:1px solid var(--line); border-radius:20px; padding:1px 9px }
- .mark.mourn { color:var(--mourn); border-color:#39566b; background:rgba(60,90,115,.18) }
- .mark.celebrate { color:var(--gold2); border-color:#5c4a22; background:rgba(217,171,78,.14) }
+ .mark.mourn { color:var(--mourn); border-color:var(--mournline);
+  background:rgba(60,90,115,.18) }
+ .mark.celebrate { color:var(--gold2); border-color:var(--goldline);
+  background:rgba(217,171,78,.14) }
  .mark.plain { color:var(--turq) }
  /* the Arabic name of the day, inside its own pill, in the pill's colour */
  .mark .ar { color:inherit; font-size:13px }
  button:disabled { opacity:.45; cursor:default; border-color:var(--line) }
- button { background:#163026; color:var(--fg); border:1px solid var(--line);
+ button { background:var(--btn); color:var(--fg); border:1px solid var(--line);
   border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit }
  button:hover { border-color:var(--gold) }
  .switch { width:38px; height:20px; border-radius:10px; background:var(--track); position:relative;
@@ -95,7 +109,7 @@ PAGE = ("""<!doctype html>
   border-radius:50%; background:var(--fg); transition:left .15s }
  .switch[aria-checked=true] { background:var(--gold) }
  .switch[aria-checked=true]:after { left:21px; background:var(--bg) }
- textarea { width:100%; min-height:340px; background:#08110e; color:#dbe6df;
+ textarea { width:100%; min-height:340px; background:var(--editor); color:var(--editorfg);
   border:1px solid var(--line); border-radius:8px; padding:12px;
   font:13px/1.45 ui-monospace,Consolas,monospace; tab-size:2 }
  select, input[type=file], input[type=number], input[type=text] { background:var(--card2); color:var(--fg); border:1px solid var(--line);

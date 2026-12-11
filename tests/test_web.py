@@ -4875,14 +4875,27 @@ def test_the_palette_is_the_only_place_the_page_writes_a_colour_down(panel):
     is why it is the single name in the palette that no `var()` reads, and why deleting it
     as dead would have been the wrong repair: the number is on every card on the page,
     only written as three numbers and a decimal. `#next` wears `--card2` the same way, and
-    `--bg` is the far end of both gradients and the ring a focused button throws. The
-    palette says all of that in its own comment, and the comment is pinned along with the
-    triples it names, so the palette and the alpha rules are tied rather than merely
-    agreeing today.
+    `--bg` is the far end of both gradients and the ring around the dot that marks where
+    the house is on the map. The palette says all of that in its own comment, and the
+    comment is pinned along with the triples it names and the rules that wear them, so the
+    palette and the alpha rules are tied rather than merely agreeing today.
+
+    Half of that was not true when this test was written, and the second sweep found it.
+    The title says the palette is the only place a colour is written down, and the check
+    underneath it only ever asked whether a palette number was repeated - never whether a
+    colour was worn with no name at all. Measured, the rules wore five of those: the border
+    of each kind of occasion pill, the ground a button sits on, and the ground and text of
+    the one text area on the page. All five have names now, and the check goes both ways,
+    because the same test also claimed `--bg` was thrown as a ring by a focused button when
+    no rule on the page styles a focus of any kind; the third rule wearing `--bg` at an
+    alpha is the map's dot, and that is what the palette says now.
 
     The switch track had the opposite fault: two rules, one for a wide window and one for
     a phone, both wrote `#2b3f38` and no name existed for it at all. It has a name now, so
-    the two halves of one control's track change together."""
+    the two halves of one control's track change together. Measured today: 17 names in the
+    palette, every one of them read by a rule except `--card`; 9 triples, every one named
+    in the palette's comment and worn by a rule; one colour inside the lattice tile's URL,
+    named there too; and no colour anywhere on the page outside that block."""
     web, _, _ = panel
     _, page = call(web.port, "/", raw=True)
     style = re.search(r"(?s)<style>(.*?)</style>", page)
@@ -4917,16 +4930,46 @@ def test_the_palette_is_the_only_place_the_page_writes_a_colour_down(panel):
         "the name and the comment naming it go out together; if another name has gone "
         "unread, whatever wears it has stopped reading the palette")
 
-    for who, triple in (("section", "rgba(16,29,24,.88)"), ("#next", "rgba(13,24,21,.75)")):
-        assert re.search(rf"{re.escape(who)}[^{{]*\{{[^}}]*{re.escape(triple)}", outside), \
-            (f"{triple} is no longer what {who} wears, and the palette comment names that "
-             "pairing: an alpha rule and the name for its colour have come apart")
-    assert len(re.findall(r"rgba\(11,20,17,", outside)) == 3, \
-        "--bg is worn as an rgba triple by three rules - two gradients and the ring a " \
-        "focused button throws - and the palette comment counts them; the count changed " \
-        "without the sentence changing with it"
+    # The other half of the title: a colour a rule wears that the palette never named.
+    # `var()` cannot carry an alpha and cannot reach inside a URL, so those colours are
+    # written down in the palette's own words instead of as declarations, and both
+    # directions of that arrangement are checked here.
+    words = " ".join(re.findall(r"(?s)/\*.*?\*/", css[:root.start("body")]))
+    said = set(re.findall(r"rgba?\([^)]*\)", words))
+    said |= {m for m in re.findall(r"%23[0-9a-fA-F]{6}", words)}
+    worn = set(re.findall(r"#[0-9a-fA-F]{3,8}\b", outside))
+    worn |= set(re.findall(r"%23[0-9a-fA-F]{6}", outside))
+    worn |= set(re.findall(r"rgba?\([^)]*\)", outside))
+    strays = sorted(worn - set(declared.values()) - said)
+    assert not strays, \
+        "the rules wear " + ", ".join(strays) + " and the palette has no name and no " \
+        "mention of it: the block at the top says it is the only place a colour is written " \
+        "down, and a number inside a rule is a colour nobody can retint without hunting"
+    unworn = sorted(said - worn)
+    assert not unworn, \
+        "the palette still writes down " + ", ".join(unworn) + " and no rule wears it any " \
+        "more: a triple named there and worn nowhere is a colour kept alive by its own " \
+        "description"
 
-    for sentence in ("a var() cannot carry", "--card is", "the far end of both"):
+    # And each pairing the palette draws in words, between a colour's name and the rule
+    # that needs it at an alpha, is pinned by the rule: the sentence and the rule move
+    # together or the sentence is wrong, which is the fault this test was written for.
+    for who, triple in (("section", "rgba(16,29,24,.88)"), ("#next", "rgba(13,24,21,.75)"),
+                        ("body", "rgba(31,74,58,.55)"), ("header", "rgba(20,48,37,.75)"),
+                        (".mark.mourn", "rgba(60,90,115,.18)"),
+                        (".mark.celebrate", "rgba(217,171,78,.14)"),
+                        (".spot", "rgba(11,20,17,.8)"), ("#busy", "rgba(0,0,0,.45)")):
+        assert re.search(re.escape(who) + r"[^{]*\{[^}]*" + re.escape(triple), outside), \
+            (f"{triple} is no longer what {who} wears, and the palette comment names that "
+             "pairing: an alpha rule and the colour it is an alpha of have come apart")
+    assert len(re.findall(r"rgba\(11,20,17,", outside)) == 3, \
+        "--bg is worn as an rgba triple by three rules - the far end of each of the two " \
+        "gradients and the ring around the dot that marks the house on the map - and the " \
+        "palette comment counts them; the count changed without the sentence changing " \
+        "with it"
+
+    for sentence in ("a var() cannot carry", "--card is", "the far end of both",
+                     "the dot that marks where the house is"):
         assert sentence in css, \
             f"the palette has lost the phrase {sentence!r}, which is the only record of " \
             "which of its numbers the alpha rules repeat by hand"
