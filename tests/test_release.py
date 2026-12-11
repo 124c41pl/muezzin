@@ -376,6 +376,150 @@ def test_the_wrapper_logs_the_uninstaller_waits_for_follow_the_roll_policy():
         f"the net under the sweep names {wild.group(1)}*, while the wrapper's logs are {stem}.*"
 
 
+WORD_NUMBERS = {"four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                "fifteen": 15, "sixteen": 16, "eighteen": 18, "twenty": 20}
+
+
+def _spelled(word: str, where: str) -> int:
+    """A figure a comment or a document spells out in words, or writes as digits."""
+    word = word.lower()
+    if word.isdigit():
+        return int(word)
+    assert word in WORD_NUMBERS, (f"{where} says {word!r}, a number this test cannot read: "
+                                  "count what the loop actually waits for and add the word "
+                                  "here only if the loop agrees with it")
+    return WORD_NUMBERS[word]
+
+
+def _comments(block: str) -> str:
+    """The // lines of an Inno [Code] function, joined into one run of prose."""
+    return " ".join(line.split("//", 1)[1].strip() for line in block.splitlines()
+                    if line.strip().startswith("//"))
+
+
+def _patience_phrase(text: str, where: str):
+    """`<count> tries, <gap> ms apart`, however the count happens to be written."""
+    found = re.search(r"(?i)\b(\w+) tries,? (\d+) ms apart\b", text)
+    assert found, (f"{where} no longer states how many tries the file sweep makes or how far "
+                   "apart they are, so there is nothing left to compare against the loop")
+    return _spelled(found.group(1), where), int(found.group(2))
+
+
+def test_the_installer_waits_the_patience_its_own_prose_says_it_waits():
+    """Uninstalling is the one operation a person watches. The installer's own comments and
+    the packaging README both tell them how long the wait is, in figures, and the waiting
+    lives in two loops that were written to match each other: the process sweep gives a
+    well-behaved process twelve peeks 500 ms apart before it ends it, and the log sweep,
+    which runs after that with only a handle in the way, sleeps 750 ms between nine tries.
+    Measured from the code on 2026-12-11: twelve peeks of 500 ms is six seconds, and because
+    the file sweep sleeps only while `attempt < tries`, nine tries is eight waits of 750 ms,
+    which is the same six seconds - which is what the comment means by "about the same
+    patience again on the files" (iss:316-319).
+
+    Four places restate those two numbers and none of them is the loop: the comment inside
+    SweepOwnProcesses (iss:221), the comment inside ClearWrapperLogs (iss:317-319), the
+    sentence in the packaging README (README:216), and the line the sweep prints about
+    itself ("needing N wait(s) of 750 ms", iss:397), which is what the UAT rows and the
+    README's records quote. Move a loop bound and all four go on teaching a patience no
+    build ships, and the person watching an uninstall screen is told nine tries while the
+    installer waits four. So the budgets are computed from the loops here, the loops are
+    required to still match each other, and every spoken figure has to agree with the loop
+    it is speaking about."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    readme = (PACKAGING / "README.md").read_text(encoding="utf-8")
+
+    sweep = re.search(r"(?m)^function SweepOwnProcesses\(.*?^end;$", setup, re.S)
+    assert sweep, "the process sweep is not in the installer, so nothing waits for a process"
+    peeked = re.search(r"for \(\$i = 0; \$i -lt (\d+); \$i\+\+\).{0,140}?Start-Sleep "
+                       r"-Milliseconds (\d+)", sweep.group(0), re.S)
+    assert peeked, ("the sweep's waiting is no longer a bounded set of peeks, so the patience "
+                    "these documents state cannot be measured out of the code")
+    peeks, step = int(peeked.group(1)), int(peeked.group(2))
+
+    files = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.S)
+    assert files, "the log sweep is not in the installer"
+    bounded = re.search(r"tries := (\d+);", files.group(0))
+    assert bounded, "the log sweep has no try count to wait through"
+    # The wait sits behind `if attempt < tries`, so the last try does not wait: the patience
+    # is one shorter than the count, and a refactor that sleeps after every try changes the
+    # budget while leaving the try count alone.
+    slept = re.search(r"if attempt < tries then\s*\r?\n\s*Sleep\((\d+)\);", files.group(0))
+    assert slept, ("the log sweep no longer waits between tries only, so its patience is not "
+                   "one wait shorter than its try count and this test reads the wrong figure")
+    tries, gap = int(bounded.group(1)), int(slept.group(1))
+
+    assert peeks * step == (tries - 1) * gap, (
+        f"the two sweeps no longer spend the same patience: a process gets {peeks} peeks "
+        f"{step} ms apart and the files get {tries - 1} waits of {gap} ms, so the installer's "
+        "own comment that one spends about the same patience as the other has come apart")
+
+    peeks_said = re.search(r"(?i)\b(\w+) half-second peeks", _comments(sweep.group(0)))
+    assert peeks_said, "the installer no longer says how many peeks a process is given"
+    here = "the installer comment about the process sweep"
+    assert _spelled(peeks_said.group(1), here) == peeks, (
+        f"{here} calls them {peeks_said.group(1)} half-second peeks and the loop peeks "
+        f"{peeks} times")
+    assert step == 500, (f"the loop waits {step} ms between peeks while the comment in the "
+                         "same file calls them half-second peeks")
+
+    assert (peeks * step) % 1000 == 0, (f"the two sweeps wait {peeks * step} ms, which is not "
+                                        "a whole number of seconds, and both comments state "
+                                        "the wait in seconds")
+    whole = peeks * step // 1000
+    seconds_sites = ((_comments(sweep.group(0)), r"\b(\w+) seconds to leave on its own",
+                      "the process sweep's own comment"),
+                     (_comments(files.group(0)), r"about (\w+) seconds on the process",
+                      "the log sweep's comment about what ran before it"))
+    for text, pattern, where in seconds_sites:
+        spoken = re.search(pattern, text)
+        assert spoken, f"{where} no longer says how long the wait runs in seconds"
+        number = _spelled(spoken.group(1), where)
+        assert number == whole, (f"{where} says {spoken.group(1)} seconds while the process "
+                                 f"sweep waits {peeks * step} ms")
+
+    promised = _patience_phrase(_comments(files.group(0)),
+                                "the installer comment about the log sweep")
+    assert promised == (tries, gap), (
+        f"the installer's comment promises {promised[0]} tries {promised[1]} ms apart and the "
+        f"loop makes {tries} tries {gap} ms apart")
+    told = re.findall(r"' wait\(s\) of (\d+) ms'", files.group(0))
+    assert told == [str(gap)], (f"the sweep reports its waiting as {told} in the line it logs "
+                                f"and waits {gap} ms; the README and the UAT rows quote that "
+                                "sentence, so it has to be the number the loop uses")
+
+    readme_count, readme_gap = _patience_phrase(readme, "the packaging README")
+    assert (readme_count, readme_gap) == (tries, gap), (
+        f"the packaging README tells a person watching an uninstall to expect {readme_count} "
+        f"tries {readme_gap} ms apart and the installer makes {tries} tries {gap} ms apart")
+
+
+def test_the_patience_guard_reads_a_figure_the_loop_does_not_wait():
+    """The README's patience sentence rebuilt with a gap the loop does not use. It is built
+    out of pieces because a matching sentence sitting in this file would become a fifth place
+    restating the number, and the one thing this pairing has to keep is that the loops stay
+    the only source of it. The try count still agrees with the loop, which is what makes the
+    moved figure the part that trips."""
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    body = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.S)
+    assert body, "the log sweep is not in the installer"
+    tried = re.search(r"tries := (\d+);", body.group(0))
+    slept = re.search(r"if attempt < tries then\s*\r?\n\s*Sleep\((\d+)\);", body.group(0))
+    assert tried and slept, "the log sweep's loop cannot be read"
+
+    # The try count comes out of the loop itself, so this fixture never becomes a fifth
+    # place restating it: only the moved figure is written by hand.
+    loop_tries = int(tried.group(1))
+    phrase = ("waits for the file rather than the process - " + str(loop_tries) + " tries, "
+              + "400" + " ms apart")
+    count, waited = _patience_phrase(phrase, "the rebuilt sentence")
+    assert count == loop_tries, ("the sentence rebuilt from the loop's own try count no longer "
+                                 "reads back as that count, so this fixture proves nothing")
+    assert waited != int(slept.group(1)), ("the rebuilt figure now matches the loop's own "
+                                           "wait, so the pairing has stopped noticing a moved "
+                                           "number")
+
+
 def test_the_service_definition_leaves_nothing_sitting_in_a_buffer():
     """WinSW writes the daemon's console output to log files of its own, and a forced kill is
     what stops the daemon, which is the worst combination for a buffer: CPython block-buffers
