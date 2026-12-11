@@ -73,7 +73,20 @@ OTHER_PRODUCT = re.compile("(?is)" + "smart" + ".?" + "azan")
 SKIP_TOP = {"out", "notes", "research", "tools", "extracted", "extracted2",
             "issdir", "media", "__pycache__"}
 TEXT_SUFFIXES = {".py", ".md", ".yml", ".yaml", ".toml", ".txt", ".cfg", ".ini",
-                 ".html", ".in"}
+                 ".html", ".in", ".sh", ".ps1", ".iss", ".xml"}
+
+# The four suffixes added at the end are the published ones that used to be left out:
+# the script the container starts with, the scripts that build and stage the Windows
+# install, the installer's own script, and the service definition the wrapper reads.
+# Measured before they were added, none of them carries a finding - seven em dashes in
+# the installer's comments and five in the service definition, every one of them proper
+# UTF-8. That is the reason to read them rather than leave them: double-encoded
+# punctuation and account paths arrive through a shell, and a shell writes these files
+# as much as it writes a document.
+
+# Two published files have no suffix at all for the list above to match, and both are
+# prose a person wrote: the recipe for the image, and the licence it ships under.
+PLAIN_NAMED = {"Dockerfile", "LICENSE"}
 
 # What a Windows build leaves behind, at any depth: its own work folder, its own
 # output folder, the staging folder an installer is assembled in. On 2026-12-08 those
@@ -90,11 +103,15 @@ def _hand_written():
 
     .github is the one hidden directory that is published, so it is read like the
     rest; the others are this machine's working files. A top-level .yaml is the
-    developer's own untracked profile.
+    developer's own untracked profile. A file with no suffix has to be named to be
+    read at all, which is how the image recipe and the licence are in here and the
+    installer's icon is out.
     """
     for path in sorted(REPO.rglob("*")):
         rel = path.relative_to(REPO)
-        if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
+        if not path.is_file():
+            continue
+        if path.suffix.lower() not in TEXT_SUFFIXES and path.name not in PLAIN_NAMED:
             continue
         if rel.parts[0] in SKIP_TOP or any(
                 part.startswith(".") and part != ".github" for part in rel.parts):
