@@ -301,3 +301,80 @@ def test_the_documented_preset_count_and_names_match_the_table():
     assert f"Any of the {count} presets" in example, "config/example.yaml counts them wrong"
     for name in calc.PRESETS:
         assert f"`{name}`" in readme, f"{name} exists in the code but is not in the README table"
+
+
+def test_the_example_profile_describes_the_place_it_names():
+    """The shipped example profile is the one a reader copies, and the words beside its
+    numbers are the only description of where those numbers are: `# Tehran` on the
+    latitude line, and under it the sentence that leans on the height that city stands
+    at. Both were written by hand and they came apart - the latitude was one leading
+    digit off, which put the profile 1,110 km from Tehran and 66 km from Doha, the
+    nearest place places.py has to those numbers, at the very height the sentence says
+    the named city is not. places.py carries the
+    same city, so the pairing is measurable rather than a matter of taste: this reads
+    the file's own numbers and asks whether they land where its own words say, and then
+    asks the height sentence whether the arithmetic behind its figures still holds."""
+    import re
+    from pathlib import Path
+
+    from muezzin import places
+
+    root = Path(__file__).resolve().parents[1]
+    example = (root / "config" / "example.yaml").read_text(encoding="utf-8")
+    latitude = re.search(r"^  latitude: (\S+)\s+# ([A-Za-z][A-Za-z .'-]*)$", example, re.M)
+    assert latitude, "the example profile's latitude line lost its number or its city"
+    lat, city = float(latitude.group(1)), latitude.group(2).strip()
+    lon = re.search(r"^  longitude: (\S+)$", example, re.M)
+    tz = re.search(r"^  timezone: (\S+)$", example, re.M)
+    assert lon and tz, "the example profile's longitude or timezone line changed shape"
+    lon = float(lon.group(1))
+
+    named = places.find(city)
+    assert named, f"the example profile calls itself {city!r} and places.py has never heard of it"
+    home = min(named, key=lambda p: places.distance_km(p.latitude, p.longitude, lat, lon))
+    away = places.distance_km(home.latitude, home.longitude, lat, lon)
+    close, close_km = places.nearest(lat, lon, 1)[0]
+    assert away < 10.0, (
+        f"config/example.yaml writes {lat}, {lon} and calls it {city}, which places.py puts "
+        f"at {home.latitude}, {home.longitude} - {away:.0f} km away. The nearest name in "
+        f"that table to the numbers themselves is {close.name}, {close_km:.0f} km off. A "
+        "copied profile keeps the words it came with, and the height sentence under them "
+        "is about the city, not about wherever the numbers landed")
+
+    # The height sentence, measured with the file's own numbers. Only its figures are
+    # checked, not whether the named city really stands that high: what moves the answer
+    # is how steeply the sun crosses the horizon at that latitude, and that is the half
+    # the file's own position settles.
+    # flattened, because the paragraph is a comment and its lines wrap: the thing under
+    # test is the sentence, not where its line breaks fall
+    prose = " ".join(example.replace("#", " ").split())
+    said = re.search(r"about ([a-z]+|\d+) seconds at (\d+) m, about ([a-z]+|\d+) minutes? at "
+                     r"the ([\d,]+) m this sample's own city sits at", prose)
+    assert said, ("the example profile's height sentence no longer says what this check "
+                  "measures: the sentence and the check move together or the sentence is "
+                  "an unmeasured promise again")
+    spell = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+             "nine": 9, "ten": 10, "twenty": 20, "forty": 40, "sixty": 60, "eighty": 80}
+
+    def figure(text):
+        text = text.replace(",", "")      # the sentence writes the height with a comma
+        return int(text) if text.isdigit() else spell[text.lower()]
+
+    low_seconds, low_at, high_minutes, high_at = (figure(g) for g in said.groups())
+    preset = re.search(r"^  preset: (\w+)", example, re.M)
+    assert preset, "the example profile's preset line changed shape"
+    params = calc.PRESETS[preset.group(1)]
+    dates = [dt.date(2027, m, d) for m, d in ((1, 15), (3, 20), (6, 15), (9, 22), (12, 21))]
+
+    def moved(height, date):
+        sea = calc.compute_times(calc.Location(lat, lon, tz.group(1)), date, params)
+        lifted = calc.compute_times(calc.Location(lat, lon, tz.group(1), elevation_m=height),
+                                    date, params)
+        return (lifted.maghrib - sea.maghrib) * 3600.0
+
+    for height, promised in ((low_at, low_seconds), (high_at, high_minutes * 60)):
+        answers = [(d, moved(height, d)) for d in dates]
+        far = [f"{d}: {s:.0f}s" for d, s in answers if abs(s - promised) > promised * 0.25]
+        assert not far, (
+            f"the example profile promises about {promised}s of later Maghrib at {height} m "
+            "and this engine answers " + ", ".join(far) + f" at {lat}, {lon}")

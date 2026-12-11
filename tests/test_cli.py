@@ -204,6 +204,39 @@ def test_both_starters_name_the_height_line_without_setting_it():
         assert "\nelevation_m" not in text, f"{where} sets a height nobody chose"
 
 
+def test_the_docs_quote_times_the_example_profile_still_prints(capsys):
+    """HOW-IT-WORKS reports what it watched a build answer, and the pair it quotes -
+    `fajr 05:38 … isha 18:17` for 2027-01-01 - is the shipped example profile's answer,
+    because that file is what the command in that section is run against. The profile is
+    the thing people copy and edit, so a number moved there leaves the report describing
+    a day nobody can reproduce, and the reader's own first command contradicts the page
+    that documents it. The doc's sentence is a measurement, so this re-measures: same
+    file, same date, and the two quoted clock times have to be the two printed ones."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    doc = (root / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    quote = re.search(r"answers\s*`fajr (\d\d:\d\d)[^\n]*?isha (\d\d:\d\d)`\s*for "
+                      r"(\d{4}-\d{2}-\d{2})", doc)
+    assert quote, (
+        "HOW-IT-WORKS no longer quotes the example profile's fajr and isha for a date, and "
+        "this check is what keeps that quoted pair equal to what the file prints; if the "
+        "sentence genuinely changed shape, re-point this pattern at it")
+    day, fajr, isha = quote.group(3), quote.group(1), quote.group(2)
+    assert main(["times", "-c", str(root / "config" / "example.yaml"), "--date", day]) == 0
+    rows = [line.split() for line in capsys.readouterr().out.splitlines()
+            if line.split()[:1] == [day]]
+    assert rows, f"muezzin times printed no row for {day} from config/example.yaml"
+    # the printed table is date, fajr, sunrise, dhuhr, asr, maghrib, isha, ...
+    assert rows[0][1] == fajr, (
+        f"HOW-IT-WORKS quotes fajr {fajr} for {day} and config/example.yaml prints "
+        f"{rows[0][1]}: the section reports a run, and the run it reports no longer happens")
+    assert rows[0][6] == isha, (
+        f"HOW-IT-WORKS quotes isha {isha} for {day} and config/example.yaml prints "
+        f"{rows[0][6]}: the section reports a run, and the run it reports no longer happens")
+
+
 def test_a_starter_with_everything_switched_off_says_so(tmp_path):
     """Disabling every output is a thing the page lets you do, and the schedule
     then goes quiet with no other clue why."""

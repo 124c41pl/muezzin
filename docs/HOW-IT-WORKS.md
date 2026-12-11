@@ -1190,7 +1190,7 @@ private when it was created while the repository was still private, and
 What was actually run here (Docker 29.9.2 on Windows), so this section is a
 report rather than a promise: the image builds at about 200 MB, `muezzin methods`
 lists the 18 presets inside it, `muezzin times` for Tehran answers
-`fajr 05:26 … isha 18:34` for 2027-01-01, the panel is served and reports the
+`fajr 05:38 … isha 18:17` for 2027-01-01, the panel is served and reports the
 Hijri date with its Arabic month name, `--read-only` refuses a browser write with
 403, and `muezzin play-now` through a `file` output really did leave
 `test-tone.wav` (88,244 bytes) in the mounted folder on the Windows side. The

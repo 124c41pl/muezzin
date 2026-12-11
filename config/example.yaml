@@ -3,8 +3,8 @@
 # Copy it, set location, and replace the output with your own speakers.
 
 location:
-  latitude: 25.7123            # Tehran
-  longitude: 51.0753
+  latitude: 35.6892            # Tehran
+  longitude: 51.3890
   timezone: Asia/Tehran
   # Height above the sea, in metres, of the ground you are standing on. Higher ground
   # sees the horizon drop below the line the sun sets into, so sunrise comes earlier and
