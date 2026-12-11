@@ -1234,6 +1234,51 @@ def test_the_ask_to_stop_reaches_the_box_over_the_wire(tmp_path, monkeypatch):
     assert asks == [("http://192.0.2.156:8090/stop", "POST")]
 
 
+def test_an_output_that_names_no_port_is_dialled_where_a_box_listens(tmp_path, monkeypatch):
+    """`kind: lan_box`, a host, and no `port:` is the ordinary shape of that output, and the
+    number filling the gap sits on both ends of one wire with nothing joining them. The
+    client assumes it twice, once in the request that carries the adhan and once in the
+    request that interrupts it; a box started without `--port` answers on it because a
+    different file says so.
+
+    Only one end of that number was ever asserted, and only on the interrupting route. Move
+    the listening default and every portless output in every profile on every LAN starts
+    dialling a closed door while this suite stays green, which is the morning this test
+    exists to prevent. So both routes are asked for, and the figure they dial is compared
+    with the port a box would actually be sitting on."""
+    import inspect
+    from urllib.parse import urlparse
+
+    from muezzin import box
+
+    asked = []
+    answer = answering(b'{"stopped": 1}')
+
+    def capture(req, timeout=None):
+        asked.append(req.full_url)
+        return answer(req, timeout)
+
+    monkeypatch.setattr(backends.urllib.request, "urlopen", capture)
+    clip = tmp_path / "fajr.mp3"
+    clip.write_bytes(b"ID3")
+    b = LanBoxBackend(OutputConfig(name="attic-pi", kind="lan_box", host="192.0.2.156"))
+    b.play([clip], 0.9)
+    assert b.stop() is True
+
+    dialled = [(urlparse(url).path, urlparse(url).port) for url in asked]
+    routes = {path for path, _ in dialled}
+    assert routes == {"/play", "/stop"}, (
+        f"this box client dialed {dialled}; the guard only means something if it has both "
+        "the route that carries the adhan and the route that interrupts it under observation")
+    listening = inspect.signature(box.Box.__init__).parameters["port"].default
+    assert listening, "a box no longer names the port it listens on when asked for none"
+    ports = {port for _, port in dialled}
+    assert ports == {listening}, (
+        f"an output naming no port gets dialed at {sorted(ports)} while a box listens by "
+        f"default on {listening}: one number spelled at both ends of the wire, and the two "
+        "ends have come apart")
+
+
 def test_a_box_from_before_the_stop_route_says_it_cannot_be_interrupted(tmp_path, monkeypatch):
     """A 404 from an older box is that box honestly saying it has no such route. The
     daemon reports that as "no" and says where to look, rather than raising."""
