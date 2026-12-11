@@ -350,7 +350,9 @@ def favicon_module(variant, size=FAVICON_SIZE):
     Change the drawing there and re-run that, and the tab, the exe, the installer and the
     Start Menu entry all change together, because they come from one render of one set of
     coordinates in one palette. Editing this file by hand buys a mark that matches none of
-    them, and nothing in a test run would say so until a person noticed the tab was wrong.
+    them, and a test in tests/test_release.py draws the mark again and compares it with the
+    bytes this file holds: the mismatch is a failing test, not a wrong tab in somebody's
+    browser.
 
     The page embeds FAVICON_DATA_URL in a <link rel="icon"> rather than serving a route,
     for the same reason its background lattice is a data: URL: the panel stays one document
