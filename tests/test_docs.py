@@ -327,6 +327,71 @@ def test_the_ledger_s_upload_row_still_names_the_limit_the_code_holds():
         "the reason that number is carried has gone out of the row that carries it"
 
 
+# A stated size limit, and the words standing in front of the comparison. The noun is the
+# half that says which piece of the program the limit belongs to: "the page refuses a
+# profile over 64 KB" and "reads no request body past 256 KB" are different protections
+# even though both are kilobytes, and a sentence can keep its number and lose which one it
+# was talking about.
+CAP_CLAIM = re.compile(r"(?i)\b([a-z][a-z ]{2,40}?)\s+(?:over|past|beyond|up to|at)\s+"
+                       r"(\d+)\s+(KB|MB)\b")
+
+
+def _cap_claims(text: str):
+    """Every size cap a document states, keyed by figure and unit, with its noun."""
+    return {(m.group(2), m.group(3).upper()): m.group(1).strip().lower()
+            for m in CAP_CLAIM.finditer(text)}
+
+
+def test_the_size_caps_the_security_document_names_are_the_ones_the_code_holds():
+    """The security document is the one a person reads when deciding what this program
+    protects them from, and it states its caps as figures the code holds rather than as
+    behaviour. That is the useful form and the fragile one at the same time: the figure is
+    checkable, and a figure detached from its constant is a promise nothing enforces.
+
+    The bullet about hostile YAML said "a request body is capped at 64 KB". Two caps sit
+    near each other in that code and the sentence took the number from the wrong one: 64 KB
+    is the profile text the page will save, and the body a request may carry is capped
+    higher, at 256 KB. A reader of that document would have believed a 100 KB edit never
+    reaches the parser, when in fact it is read and answered on its contents.
+
+    So each figure has to travel with the noun it caps, and both ends have to still be
+    there: a cap in the document that no constant holds trips, and a cap stated far away
+    from the thing it caps trips, because that is a number that has come loose."""
+    from muezzin import box
+    from muezzin.web import MAX_CONFIG_BYTES, MAX_UPLOAD, _Handler
+
+    held = {(str(MAX_CONFIG_BYTES // 1024), "KB"): "profile",
+            (str(_Handler.MAX_BODY // 1024), "KB"): "request body",
+            (str(MAX_UPLOAD // 1024 // 1024), "MB"): "upload",
+            (str(box.MAX_BODY_BYTES // 1024 // 1024), "MB"): "play"}
+    claims = _cap_claims((REPO / "SECURITY.md").read_text(encoding="utf-8"))
+    assert claims, ("the security document states no size cap that this pattern can read, so "
+                    "there is nothing left to pair against the code")
+    for (figure, unit), noun in sorted(claims.items()):
+        want = held.get((figure, unit))
+        assert want is not None, (f"SECURITY.md caps '{noun}' at {figure} {unit}, and no "
+                                  "constant in this code refuses at that figure")
+        assert want in noun, (f"SECURITY.md states the {figure} {unit} cap as '{noun}', but "
+                              f"that is the cap held for the {want}")
+
+
+def test_the_cap_guard_catches_the_sentence_that_was_actually_published():
+    """The sentence this guard was written for, rebuilt from pieces so this file cannot
+    match the pattern it is testing. It named the request body, and it printed the number
+    the profile cap holds, which is exactly the crossing the guard above refuses."""
+    sentence = ("YAML that is hostile rather than wrong. Aliases and merge keys are refused "
+                "before parsing, and a request body is capped at " + "64" + " KB")
+    claims = _cap_claims(sentence)
+    assert claims, "the published sentence no longer reads as a size cap, so the guard is blind"
+    assert ("64", "KB") in claims, f"the figure was not picked up out of {claims}"
+    noun = claims[("64", "KB")]
+    assert "request body" in noun, \
+        f"the sentence no longer attaches the figure to a body: {noun!r}"
+    assert "profile" not in noun, \
+        "the shape this guard exists for now reads as a profile cap, so the pairing " \
+        "check has stopped seeing it"
+
+
 PUBLISHED_WITH_KNOBS = [
     "README.md", "SECURITY.md", "config/README.md", "docker-compose.yml", "Dockerfile",
     "docs/HOW-IT-WORKS.md", "docs/UAT-CHECKLIST.md",

@@ -46,9 +46,9 @@ play audio, so the boring attacks are worth closing:
   suffix; a file that would overwrite an existing one is refused; a body over the
   cap is drained and answered with 413 rather than left half-read.
 * **YAML that is hostile rather than wrong.** Aliases and merge keys (`*name`,
-  `<<:`) are refused before parsing, and a request body is capped at 64 KB — an
-  anchor-expansion bomb cannot become a 4 GB string or eat the whole disk. Only
-  `safe_load` is ever used.
+  `<<:`) are refused before parsing, the page refuses a profile over 64 KB of
+  text, and reads no request body past 256 KB — an anchor-expansion bomb cannot
+  become a 4 GB string or eat the whole disk. Only `safe_load` is ever used.
 * **The page corrupting its own config.** The YAML on disk is the source of truth.
   Every write goes through a temp file, a full `load_profile` validation of that
   temp file, and only then `os.replace`, all under one lock, so a saved file is
