@@ -2860,3 +2860,98 @@ def test_the_helper_count_guard_follows_a_helper_the_file_added():
         "the command arriving with another wait while the note still names 4.0 has to read wrong"
     assert verdict("three", "7.5", three, ["7.5"]) == [], \
         "the figure carried through the note as well is a change, and it has to pass"
+
+
+def _the_preset_rows_the_readme_prints():
+    """(the number the README says its table holds, and the rows: names, Fajr cell, Isha cell)."""
+
+    text = (REPO / "README.md").read_text(encoding="utf-8")
+    said = re.search(r"The (\d+) presets below", text)
+    assert said, "the README no longer says how many presets the table below it holds"
+    rows, named = [], []
+    for line in text[said.end():].splitlines():
+        if not line.startswith("|"):
+            if named:
+                break
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 3 or "---" in cells[0] or "preset" in cells[0].lower():
+            continue
+        names = re.findall(r"`([a-z0-9_]+)`", cells[0])
+        if not names:
+            continue
+        named.extend(names)
+        rows.append((names, cells[1], cells[2]))
+    return int(said.group(1)), named, rows
+
+
+def _the_angles_a_cell_names(cell: str) -> set:
+    return {float(hit) for hit in re.findall(r"\d+(?:\.\d+)?", cell)}
+
+
+def test_the_preset_table_the_readme_prints_is_the_table_the_package_ships():
+    """`README.md:124` says "The 18 presets below are starting points", and the table under it
+    names them and states the two angles each one is built from: `| `mwls` | 18° | 17° |`, and
+    one row that carries three names at once, `umm_al_qura`, `makkah_interval` and `qatar` under
+    `18.5° / 18°`.
+
+    Measured on 2026-12-13 the table is exact: 18 names against 18 entries in `calc.PRESETS`,
+    and every angle in every cell is the figure the package computes with, interval methods
+    included (`maghrib + 90 min` for the three Makkah-style presets, 75 for `othman_local`).
+    Nothing pinned any of it. A preset added to `calc.py` leaves the count claiming a table it
+    does not have and a reader who cannot copy its name out of the page; a changed angle leaves
+    the row teaching a number the program no longer uses, in a sentence that still reads
+    perfectly. So compare the printed set with the shipped one, cell by cell."""
+
+    from muezzin import calc
+
+    claimed, named, rows = _the_preset_rows_the_readme_prints()
+    assert len(named) >= 10, f"the table came out as {named}: this test stopped reading it"
+    assert claimed == len(calc.PRESETS), (
+        f"the README says {claimed} presets are below, and the package ships "
+        f"{len(calc.PRESETS)}: the number and the list it counts have come apart")
+    assert set(named) == set(calc.PRESETS), (
+        f"table names the package has not got: {sorted(set(named) - set(calc.PRESETS))}; "
+        f"presets the package ships that the table never names: "
+        f"{sorted(set(calc.PRESETS) - set(named))}")
+
+    wrong = []
+    for names, fajr_cell, isha_cell in rows:
+        want_fajr = {calc.PRESETS[n].fajr_angle for n in names}
+        if _the_angles_a_cell_names(fajr_cell) != {float(v) for v in want_fajr}:
+            wrong.append(f"{names} printed {fajr_cell!r}, the package computes "
+                         f"{sorted(want_fajr)}")
+        printed = _the_angles_a_cell_names(isha_cell)
+        if "maghrib +" in isha_cell:
+            want = {float(calc.PRESETS[n].isha_interval) for n in names}
+            if printed != want or any(calc.PRESETS[n].isha_angle for n in names):
+                wrong.append(f"{names} printed {isha_cell!r}, the package sets intervals "
+                             f"{sorted(want)} and angles {sorted(calc.PRESETS[n].isha_angle for n in names)}")
+        else:
+            want = {float(calc.PRESETS[n].isha_angle) for n in names}
+            if printed != want:
+                wrong.append(f"{names} printed {isha_cell!r}, the package computes "
+                             f"{sorted(want)}")
+    assert not wrong, "the README's preset table disagrees with the presets: " + "; ".join(wrong)
+
+
+def test_the_preset_table_guard_follows_a_preset_the_package_added():
+    """Pairing, not a frozen 18: a preset added to the package and left out of the table reads
+    wrong, and the same preset counted and rowed in reads as a change. Built from literal
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(claimed, printed_names, shipped):
+        wrong = []
+        if claimed != len(shipped):
+            wrong.append("count")
+        if set(printed_names) != set(shipped):
+            wrong.append("names")
+        return wrong
+
+    shipped = ["mw" + "ls", "is" + "na", "kuw" + "ait"]
+    assert verdict(3, shipped, shipped) == [], "the table and the package as shipped were refused"
+    bigger = shipped + ["san" + "a"]
+    assert verdict(3, shipped, bigger) == ["count", "names"], (
+        "a preset shipped but not rowed in still read as a table that matched")
+    assert verdict(4, bigger, bigger) == [], (
+        "the same preset counted and rowed in is a change, and it has to pass")
