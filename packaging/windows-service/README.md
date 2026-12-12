@@ -8,8 +8,7 @@ comment at the top of `muezzin-service.xml`; read that first.
 
 The `.ps1` files here are **not** for users and never will be. They are the
 scaffolding that builds and debugs the pieces the installer ships, kept because
-rebuilding the exe by hand is faster than arguing with a wizard while you are
-testing one.
+rebuilding the exe by hand is faster than arguing with a wizard while you are testing one.
 
 ## What is here
 
@@ -22,6 +21,7 @@ testing one.
 | `build.ps1` | Scaffolding: builds the exe, fetches WinSW, stages `stage\`, runs `ISCC` on the `.iss` |
 | `install.ps1` | Scaffolding: the same steps the installer does, in a window you can read line by line |
 | `uninstall.ps1` | Scaffolding: stops and removes the service; leaves every folder it made, on purpose |
+| `make-icon.py`, `muezzin.ico` | The mark the exe wears: the script draws the `.ico` from the panel's own palette, and the `.iss` (`SetupIconFile`) and the `.spec` (`icon=`) both put that file on the build |
 
 ## Build it
 

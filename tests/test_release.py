@@ -3006,3 +3006,81 @@ def test_the_chime_description_guard_follows_a_recut_chime():
         "the same fourth note carried through the sentence is a change, and it has to pass"
     assert verdict("three", "rising notes, cut off flat", [790, 990, 1321], True) == ["fade"], \
         "a page that stops promising a fade while every note still fades has to read wrong"
+
+
+def _the_folder_and_the_inventory_the_page_prints():
+    """(the files sitting in `packaging/windows-service`, the names its 'What is here'
+    table lists, the icon file the two build files ask for by name)."""
+
+    page = (PACKAGING / "README.md").read_text(encoding="utf-8")
+    lines = page.splitlines()
+    heading = [i for i, line in enumerate(lines) if line.strip() == "## What is here"]
+    assert len(heading) == 1, (
+        f"the packaging page spells its inventory heading on {len(heading)} lines, not one")
+    rows = []
+    for line in lines[heading[0] + 1:]:
+        if line.startswith("## "):
+            break
+        if line.startswith("| ") and "---" not in line and "What it is" not in line:
+            rows.append(line)
+    assert len(rows) >= 5, f"the inventory table is down to {len(rows)} rows: {rows}"
+
+    named = set()
+    for row in rows:
+        named.update(re.findall(r"`([^`]+)`", row.split("|")[1]))
+    on_disk = {p.name for p in PACKAGING.iterdir() if p.is_file() and p.name != "README.md"}
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    spec = (PACKAGING / "muezzin.spec").read_text(encoding="utf-8")
+    asked = set(re.findall(r"(?m)^SetupIconFile=(.+)$", setup))
+    asked |= set(re.findall(r'"([^"]+\.ico)"', spec))
+    return on_disk, named, asked, rows
+
+
+def test_the_packaging_page_lists_every_file_in_the_folder_it_documents():
+    """`packaging/windows-service/README.md:14` is the "what is here" list a person rebuilding
+    the installer works from, and the folder is what it claims to describe.
+
+    Measured on 2026-12-13: the folder holds nine files and the table names seven. Missing are
+    `make-icon.py` and the `muezzin.ico` it writes out - and the build asks for that file twice,
+    as `SetupIconFile=` in the `.iss` and as the `icon=` argument in the `.spec`, which even
+    says the drawing "is drawn in this folder by make-icon.py". So the one file whose absence
+    silently ships a Python logo on a muezzin exe, and the only way to redraw it, are the two
+    rows the inventory does not carry: a reader told to rebuild by hand is never told the mark
+    comes from a script next to the wizard, and never learns they can run it."""
+
+    on_disk, named, asked, rows = _the_folder_and_the_inventory_the_page_prints()
+    assert len(asked) == 1, (
+        f"the two build files ask for the mark by {len(asked)} names: {asked}")
+    unlisted = sorted(on_disk - named)
+    assert not unlisted, (
+        f"the packaging folder holds {' and '.join(unlisted)}, which its own inventory table "
+        f"of {len(rows)} files never names: a build input nobody is told exists")
+    gone = sorted(name for name in named if name not in on_disk)
+    assert not gone, (
+        f"the packaging inventory lists {' and '.join(gone)}, which is not in the folder: "
+        "a person following the table to rebuild the installer reaches for a file that is gone")
+    assert asked <= named, (
+        f"the installer and the spec both put {sorted(asked)} on the exe, and the inventory "
+        "table that is supposed to say where it came from does not name it")
+
+
+def test_the_folder_inventory_guard_follows_a_file_the_folder_added():
+    """Pairing, not a frozen seven. A script added to the folder with no row reads as out of
+    step; the same script with its row is a change, and it passes. Built from literal names so
+    this file never reads its own folder."""
+
+    def agrees(on_disk, named):
+        return sorted(on_disk - named), sorted(n for n in named if n not in on_disk)
+
+    shipped = {"wizard" + ".iss", "make" + "-mark.py"}
+    assert agrees(shipped, {"wizard.iss", "make-mark.py"}) == ([], []), \
+        "a folder and a table that name the same files were refused"
+    added = shipped | {"stamp" + "-it.ps1"}
+    assert agrees(added, {"wizard.iss", "make-mark.py"})[0] == ["stamp-it.ps1"], \
+        "a file added to the folder while the table stayed behind has to read wrong"
+    assert agrees(added, {"wizard.iss", "make-mark.py", "stamp" + "-it.ps1"}) == ([], []), \
+        "the same file carried through the table is a change, and it has to pass"
+    left = agrees(shipped, {"wizard.iss", "make-mark.py", "gone" + ".ps1"})[1]
+    assert left == ["gone.ps1"], \
+        "a row left behind by a file that moved out of the folder has to read wrong"
