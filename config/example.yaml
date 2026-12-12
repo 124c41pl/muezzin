@@ -27,8 +27,7 @@ location:
 method:
   preset: qom                 # fajr 19, isha 14, Jafari midnight
   isha_angle: 15
-
-asr: standard                 # or: hanafi
+  asr_shadow: standard        # or: hanafi
 
 # Display only: shifts the Hijri date the page shows, never a prayer time.
 # The arithmetic calendar can sit a day either side of a sighting, so set this

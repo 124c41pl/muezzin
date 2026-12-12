@@ -2,6 +2,8 @@
 refuses matters as much as the astronomy."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from muezzin.config import load_profile
@@ -533,4 +535,112 @@ def test_a_bad_media_port_names_where_the_value_came_from(tmp_path, monkeypatch)
     monkeypatch.setenv("MUEZZIN_HTTP_PORT", "70000")
     with pytest.raises(ValueError, match="MUEZZIN_HTTP_PORT must be between 0 and 65535"):
         load_profile(write(tmp_path, BASE))
+
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "config" / "example.yaml"
+
+
+def _names_read_by_the_loader():
+    """The names this module reads off the YAML, taken out of its own source rather than
+    written down here: the names read off the profile itself, and the wider set (a block's
+    own names, and the fields the blocks are built into) for the keys one level down."""
+    import re
+
+    from dataclasses import fields
+
+    from muezzin import calc
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin"
+              / "config.py").read_text(encoding="utf-8")
+    top = set(re.findall(r'\braw\.(?:get|pop)\(\s*"([a-z_][a-z_0-9]*)"', source))
+    top |= set(re.findall(r'\braw\[\s*"([a-z_][a-z_0-9]*)"\s*\]', source))
+    deep = set(re.findall(r'(?:get|pop)\(\s*f?"([a-z_][a-z_0-9]*)"', source))
+    deep |= set(re.findall(r'\[\s*f?"([a-z_][a-z_0-9]*)"\s*\]', source))
+    for kind in (calc.Location, calc.Adjustments, calc.MethodParams,
+                 __import__("muezzin.config", fromlist=["Profile"]).Profile):
+        deep |= {f.name for f in fields(kind)}
+    return top, deep
+
+
+def _keys_a_profile_writes(text: str):
+    """Every key a YAML profile writes, with how deep it sits."""
+    import yaml
+
+    def walk(node, depth=0):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                yield depth, str(key)
+                yield from walk(value, depth + 1)
+        elif isinstance(node, list):
+            for item in node:
+                yield from walk(item, depth)
+
+    return sorted(set(walk(yaml.safe_load(text))))
+
+
+def test_the_example_profile_writes_only_names_the_loader_reads():
+    """`config/example.yaml` is the file a person copies, and a name it writes that the
+    loader never reads is a line that teaches something false while doing nothing.
+
+    Measured on 2026-12-11 it carried `asr: standard` at the top level, under the method
+    block, with the comment `# or: hanafi`. The loader reads the shadow rule out of the
+    method block (`asr_shadow`, config.py:332), so the example's line was never looked at:
+    flipping it to `hanafi` left `asr_shadow` at 1.0, while the same word inside `method:`
+    moved it to 2.0. The starter profile the program writes itself (`muezzin init`,
+    cli.py:98) has always put it in the right place, and README:149 and HOW-IT-WORKS:402
+    show it there; the shipped example was the only file in the tree teaching the wrong
+    shape, and it was the one file a person is told to copy.
+
+    Nothing here is a rule about names: a key the loader reads is accepted at the depth it
+    reads it at, which is why `isha_angle` inside `method:` passes and the same idea at the
+    top level would not. What is checked is that the example cannot drift into naming a
+    knob the loader has stopped reading, at a depth where it would be ignored."""
+    top, deep = _names_read_by_the_loader()
+    assert {"location", "method", "outputs", "events"} <= top, (
+        f"the loader is no longer read the way this test reads it: {sorted(top)}")
+    example = EXAMPLE.read_text(encoding="utf-8")
+    written = _keys_a_profile_writes(example)
+    assert any(depth == 1 and name == "asr_shadow" for depth, name in written), (
+        "the example no longer writes the shadow rule inside the method block, which is "
+        "the one place the loader reads it")
+    wrong = [(depth, name) for depth, name in written
+             if depth == 0 and name not in top] + [
+            (depth, name) for depth, name in written if depth > 0 and name not in deep]
+    assert not wrong, (f"config/example.yaml writes {sorted(set(wrong))}, which the loader "
+                       "never reads at that depth: the line would sit in the copy a person "
+                       "made and change nothing, while its comment promises a knob")
+
+
+def test_the_knob_the_example_shows_reaches_the_profile(tmp_path):
+    """The example's comment says `standard`, or `hanafi`. So the file has to mean it: the
+    value on that line is the value the loaded profile carries, and the other word on the
+    same line moves it.
+
+    This is the pairing the shipped file broke. With the line sitting at the top level, the
+    shipped example loaded at 1.0 and rewriting its own word to `hanafi` still loaded at
+    1.0: the comment offered a choice the program ignored. Rebuilt here out of the example's
+    own text, so a rename of the key, or a move of it, has to be carried through both files
+    to stay green."""
+    import re
+
+    example = EXAMPLE.read_text(encoding="utf-8")
+    line = re.search(r"(?m)^(  *)asr_shadow:\s*(\w+)", example)
+    assert line, ("config/example.yaml no longer writes the shadow rule where the loader "
+                  "reads it, so the file's `# or: hanafi` is again a promise about nothing")
+    word = line.group(2)
+    shipped = load_profile(write(tmp_path, example))
+    assert shipped.asr_shadow == (2.0 if word.lower().startswith("hana") else 1.0), (
+        f"the example says {word!r} and the profile loads {shipped.asr_shadow}")
+
+    other = "standard" if word.lower().startswith("hana") else "hanafi"
+    moved = re.sub(r"(?m)^( *asr_shadow:\s*)\w+", r"\g<1>" + other, example, count=1)
+    flipped = load_profile(write(tmp_path, moved))
+    assert flipped.asr_shadow == (2.0 if other.startswith("hana") else 1.0), (
+        f"the example's shadow line rewritten to {other!r} still loads "
+        f"{flipped.asr_shadow}: the line is decoration, not a knob")
+
+    astray = re.sub(r"(?m)^ *asr_shadow:.*\n", "", example) + "asr_shadow: " + other + "\n"
+    assert load_profile(write(tmp_path, astray)).asr_shadow == shipped.asr_shadow, (
+        "the shadow rule written at the top level changed the profile, so the check above "
+        "is not the only route and this test's shape is wrong")
 
