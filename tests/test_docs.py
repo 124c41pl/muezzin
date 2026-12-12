@@ -2212,3 +2212,100 @@ def test_the_endpoint_guard_follows_a_route_the_panel_renamed():
     assert current(named, answers), "documents agreeing with the dispatcher were refused"
     assert not current(named, {"get": {state}, "post": set()}), (
         "a route that left the dispatcher altogether read as still documented")
+
+
+# A comment, a test docstring and a document all point at each other by number:
+# `config.py:66` is the shape. The number was true the day it was typed and
+# nothing has kept it true since, so a file that grows a line at the top leaves
+# every pointer below it naming something else, and the only symptom is a reader
+# who goes to the line, finds an unrelated statement, and stops trusting the file.
+CITED = re.compile(r"\b([A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|toml|xml)):(\d+)")
+
+# Folders a pointer can never mean: the environment these tests run inside, and
+# what a build or a run leaves behind.
+_NOT_THE_SOURCE = {".git", ".venv", ".pytest_cache", "__pycache__", "build", "dist", "out"}
+
+
+def _the_files_whose_pointers_this_guard_reads():
+    """Every written-in file in the repo, source and document alike."""
+
+    return [
+        path for path in sorted(REPO.rglob("*"))
+        if path.is_file()
+        and path.suffix in {".py", ".md", ".yaml", ".yml", ".sh", ".ps1", ".iss", ".toml",
+                            ".xml"}
+        and not _NOT_THE_SOURCE & set(path.relative_to(REPO).parts)
+    ]
+
+
+def _the_pointers_made_by(text):
+    """Each `name.ext:NNN` in the text, leaving out the ones inside a path.
+
+    A pointer with a slash in front of the file name - `controllers/receiver.py`
+    in the ledger's quotation of someone else's library - is not this repo's file
+    and is not this guard's business.
+    """
+
+    return [
+        (match.group(1), int(match.group(2)))
+        for match in CITED.finditer(text)
+        if not text[:match.start()].endswith("/")
+    ]
+
+
+def test_every_line_number_the_repo_points_at_still_has_something_on_it():
+    """Fifty-nine places in this repo say "see line N of that file"; all of them resolve.
+
+    The pair is one-sided today: the number is read by a person, and no test ever
+    opened the file it pointed at, so drift in either half is silent. A file
+    gaining a line at the top moves what every later pointer means; a file renamed
+    leaves the pointer naming nothing at all; a pointer that lands on a blank line
+    is the same failure one step later, and reads like a joke rather than a claim.
+
+    A name that several files share - `README.md` is written in three places -
+    passes if any file of that name still has something on the line, because the
+    sentence around the pointer says which one was meant.
+    """
+
+    sources = _the_files_whose_pointers_this_guard_reads()
+    lines_of = {path: path.read_text(encoding="utf-8-sig").splitlines() for path in sources}
+
+    broken = []
+    seen = 0
+    for path in sources:
+        for name, line in _the_pointers_made_by("\n".join(lines_of[path])):
+            seen += 1
+            holding = [other for other in lines_of if other.name == name]
+            if not holding:
+                broken.append(f"{path.name} points at {name}, which nothing here is called")
+            elif not any(1 <= line <= len(lines_of[other]) and lines_of[other][line - 1].strip()
+                         for other in holding):
+                broken.append(f"{path.name} points at line {line} of {name}, and every file "
+                              f"called {name} either stops short of that line or has a blank "
+                              "on it")
+    assert seen >= 40, (
+        f"only {seen} pointers were read, and there are far more than that in these files; "
+        "the guard stopped finding them rather than the repo stopping using them")
+    assert not broken, "; ".join(broken)
+
+
+def test_the_pointer_guard_follows_a_file_its_pointers_moved_past():
+    """A pointer updated along with the line it points at is not a broken pointer."""
+
+    def current(pointers, files):
+        for name, line in pointers:
+            if name not in files:
+                return False
+            if not 1 <= line <= len(files[name]) or not files[name][line - 1].strip():
+                return False
+        return True
+
+    moved = ["x = 1", "", "# what the panel prints", "print(what)"]
+    assert current([("b.py", 4), ("b.py", 1)], {"b.py": moved}), (
+        "a pointer still on a line with something on it was refused")
+    assert not current([("b.py", 2)], {"b.py": moved}), (
+        "a pointer that moved onto a blank line read as fine")
+    assert not current([("b.py", 9)], {"b.py": moved}), (
+        "a pointer past the end of the file read as fine")
+    assert not current([("c.py", 4)], {"b.py": moved}), (
+        "a pointer at a file that no longer has that name read as fine")
