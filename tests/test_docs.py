@@ -1626,3 +1626,105 @@ def test_the_document_port_guard_follows_a_moved_default():
     behind = "port " + "8010" + ", which `http_port:`"
     assert re.findall(r"port (\d+), which `http_port:`", behind) != ["8123"], (
         "the document still describing the old port read as current")
+
+
+def _firewall_rules_the_two_paths_put_up():
+    """The add-rule lines the setup program runs, and the manual helper's whole text.
+    The .iss is saved with a byte-order mark by Inno, hence utf-8-sig."""
+    iss = (REPO / "packaging" / "windows-service" / "muezzin-setup.iss").read_text(
+        encoding="utf-8-sig")
+    helper = (REPO / "packaging" / "windows-service" / "install.ps1").read_text(
+        encoding="utf-8")
+    return [ln for ln in iss.splitlines() if "firewall add rule" in ln], helper
+
+
+def test_the_way_the_two_firewall_paths_scope_their_rules_is_the_way_the_document_says():
+    """HOW-IT-WORKS makes three claims about the two ways muezzin opens the firewall, in
+    one paragraph: the setup program's rules are "keyed to the installed exe rather than to
+    a port", the manual helper "scopes each of its rules to its port as well", and "both
+    paths scope to the local subnet (`remoteip=localsubnet`, any profile) rather than to the
+    *Private* profile". Every one of those is a fact about a token in a shipping file, and
+    none of it had been read back. The other firewall guards hold names and counts steady;
+    this one holds the scoping, which is the half that decides who can reach the speakers.
+
+    Unpaired, the drift is invisible from either side. A rule widened to the whole network -
+    `remoteip` dropped, or `profile=private` typed in - leaves a household install working
+    perfectly, so nothing about the machine says the sentence above has become a promise
+    about a firewall that no longer exists: the document keeps telling the next reader that
+    a shared flat is protected, and SECURITY.md points at that paragraph to read the rules
+    back. The reverse drift is just as bad - a rule narrowed to one adapter strands every
+    speaker on a network Windows files as Public, which is the failure the paragraph exists
+    to warn about."""
+    import re
+
+    flat = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8").split())
+    up, helper = _firewall_rules_the_two_paths_put_up()
+    assert len(up) >= 2, f"only {len(up)} add-rule lines in the setup program"
+
+    claim = re.search(r'scope to the local subnet \(`([^`]+)`, (\w+) profile\)', flat)
+    assert claim, (
+        "HOW-IT-WORKS no longer spells out how the two firewall paths scope their rules: "
+        "the paragraph that reads them back has been reworded and this guard has to follow")
+    token, profile = claim.group(1), claim.group(2)
+
+    subnet = token.split("=", 1)[1].lower()
+    for line in up:
+        netsh = dict(re.findall(r'(\w+)=([^\s"]+)', line))
+        assert netsh.get("remoteip", "").lower() == subnet, (
+            f"the setup program puts up a rule scoped to {netsh.get('remoteip')!r} while "
+            f"HOW-IT-WORKS says {token!r}: {line.strip()}")
+        assert netsh.get("profile", "").lower() == profile, (
+            f"the setup program puts up a rule on the {netsh.get('profile')} profile while "
+            f"HOW-IT-WORKS says {profile} profile: {line.strip()}")
+    helper_subnet = re.findall(r"-RemoteAddress\s+(\S+)", helper)
+    assert helper_subnet and all(v.lower() == subnet for v in helper_subnet), (
+        f"the manual helper scopes to {helper_subnet} while HOW-IT-WORKS says {token!r}")
+    helper_profile = re.findall(r"-Profile\s+(\w+)", helper)
+    assert helper_profile and all(v.lower() == profile for v in helper_profile), (
+        f"the manual helper opens on {helper_profile} profile while HOW-IT-WORKS says "
+        f"{profile} profile")
+
+    if "rather than to a port" in flat:
+        for line in up:
+            assert "program=" in line, f"the setup program keys a rule to nothing: {line}"
+            assert "localport=" not in line, (
+                f"the setup program scopes by port while HOW-IT-WORKS says it keys to the "
+                f"exe rather than to a port: {line.strip()}")
+    if "its rules to its port" in flat:
+        assert "-LocalPort" in helper, (
+            "HOW-IT-WORKS says the manual helper scopes each rule to its port and it no "
+            "longer carries -LocalPort")
+
+
+def test_the_firewall_scoping_guard_follows_a_narrowed_rule():
+    """Nothing here insists on localsubnet or on `any`. A path narrowed to one subnet, with
+    the document saying the same thing about it, reads as one thing to this guard; a path
+    narrowed while the document still promises the subnet stays out. Built from pieces so
+    this file cannot match its own patterns."""
+    import re
+
+    def scoped(line, helper_line, doc):
+        claim = re.search(r'scope to the local subnet \(`([^`]+)`, (\w+) profile\)', doc)
+        token, profile = claim.group(1), claim.group(2)
+        subnet = token.split("=", 1)[1].lower()
+        netsh = dict(re.findall(r'(\w+)=([^\s"]+)', line))
+        helper_net = re.findall(r"-RemoteAddress\s+(\S+)", helper_line)
+        helper_pro = re.findall(r"-Profile\s+(\w+)", helper_line)
+        return (netsh.get("remoteip", "").lower() == subnet
+                and netsh.get("profile", "").lower() == profile
+                and bool(helper_net) and all(v.lower() == subnet for v in helper_net)
+                and bool(helper_pro) and all(v.lower() == profile for v in helper_pro))
+
+    doc = ("Both paths scope to the local subnet (`remoteip=localsub" + "net`, any profile)")
+    moved = ('name="x" dir=in action=allow program="a" enable=yes profile=an' + 'y '
+             'remoteip=10.0.0.0/24')
+    helper_moved = "-Profile An" + "y -RemoteAddress 10.0.0.0/24"
+    retyped = doc.replace("localsub" + "net", "10.0.0.0/24")
+    assert scoped(moved, helper_moved, retyped), (
+        "a subnet both paths agree on and the document names was refused")
+    assert not scoped(moved, helper_moved, doc), (
+        "the document still promising the old subnet read as current")
+    widened = ('name="x" dir=in action=allow program="a" enable=yes profile=an' + 'y '
+               'remoteip=an' + 'y')
+    assert not scoped(widened, "-Profile An" + "y -RemoteAddress LocalSub" + "net", doc), (
+        "a rule opened to the whole network passed a document promising the subnet")
