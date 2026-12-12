@@ -13,6 +13,7 @@ import dataclasses
 import inspect
 import json
 import re
+import shlex
 import subprocess
 import sys
 
@@ -182,14 +183,27 @@ def test_the_image_declares_the_ports_the_container_stands_on():
 def test_the_first_run_of_a_container_has_a_profile_to_read():
     """A daemon pointed at an empty volume answers with a usage error and exits 2,
     which on `docker compose up` reads as a broken image rather than as a step
-    nobody told you about. So the image writes the starter itself, once."""
+    nobody told you about. So the image writes the starter itself, once.
+
+    The starter command is the first thing the container runs, and this check used to
+    pin its spelling as the literal `--media-dir /app/media`. That pinned the wrong
+    thing twice over: renaming the flag on `init` left the check green while the script
+    handed the program an argument it no longer takes, and renaming it in the program
+    and the script together - a rename, not a break - failed here anyway. So the argv
+    is read out of the script and asked of the program instead, and the path keeps its
+    own check because the mounted folder is the point of the flag."""
     docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     script = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
     assert _instruction(docker, "ENTRYPOINT") == 'ENTRYPOINT ["/app/docker-entrypoint.sh"]'
     assert "docker-entrypoint.sh /app/" in docker, "the script has to be in the image"
     assert "chmod 755" in docker, "a script nobody may execute is a container that never starts"
-    assert "-c \"$CONFIG\"" in script and "--media-dir /app/media" in script, \
+    assert "-c \"$CONFIG\"" in script and "/app/media" in script, \
         "the starter must name the mounted audio folder, not a path inside the config volume"
+    argv = _the_command_the_entrypoint_runs(script)
+    mismatched = _arguments_the_program_takes(argv, _the_help_the_program_gives("init"))
+    assert not mismatched, (
+        f"the entrypoint passes {mismatched} to `muezzin init`, which does not list them: "
+        "a fresh container stops at its first command with unrecognized arguments")
     assert "[ ! -f" in script, "a profile that already exists is never written over"
     # exec is not style: without it this script is PID 1, `docker stop` waits out
     # its timeout instead of stopping, and an adhan that was mid-play gets killed.
@@ -1061,6 +1075,33 @@ def test_the_commented_compose_shape_names_arguments_the_program_takes():
         "above still explains why the flag matters")
 
 
+def _the_command_the_entrypoint_runs(script):
+    """The argv of the `muezzin init` line docker-entrypoint.sh runs on a fresh volume."""
+
+    line = re.findall(r"(?m)^\s*(?:if\s+!)?\s*muezzin\s+init\s+(.+?);?\s*(?:then\s*)?$", script)
+    assert len(line) == 1, (
+        f"{len(line)} `muezzin init` lines in the entrypoint, where writing the starter "
+        "once is supposed to be exactly one command")
+    return ["init"] + shlex.split(line[0])
+
+
+def _the_help_the_program_gives(*args):
+    """What `python -m muezzin <args> --help` prints, straight from this checkout."""
+
+    listing = subprocess.run([sys.executable, "-m", "muezzin", *args, "--help"],
+                             capture_output=True, text=True, cwd=ROOT)
+    assert listing.returncode == 0, (
+        f"`muezzin {' '.join(args)} --help` failed, so nothing downstream can be checked")
+    return listing.stdout
+
+
+def _arguments_the_program_takes(argv, help_text):
+    """Flags in an argv that the subcommand's own help output does not list."""
+
+    return [token for token in argv[1:] if token.startswith("--")
+            and not _a_flag_the_program_lists(token, help_text)]
+
+
 def test_the_compose_argv_guard_follows_a_flag_the_program_renamed():
     """A flag renamed in the program and in the commented shape together is a rename,
     not a broken recipe."""
@@ -1078,4 +1119,26 @@ def test_the_compose_argv_guard_follows_a_flag_the_program_renamed():
         "a flag the program no longer takes still reads as runnable")
     assert current([a.replace("--allow-host", "--host-allowed") for a in argv],
                    help_renamed) is True, (
+        "the same rename carried through both files has to read as fine")
+
+
+def test_the_entrypoint_guard_follows_a_flag_the_program_renamed():
+    """The entrypoint is paired to what `init` takes, not to one spelling of it: a flag
+    renamed in the program and in the script together still starts a container."""
+
+    script_today = '    if ! muezzin init -c "$CONFIG" --media-dir /app/media; then\n'
+    help_today = "usage: muezzin init [-h] -c FILE --media-dir DIR"
+    argv = _the_command_the_entrypoint_runs(script_today)
+    assert argv == ["init", "-c", "$CONFIG", "--media-dir", "/app/media"], argv
+    assert _arguments_the_program_takes(argv, help_today) == [], (
+        "the command the entrypoint runs today was refused")
+
+    help_renamed = help_today.replace("--media-dir", "--media-folder")
+    assert _arguments_the_program_takes(argv, help_renamed) == ["--media-dir"], (
+        "the script still names a flag the program no longer takes, and a fresh container "
+        "exits before it writes anything")
+
+    renamed = script_today.replace("--media-dir", "--media-folder")
+    assert _arguments_the_program_takes(_the_command_the_entrypoint_runs(renamed),
+                                        help_renamed) == [], (
         "the same rename carried through both files has to read as fine")
