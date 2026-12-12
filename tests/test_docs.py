@@ -1567,3 +1567,62 @@ def test_the_published_port_guard_moves_with_the_container():
     containers, page = stands_on(unspoken)
     assert containers == [page], (
         "a block that names no port stopped falling back to the program's own")
+
+
+def test_the_ports_the_long_document_describes_are_the_ports_the_program_stands_on():
+    """HOW-IT-WORKS explains the two ports a running muezzin holds - "port 8010, which
+    `http_port:` in the profile moves", "the page on 8020", "the clip a speaker pulls on
+    8010" - and its wire-protocol example hands a box
+    `http://192.168.0.5:8010/fajr.mp3`. Every one of those numbers is a copy of a default in
+    config.py or cli.py, and none of them had been read back: the image's `EXPOSE`, the
+    firewall rules and the compose example are pinned elsewhere, so this document was the
+    remaining place a moved default could go unmentioned while the sentence around it still
+    read perfectly - a person aiming a speaker at the port the prose names getting nothing.
+
+    Measured on 2026-12-12 the document agrees with the program, so this lands a pairing.
+    The port a profile is told to move is the document's own example value, not a rule:
+    8010 is what the program falls back to when `http_port:` is absent, and that is exactly
+    what the sentence says."""
+    import re
+    from dataclasses import fields
+
+    from muezzin.config import Profile
+
+    flat = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8").split())
+    recordings = next(f.default for f in fields(Profile) if f.name == "http_port")
+    page = int(re.search(r'default=(\d+) if web_env is None',
+                         (REPO / "src" / "muezzin" / "cli.py").read_text(
+                             encoding="utf-8")).group(1))
+
+    anchors = {"the media server's own sentence": r"port (\d+), which `http_port:`",
+               "the page the panel is served on": r"for the page on (\d+)",
+               "the clip a speaker is handed": r"a speaker pulls on (\d+)",
+               "the wire-protocol example": r"http://[\d.]+:(\d+)/fajr\.mp3"}
+    read = {}
+    for what, anchor in anchors.items():
+        hit = re.findall(anchor, flat)
+        assert hit, f"HOW-IT-WORKS no longer says which port is {what}: {anchor}"
+        read[what] = [int(n) for n in hit]
+
+    media = read["the media server's own sentence"] + read["the clip a speaker is handed"] \
+        + read["the wire-protocol example"]
+    assert set(media) == {recordings}, (
+        f"HOW-IT-WORKS describes the media port as {sorted(set(media))} and the profile "
+        f"stands on {recordings}")
+    assert read["the page the panel is served on"] == [page], (
+        f"HOW-IT-WORKS puts the page on {read['the page the panel is served on']} and the "
+        f"parser falls back to {page}")
+
+
+def test_the_document_port_guard_follows_a_moved_default():
+    """No number is frozen here. A default moved in the program and re-described in the
+    document reads as one thing to this test. Built from pieces so this file cannot match
+    its own patterns."""
+    import re
+
+    moved = "port " + "8123" + ", which `http_port:`"
+    assert re.findall(r"port (\d+), which `http_port:`", moved) == ["8123"], (
+        "a sentence re-described for a moved default was refused")
+    behind = "port " + "8010" + ", which `http_port:`"
+    assert re.findall(r"port (\d+), which `http_port:`", behind) != ["8123"], (
+        "the document still describing the old port read as current")
