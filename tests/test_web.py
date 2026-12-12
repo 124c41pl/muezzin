@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import pathlib
 import re
 import sys
 import threading
@@ -1283,6 +1284,16 @@ def test_every_card_keeps_exactly_one_line_to_say_it_on(panel):
     assert not unnamed, \
         f"a card's line carries no name ({unnamed}), so nothing in this file or the " \
         "checklist can say which line an answer should appear on"
+
+    # And that sentence has to be paid for: the page routes an answer by class
+    # (`querySelector('.said')`), so a line's id is only worth having because a person, or a
+    # test, can point at one card's line instead of "the seventh div on the page". Here is
+    # this file saying every one of them.
+    named = set(re.findall(r'id="(\w+)"', " ".join(tags)))
+    assert named == {"evwhy", "outswhy", "wherewhy", "methodwhy", "uploadwhy", "libwhy",
+                     "foundwhy"}, \
+        f"the card lines carry the names {' '.join(sorted(named))}, and this file expects " \
+        "evwhy outswhy wherewhy methodwhy uploadwhy libwhy foundwhy"
 
     assert "querySelector('.said')" in page, \
         "saidline no longer looks a card's line up by class, so this check is guarding a " \
@@ -5029,3 +5040,66 @@ def test_the_page_path_guard_follows_a_route_the_project_renamed():
         "a route renamed in the panel alone went unnoticed")
     assert agrees({moved, test}, {moved, test}), (
         "the same rename carried through the page has to read as fine")
+
+
+def test_no_id_the_page_declares_is_one_nothing_grabs():
+    """Every id the served page declares is a handle somebody grabs: `#dial` is styled,
+    `#outputs` is asked for by the script, `for="..."` ties a label to a control. Seven are
+    grabbed by nobody inside the page at all, because a card's answer line is routed by class
+    (`querySelector('.said')`) rather than by name - so their only hold on reality is this
+    file naming them, which it now does.
+
+    Both halves are read live: the ids the page declares, the ids its own CSS and script
+    reach, and the card lines this file quotes. That pairing catches an id renamed in the
+    markup while the script still grabs the old spelling - a click that would do nothing, and
+    a suite that stays green - and a card line whose id stops being named anywhere at all."""
+
+    from muezzin.page import PAGE
+
+    declared = set(re.findall(r'id="([A-Za-z][\w-]*)"', PAGE))
+    assert declared, "the served page declares no id at all, so this guard reads nothing"
+
+    reached: set = set()
+    reached.update(re.findall(r"#([A-Za-z][\w-]*)", PAGE))
+    reached.update(re.findall(r"getElementById\(['\"]([\w-]+)['\"]\)", PAGE))
+    reached.update(re.findall(r"querySelector(?:All)?\(['\"]#?([\w-]+)['\"]\)", PAGE))
+    reached.update(re.findall(r"\$\(['\"]#?([\w-]+)['\"]\)", PAGE))
+    reached.update(re.findall(r'for="([\w-]+)"', PAGE))
+    reached.update(re.findall(r'aria-(?:controls|labelledby|describedby)="([\w-]+)"', PAGE))
+
+    said = set(re.findall(r'<div class="fine said"[^>]*id="([A-Za-z][\w-]*)"', PAGE))
+    assert said, "the page carries no card answer line, so half of this guard reads nothing"
+    spoken = pathlib.Path(__file__).read_text(encoding="utf-8")
+    mute = sorted(name for name in said if f'"{name}"' not in spoken)
+    assert not mute, (
+        "the card line " + " ".join(mute) + " carries an id nothing in this file names, so "
+        "it pins neither a test nor a person to one card")
+
+    unheld = sorted(declared - reached - said)
+    assert not unheld, (
+        "the page declares " + " ".join(unheld) + ", and nothing in the page grabs it and "
+        "no test names it: a handle nothing holds")
+
+
+def test_the_page_id_guard_follows_an_id_the_project_renamed():
+    """Renaming an id in the markup and re-pointing the script at it in the same change is one
+    edit, and this takes it. The guard pairs a declaration to what grabs it, or to the file
+    that names it; it does not freeze any spelling. Built from pieces so this file cannot read
+    as either half."""
+
+    def agrees(declared, reached, said, spoken):
+        mute = [name for name in said if f'"{name}"' not in spoken]
+        return bool(declared) and bool(said) and not mute and not (declared - reached - said)
+
+    output, dial = "out" + "puts", "di" + "al"
+    line = "ev" + "why"
+    words = 'if "' + line + '" in cards: pass'
+    assert agrees({output, dial, line}, {output, dial}, {line}, words), (
+        "today's pairing was refused")
+    assert not agrees({output, dial, line}, {output, dial}, {line},
+                      'if "' + "ev" + '" in cards: pass'), (
+        "a card line whose id nothing names read as pinned down")
+    assert not agrees({output[:-1], dial, line}, {output, dial}, {line}, words), (
+        "an id renamed in the markup alone went unnoticed")
+    assert agrees({output[:-1], dial, line}, {output[:-1], dial}, {line}, words), (
+        "the rename carried through markup and script has to read as fine")
