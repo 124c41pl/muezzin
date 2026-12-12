@@ -2955,3 +2955,84 @@ def test_the_preset_table_guard_follows_a_preset_the_package_added():
         "a preset shipped but not rowed in still read as a table that matched")
     assert verdict(4, bigger, bigger) == [], (
         "the same preset counted and rowed in is a change, and it has to pass")
+
+
+def _the_height_line_and_the_boxes_the_page_offers():
+    """(does the README paragraph about `elevation_m` say the page has no box for it, the input
+    ids the Where card offers, and the keys the profile API sends for the location)."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    said = None
+    for para in readme.split("\n\n"):
+        if "elevation_m" in para:
+            said = para
+            break
+    assert said, "the README no longer has a paragraph about the `elevation_m` line"
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8")
+    at = page.index('<section class="wide"><h2>Wh' + "ere</h2>")
+    card = page[at:page.index("</section>", at)]
+    boxes = re.findall(r"<input[^>]*id=\"([a-z_]+)\"", card)
+
+    web = (REPO / "src" / "muezzin" / "web.py").read_text(encoding="utf-8")
+    here = web.index('"loca' + 'tion": {') + len('"loca' + 'tion": {')
+    block = web[here:web.index("}", here)]
+    keys = re.findall(r'"([a-z_]+)":', block)
+    return ("no box for it" in said), boxes, keys
+
+
+def test_the_height_line_the_readme_calls_a_line_you_write_yourself_has_no_box():
+    """`README.md:66` tells the reader that height "goes under `location:` as `elevation_m`,
+    … and the page has no box for it, so it is a line to write yourself", and `web.py:831`
+    repeats it in the block that answers "what can I change here": "No elevation: the page has
+    no box for it, as the README says out loud".
+
+    Measured on 2026-12-13 all three agree: the Where card in `page.py` offers `lat`, `lon` and
+    `zone`, and the API's location block sends `latitude`, `longitude`, `timezone` - no height
+    anywhere. Nothing pinned it. A page that grows a height box leaves three sentences telling
+    people to open a text file for something they can already set, and a person who believes
+    them writes a line the page will then quietly drop. So the claim and the controls have to
+    move together."""
+
+    claims_no_box, boxes, keys = _the_height_line_and_the_boxes_the_page_offers()
+    assert {"lat", "lon", "zone"} <= set(boxes), (
+        f"the Where card now offers {boxes}: this test stopped reading it")
+    assert {"latitude", "longitude", "timezone"} <= set(keys), (
+        f"the profile API now sends {keys}: this test stopped reading it")
+    height = ([b for b in boxes if "ele" + "v" in b or "heig" + "ht" in b]
+              + [k for k in keys if "ele" + "v" in k])
+    if height:
+        assert not claims_no_box, (
+            f"the page grew {height} while the README still says the page has no box for the "
+            "height: a reader told to open a text file for it now has it dropped by apply-it")
+    else:
+        assert claims_no_box, (
+            "the card has no height control and the API sends no height, but the README "
+            "paragraph about `elevation_m` no longer says so - the reader is left without the "
+            "one sentence that says where the line goes")
+
+
+def test_the_height_box_guard_follows_a_box_the_page_added():
+    """A pairing, not a ban: the page may grow a height control, and then the paragraph has to
+    stop saying it has none. Built from literal pieces so this file cannot match its own
+    patterns."""
+
+    def verdict(claims_no_box, boxes, keys):
+        height = [b for b in boxes if "ele" + "v" in b] + [k for k in keys if "elev" in k]
+        wrong = []
+        if claims_no_box and height:
+            wrong.append("claim")
+        if not claims_no_box and not height:
+            wrong.append("silence")
+        return wrong
+
+    shipped = ["lat", "lon", "zone"]
+    assert verdict(True, shipped, ["lat" + "itude", "time" + "zone"]) == [], \
+        "the paragraph and the card as shipped were refused"
+    with_box = shipped + ["el" + "evation"]
+    assert verdict(True, with_box, ["lat" + "itude", "time" + "zone"]) == ["claim"], \
+        "a height box added while the README still says there is none has to read wrong"
+    assert verdict(False, with_box, ["lat" + "itude", "time" + "zone"]) == [], \
+        "the same box with the paragraph reworded is a change, and it has to pass"
+    assert verdict(False, shipped, ["lat" + "itude", "time" + "zone"]) == ["silence"], \
+        "the sentence dropped while nothing grew a box leaves the height undocumented"
