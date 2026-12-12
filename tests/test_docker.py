@@ -428,3 +428,51 @@ def test_the_python_promise_guard_moves_with_the_matrix():
         "the sentence a carried-through edit would write is not the one this test reads")
     assert set(VERSION.findall(three)) != set(VERSION.findall(two)), (
         "a version added to the matrix and not to the prose would still pass")
+
+
+def _as_tuple(text: str):
+    return tuple(int(part) for part in text.split("."))
+
+
+def test_the_interpreter_figures_in_pyproject_and_the_dockerfile_agree():
+    """One file states the floor four times over, and a second file picks an interpreter.
+
+    `pyproject.toml` says `requires-python = ">=3.10"`, lists 3.10, 3.11 and 3.12 as the
+    versions it is written for, and sets ruff's `target-version = "py310"` - the comment
+    above that line says the target is "the floor stated in requires-python above", which
+    is a pairing this suite had never checked. The Dockerfile starts from
+    `python:3.12-slim`, the one interpreter in the tree that is chosen by a build rather
+    than by a person.
+
+    So: the lint target is the floor, the versions claimed on the package index include
+    the floor, every version CI installs, and the one the image runs, and none of them is
+    below the floor the same file promises. Raising `requires-python` and forgetting the
+    lint target, or shipping an image older than the floor, is a metadata lie rather than
+    a bug, and those are the kind that outlive every test."""
+    py = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    floor = re.search(r'requires-python\s*=\s*">=\s*(3\.\d+)"', py)
+    assert floor, "pyproject.toml no longer states a floor this test can read"
+    floor = floor.group(1)
+    target = re.search(r'target-version = "py(3)(\d+)"', py)
+    assert target, "pyproject.toml no longer states a lint target this test can read"
+    lint_target = f"{target.group(1)}.{target.group(2)}"
+    assert lint_target == floor, (
+        f"ruff rewrites for {lint_target} while the package promises {floor}: the file's "
+        "own comment says the target is the floor, and a newer target accepts syntax the "
+        "floor cannot parse")
+
+    claimed = set(re.findall(r'Programming Language :: Python :: (3\.\d+)"', py))
+    assert floor in claimed, f"the package index is told nothing about {floor}, the floor"
+    matrix, lint = _ci_runs()
+    docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    image = re.search(r"FROM python:(3\.\d+)", docker)
+    assert image, "the Dockerfile no longer names an interpreter this test can read"
+    runs = set(matrix) | set(lint) | {image.group(1)}
+    missing = sorted(runs - claimed, key=_as_tuple)
+    assert not missing, (
+        f"CI or the image runs {missing}, which the package index is not told about: the "
+        f"upload is a claim about {sorted(claimed, key=_as_tuple)}")
+    below = sorted((v for v in claimed if _as_tuple(v) < _as_tuple(floor)), key=_as_tuple)
+    assert not below, (
+        f"the package index claims {below}, which `requires-python` refuses to install: "
+        "the two lines sit eleven lines apart in one file")
