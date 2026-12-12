@@ -1695,7 +1695,7 @@ SCAN_SECONDS = 5.0        # one round of mDNS per service type, in a whole-netwo
 FIRST_LOOK_SECONDS = 4.0  # the first time find_cast asks for one name
 SECOND_LOOK_SECONDS = 9.0  # the rescan, which is the 9 seconds the document states
 
-# The two discovery helpers below keep their own 4.0 for a caller that names no timeout,
+# The three discovery helpers below keep their own 4.0 for a caller that names no timeout,
 # which is what `muezzin devices --timeout` arrives with. They are not this 4.0 by
 # agreement; find_cast has always named its own figures.
 

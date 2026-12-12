@@ -2785,3 +2785,78 @@ def test_the_box_route_count_guard_follows_a_route_the_project_moved():
     assert verdict(moved_sentence, moved_box) == [], (
         "the same rename carried through box.py and the sentence was refused: the guard "
         "pairs the claim with the routes, it does not freeze their names")
+
+
+# How many discovery helpers the comment below the scan constants is counting, and the figure
+# they all three write down rather than borrowing from the constants above them.
+HELPER_COUNT = re.compile(r"The (\w+) discovery helpers? below keep their own ([\d.]+)")
+
+
+def _the_helper_sentence_and_the_helpers_it_counts():
+    """(the count the comment states, the figure it states, the helpers that actually keep
+    that figure, and the figure `muezzin devices --timeout` arrives with)."""
+
+    source = (REPO / "src" / "muezzin" / "backends.py").read_text(encoding="utf-8")
+    said = HELPER_COUNT.search(source)
+    assert said, (
+        "nothing in backends.py says how many discovery helpers keep their own wait, so the "
+        "sentence this guard reads has moved out from under it")
+    figure = said.group(2)
+    below = source[source.index(said.group(0)):]
+    helpers = re.findall(r"def (\w+)\([^)]*timeout: float = " + re.escape(figure), below)
+    cli = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8")
+    dialed = re.findall(r'--timeout", type=float, default=([\d.]+)', cli)
+    return said.group(1), figure, helpers, dialed
+
+
+def test_the_comment_counting_discovery_helpers_counts_the_ones_that_are_there():
+    """`src/muezzin/backends.py:1698` is the note that stops a reader merging the scan
+    constants and the per-helper defaults into one number, and it counts the helpers on the
+    way: "The two discovery helpers below keep their own 4.0 ... which is what `muezzin
+    devices --timeout` arrives with."
+
+    Measured on 2026-12-13, three helpers below that line keep their own 4.0 - `browse_service`,
+    `discover_cast` and `discover_boxes` - and the comment still says two. The count is the part
+    that rots: a fourth helper added beside them would leave the sentence reading as if one of
+    the three had no default at all, which is exactly the misreading the note exists to prevent.
+    The figure it carries is the other half, because the sentence ties it to the CLI: `muezzin
+    devices --timeout` defaults to 4.0, and if that moved while the helpers stayed, the note
+    would be describing a command nobody runs."""
+
+    word, figure, helpers, dialed = _the_helper_sentence_and_the_helpers_it_counts()
+    assert len(helpers) >= 2, (
+        f"only {helpers} keep a wait of their own below that sentence, which stopped being a "
+        "worth-counting fact about this file")
+    assert _figure(word, "the backends.py comment") == len(helpers), (
+        f"backends.py counts {len(helpers)} discovery helpers keeping their own {figure} "
+        f"({', '.join(helpers)}) while the sentence above them says {_figure(word, 'it')}")
+    assert dialed == [figure], (
+        f"the sentence promises its own {figure} is what `muezzin devices --timeout` arrives "
+        f"with, and the command arrives with {dialed}")
+
+
+def test_the_helper_count_guard_follows_a_helper_the_file_added():
+    """Pairing, not a frozen three: a helper added with its own wait and the sentence counting
+    it reads as fine, and the same helper with the sentence left behind does not. Built from
+    literal names so this file never reads backends.py for its own patterns."""
+
+    def verdict(word, figure, helpers, dialed):
+        wrong = []
+        if NUMBER_WORDS[word] != len(helpers):
+            wrong.append("count")
+        if dialed != [figure]:
+            wrong.append("figure")
+        return wrong
+
+    three = ["brow" + "se", "cast", "box" + "es"]
+    assert verdict("three", "4.0", three, ["4.0"]) == [], \
+        "the sentence and the file as shipped were refused"
+    four = three + ["lis" + "ten"]
+    assert verdict("three", "4.0", four, ["4.0"]) == ["count"], \
+        "a helper added with its own wait while the sentence still said three has to read wrong"
+    assert verdict("four", "4.0", four, ["4.0"]) == [], \
+        "the same helper counted through the sentence is a change, and it has to pass"
+    assert verdict("three", "4.0", three, ["7.5"]) == ["figure"], \
+        "the command arriving with another wait while the note still names 4.0 has to read wrong"
+    assert verdict("three", "7.5", three, ["7.5"]) == [], \
+        "the figure carried through the note as well is a change, and it has to pass"
