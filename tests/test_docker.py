@@ -1405,3 +1405,59 @@ def test_the_mount_guard_follows_a_path_both_files_move():
     assert verdict(["/srv/media", "/srv/out"], moved) == [], (
         "the same folder moved in the compose file and in the profile together is a move, "
         "and it has to read as fine")
+
+
+def test_the_uid_the_entrypoint_blames_is_the_uid_the_image_sets():
+    """When the starter profile cannot be written, docker-entrypoint.sh prints one line
+    that tells a person what to check: "$CONFIG has to sit in a folder this container can
+    write; muezzin runs as uid 10001 in this image." That number is the whole diagnostic -
+    it is what they compare a volume's ownership against - and the image decides it on a
+    different line, in the Dockerfile's `useradd --create-home --uid 10001 azan`.
+
+    Nothing joined them. The tests here read the entrypoint for the init command it runs
+    and the two paths it names, and read the Dockerfile for its instructions, and no test
+    had ever looked at the uid either file states. Measured on 2026-12-12 both say 10001.
+    Change the Dockerfile uid - to dodge a clash on a host that already owns 10001, which
+    is the normal reason - and the container still builds and still runs unprivileged, while
+    the one sentence a stuck person reads points at a uid that no longer exists in the
+    image: they chown the volume for a user that is not there and the write keeps failing.
+
+    So the number the image sets and every number the script tells a person have to be the
+    same number. Moving both together stays green; one half moving is what this catches."""
+
+    docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    script = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+
+    set_in_image = re.findall(r"--uid (\d+)", docker)
+    assert len(set_in_image) == 1, (
+        f"the Dockerfile names {set_in_image} as the uid it creates; this pairing needs "
+        "exactly one account to compare against")
+    assert re.findall(r"(?m)^USER (\S+)", docker) == ["azan"], (
+        "the Dockerfile no longer drops to the account useradd creates, so the uid in the "
+        "entrypoint's sentence describes nobody who runs the daemon")
+
+    told = re.findall(r"uid (\d+)", script)
+    assert told, (
+        "docker-entrypoint.sh no longer tells a person which uid runs the daemon, which is "
+        "the only thing the failed-write message can point at"
+    )
+    assert set(told) == set(set_in_image), (
+        f"docker-entrypoint.sh tells the reader the container runs as uid "
+        f"{' '.join(sorted(set(told)))} while the Dockerfile creates uid "
+        f"{set_in_image[0]}: the person chowns the volume for a user the image does not have")
+
+
+def test_the_uid_guard_follows_a_recreated_account():
+    """Pairing, not a pinned number: an image rebuilt around a different uid, with the
+    sentence in the entrypoint rewritten to match, reads as fine. Built from pieces so this
+    file cannot match the patterns it reads."""
+
+    def verdict(set_in_image, told):
+        return sorted(set(told) ^ set(set_in_image))
+
+    assert verdict(["100" + "01"], ["100" + "01"]) == [], "the image as shipped was refused"
+    assert verdict(["100" + "02"], ["100" + "01"]) == ["10001", "10002"], (
+        "a uid changed in the Dockerfile alone still read as told correctly")
+    assert verdict(["100" + "02"], ["100" + "02"]) == [], (
+        "the same uid changed in the Dockerfile and in the message together is a change, "
+        "and it has to read as fine")
