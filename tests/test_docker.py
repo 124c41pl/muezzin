@@ -739,3 +739,74 @@ def test_the_system_guard_follows_a_runner_the_project_dropped():
     rewritten = "CI runs the suite and the oracle on " + "ubuntu and windows, on Python"
     assert current(dropped, rewritten) is True, (
         "a document rewritten in the same edit as the matrix has to read as fine")
+
+
+def _the_platforms_the_build_makes():
+    """The platforms the publish step names, as `linux/amd64` strings."""
+
+    text = (ROOT / ".github" / "workflows" / "image.yml").read_text(encoding="utf-8")
+    doc = yaml.safe_load(text)
+    steps = doc["jobs"]["build"]["steps"]
+    named = [str(step["with"]["platforms"]) for step in steps
+             if step.get("with", {}).get("platforms")]
+    assert len(named) == 1, f"the workflow names platforms in {len(named)} steps, not one"
+    return {part.strip() for part in named[0].split(",") if part.strip()}
+
+
+def test_the_architectures_the_document_promises_are_the_ones_the_build_makes():
+    """docs/HOW-IT-WORKS.md:1172 promises a Pi owner an arm64 image; the publish step is
+    the only thing that makes one.
+
+    The sentence is "`image.yml` builds `linux/amd64` and `linux/arm64` when you push a
+    `v*` tag", eleven lines above the `docker pull` this section tells a reader to run -
+    and the same document has a whole chapter on running the daemon on a Raspberry Pi,
+    with README:22 and README:376 promising a Pi as a supported machine. The build says
+    `platforms: linux/amd64,linux/arm64` at `image.yml:121`, and no test had ever read
+    that line.
+
+    Cutting arm64 is an edit someone under QEMU timeouts or a slow nightly would have
+    every reason to make. It is invisible at the moment it happens: the build goes green
+    with one fewer row in its own matrix, the amd64 image publishes exactly as before, and
+    the failure belongs to the Pi owner who types the documented pull and gets a
+    manifest unknown, three months later, with no line in this repository saying the arm
+    image stopped existing.
+
+    So the architectures the document names have to be the architectures the step names.
+    """
+
+    made = _the_platforms_the_build_makes()
+    assert len(made) >= 1, f"the publish step's platforms are not shaped as read: {made}"
+    how = (ROOT / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    hit = re.search(r"`\.github/workflows/image\.yml` builds ([a-z0-9/,` and]+?) when you push",
+                    " ".join(how.split()))
+    assert hit, "the image section no longer names the architectures where this test reads them"
+    promised = {part.strip().strip("`")
+                for part in re.split(r",|\band\b", hit.group(1)) if part.strip()}
+    assert promised, "the image section names no architecture at all"
+    assert promised == made, (
+        f"the document promises {' and '.join(sorted(promised))} while the build makes "
+        f"{' and '.join(sorted(made))}: whoever pulls for the missing one gets a manifest "
+        "unknown with a green build beside it")
+
+
+def test_the_architecture_guard_follows_a_platform_the_build_dropped():
+    """An arm64 image cut, with the sentence rewritten in the same edit, says something
+    different rather than something stale."""
+
+    def current(made, sentence):
+        hit = re.search(r"builds ([a-z0-9/,` and]+?) when you push", " ".join(sentence.split()))
+        if not hit:
+            return False
+        promised = {part.strip().strip("`")
+                    for part in re.split(r",|\band\b", hit.group(1)) if part.strip()}
+        return bool(made) and promised == made
+
+    both = "builds `linux/amd64` and `linux/arm64` when you push a tag"
+    assert current({"linux/amd64", "linux/arm" + "64"}, both) is True, (
+        "the sentence as written today was refused")
+    one = {"linux/amd64"}
+    assert current(one, both) is False, (
+        "an architecture the build no longer makes still reads as promised")
+    rewritten = "builds `linux/amd64` when you push a tag"
+    assert current(one, rewritten) is True, (
+        "a sentence rewritten with the build has to read as fine")
