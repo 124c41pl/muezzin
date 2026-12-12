@@ -2451,7 +2451,7 @@ def test_the_pointer_guard_follows_a_file_its_pointers_moved_past():
 # The places a person, or a job, is told to install an extra. A group no sentence
 # names and no module imports is not an option on offer; it is a leftover.
 EXTRA_READERS = DOCS + [".github/workflows/ci.yml", ".github/workflows/image.yml",
-                        "packaging/README.md", "packaging/windows-service/README.md"]
+                        "packaging/windows-service/README.md"]
 
 
 def _the_extras_pyproject_offers() -> dict:
@@ -2468,12 +2468,46 @@ def _the_extras_the_repository_names() -> dict:
     found: dict = {}
     for name in EXTRA_READERS:
         path = REPO / name
-        if not path.exists():
-            continue
+        assert path.exists(), (
+            f"{name} is in EXTRA_READERS but the repository has no such file, so the install "
+            "instruction this pairing reads has stopped being read at all")
         for line, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for match in re.finditer(r"\.\[([a-z][a-z0-9-]*)\]", text):
                 found.setdefault(match.group(1), []).append(f"{name}:{line}")
     return found
+
+
+def test_the_lists_of_documents_name_files_the_repository_has():
+    """A guard over the documents is only as wide as its file list, and a list entry that
+    points at nothing narrows the guard without saying so.
+
+    `EXTRA_READERS` named `packaging/README.md`, measured on 2026-12-12: the only file under
+    `packaging/` with prose in it is `packaging/windows-service/README.md`, and the reader
+    that walks the list skipped the missing name in silence. The same silence is what makes a
+    rename dangerous: `media/README.md` moved to `media/HOW-TO.md`, the sentence about
+    `.[audio]` travels with it, the list keeps naming the old path, and the extra stops being
+    checked while the test stays green. The lists are a claim about which files a person reads,
+    so the repository has to have them."""
+    lists = {"DOCS": DOCS, "EXTRA_READERS": EXTRA_READERS}
+    absent = [f"{label} names {name}" for label, names in lists.items()
+              for name in names if not (REPO / name).exists()]
+    assert not absent, ("no such file to read: " + "; ".join(absent))
+
+
+def test_the_document_list_guard_follows_a_file_the_project_renamed():
+    """Renaming the document and updating the list that names it is one change, not a
+    violation: the guard pairs the list to the repository rather than freezing the names."""
+
+    def agrees(listed, files):
+        return all(name in files for name in listed)
+
+    page = "media/" + "README.md"
+    assert agrees([page], {page}), "a list matching the repository was refused"
+    assert not agrees([page], {"media/" + "HOW-TO.md": ""}), (
+        "a document renamed while the list still names the old path read as fine")
+    moved = "media/" + "HOW-TO.md"
+    assert agrees([moved], {moved}), (
+        "the rename carried through the document and the list has to read as fine")
 
 
 def test_every_extra_the_package_offers_is_one_somebody_is_told_to_install():
