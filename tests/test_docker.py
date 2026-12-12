@@ -351,3 +351,80 @@ def test_the_workflows_only_use_functions_github_understands():
                     f"{workflow}: GitHub has no {call}(), so the whole file stops parsing and "
                     f"the run that follows carries no jobs to read the error in"
                 )
+
+
+VERSION_LIST = re.compile(r"3\.\d+(?:\s*(?:,|and|or|/)\s*3\.\d+)*")
+VERSION = re.compile(r"3\.\d+")
+
+
+def _ci_runs():
+    """The versions the pytest job's matrix names, and the one the lint job runs on,
+    read out of the workflow itself."""
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    doc = yaml.safe_load(text)
+    matrix = doc["jobs"]["pytest"]["strategy"]["matrix"]["python-version"]
+    lint = [step["with"]["python-version"] for step in doc["jobs"]["lint"]["steps"]
+            if step.get("uses", "").startswith("actions/setup-python")]
+    return [str(v) for v in matrix], [str(v) for v in lint]
+
+
+def _versions_a_sentence_names(text: str, where: str, anchor: str):
+    """The version list written right after `anchor`, as it stands in the file."""
+    flat = " ".join(text.split())
+    hit = re.search(anchor + r"\s*(" + VERSION_LIST.pattern + ")", flat)
+    assert hit, f"{where} no longer says it where this test reads it: {anchor}"
+    return hit.group(1)
+
+
+def test_the_readme_promises_the_python_the_installer_of_choice_runs_on():
+    """The install section is the sentence a person reads before they have anything
+    installed, and it used to carry a figure nothing in the tree agreed with: `Python
+    3.10+ (3.11 through 3.15 are what it is tested on)`. The workflow matrix runs 3.10
+    and 3.12, HOW-IT-WORKS says 3.10 and 3.12, and 3.13 through 3.15 appear nowhere as
+    a run. The claim also named the floor as tested while the sentence in HOW-IT-WORKS
+    that records a real 3.10 failure was the accurate one.
+
+    So the floor the README offers has to be the floor `pyproject.toml` promises and the
+    lowest thing CI runs, and the versions README and HOW-IT-WORKS say CI runs have to be
+    the versions the matrix names. The pairing runs both ways: a matrix that grows and a
+    README that moves with it stay green, and either half left behind goes red."""
+    matrix, lint = _ci_runs()
+    assert len(matrix) >= 2 and len(lint) == 1, f"the matrix is not shaped as read: {matrix}"
+    promises = re.search(r'requires-python\s*=\s*">=\s*(3\.\d+)"',
+                         (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert promises, "pyproject.toml no longer states a floor this test can read"
+    floor = promises.group(1)
+    assert floor == min(matrix), (
+        f"pyproject.toml promises {floor} and the lowest version CI runs is {min(matrix)}: "
+        "the version the package says it installs on is never installed by anything")
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    how = (ROOT / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    floor_line = re.search(r"Python (3\.\d+) or newer", " ".join(readme.split()))
+    assert floor_line, "the README's install section no longer states a floor"
+    assert floor_line.group(1) == floor, (
+        f"the README tells a person {floor_line.group(1)} and pyproject promises {floor}")
+    for where, named in (
+            ("README.md", _versions_a_sentence_names(readme, "README.md",
+                                                     r"CI runs the suite on")),
+            ("docs/HOW-IT-WORKS.md", _versions_a_sentence_names(
+                how, "docs/HOW-IT-WORKS.md",
+                r"CI runs the suite and the oracle[^.]*on Python")),
+    ):
+        claimed = set(VERSION.findall(named))
+        assert claimed == set(matrix), (
+            f"{where} says CI runs {named} and the matrix runs {matrix}: the run a person "
+            "is told about is not the run they would be reading a failure from")
+
+
+def test_the_python_promise_guard_moves_with_the_matrix():
+    """A ban would freeze the matrix at two versions; what is wanted is that the promise
+    and the workflow stay the same fact. Both fixtures are built from pieces so this file
+    does not contain a sentence that matches its own patterns."""
+    joined = "CI runs the suite " + "on "
+    two = joined + "3." + "10 and 3." + "12"
+    three = joined + "3." + "10, 3." + "12 and 3." + "13"
+    assert set(VERSION.findall(two)) == {"3." + "10", "3." + "12"}, (
+        "the sentence a carried-through edit would write is not the one this test reads")
+    assert set(VERSION.findall(three)) != set(VERSION.findall(two)), (
+        "a version added to the matrix and not to the prose would still pass")

@@ -258,7 +258,7 @@ booked.
 
 ## Install
 
-Python 3.10+ (3.11 through 3.15 are what it is tested on), on Windows, Linux or
+Python 3.10 or newer, and CI runs the suite on 3.10 and 3.12, on Windows, Linux or
 macOS - whichever machine the house already has. Those three differ in exactly
 one place: what plays a recording through a machine's own speakers. Windows and
 macOS need nothing installed; a Linux box wants one small player package, and
