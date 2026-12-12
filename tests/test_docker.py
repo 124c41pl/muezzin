@@ -1226,6 +1226,75 @@ def test_the_commented_compose_shape_names_arguments_the_program_takes():
         "above still explains why the flag matters")
 
 
+def _the_ports_the_commented_service_publishes(text):
+    """`[(host, container)]` for every mapping in the commented-out bridge service.
+
+    The block is commented YAML, so this strips the leading `#` from its lines and reads the
+    `- "host:container"` entries the way compose would.
+    """
+
+    commented = [line.strip().lstrip("#").strip() for line in text.splitlines()
+                 if line.strip().startswith("#")]
+    return [(int(host), int(container))
+            for host, container in
+            re.findall(r'^-\s*"([\d.\[\]]+):(\d+)"$', "\n".join(commented), re.M)]
+
+
+def test_the_compose_port_published_to_the_lan_is_the_one_that_service_listens_on():
+    """`docker-compose.yml:67` publishes `"8080:8020"` and :70-71 runs that same service with
+    `--port 8020`; the comment at :53 explains that the left half is what a phone dials.
+    Measured, both halves say 8020 today.
+
+    The documents' compose examples are already paired this way - the container half of a
+    published mapping has to be a port that example's own command names - but that guard reads
+    README.md and docs/HOW-IT-WORKS.md, and this file is the one people uncomment. Nothing
+    joined its mapping to its command. Move the page port in the uncommented command and the
+    published mapping keeps forwarding to the old one: the container answers, `docker compose
+    up` reports no problem, and the phone on the LAN gets a connection refused while the
+    comment above still explains at length why the remapping is free.
+
+    So the container half of each mapping in the commented service has to be the port that
+    service's own command puts the page on. The host half is left alone on purpose: it is
+    whatever free port the reader's own machine has, which is the whole point of the shape.
+    """
+
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    mapping = _the_ports_the_commented_service_publishes(compose)
+    assert mapping, "the commented bridge service publishes no port, so nothing dials it"
+
+    argv = _the_command_a_commented_service_would_run(compose)
+    named = re.findall(r"--port(?:=|\s+)(\d+)", " ".join(argv))
+    assert named, f"the commented command {argv} names no page port at all"
+    page = int(named[0])
+    assert len(mapping) == 1, (
+        f"{len(mapping)} mappings in one commented service: two published ports is two "
+        "answers to what a phone dials")
+    host, container = mapping[0]
+    assert container == page, (
+        f"the commented service publishes {host}:{container} but runs `--port {page}`: the "
+        "port forwarded is one nothing inside the container answers on")
+
+
+def test_the_published_port_guard_moves_with_the_uncommented_service():
+    """Pairing, not a frozen 8020: the command moved alone reads wrong, and the same move
+    carried into the published mapping is one edit that has to pass. Built from pieces so
+    this file cannot match its own patterns."""
+
+    def forwards(argv, mapping):
+        named = re.findall(r"--port(?:=|\s+)(\d+)", " ".join(argv))
+        return bool(named) and all(int(container) == int(named[0])
+                                   for _, container in mapping)
+
+    shape = (["web", "--port", "80" + "20"], [("80" + "80", "80" + "20")])
+    assert forwards(*shape), "the commented service as shipped was refused"
+    assert not forwards(["web", "--port", "81" + "23"], shape[1]), (
+        "the command moved to a new page port while the published mapping still forwards "
+        "the old one")
+    moved = (["web", "--port", "81" + "23"], [("80" + "80", "81" + "23")])
+    assert forwards(*moved), (
+        "the same move carried through the mapping is one change, and it has to pass")
+
+
 def _the_command_the_entrypoint_runs(script):
     """The argv of the `muezzin init` line docker-entrypoint.sh runs on a fresh volume."""
 
