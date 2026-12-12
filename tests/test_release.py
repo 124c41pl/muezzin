@@ -1136,6 +1136,50 @@ def test_the_media_page_names_every_kind_the_program_will_take():
         "refuses a name no longer agree: " + "; ".join(complaint))
 
 
+def test_the_media_page_names_the_port_the_recordings_are_served_on():
+    """media/README.md:9 is the sentence a person reads while standing in the folder: "This
+    directory is served over HTTP (port 8010 by default) so that Cast devices and `muezzin
+    box` machines fetch the files themselves". The number is a copy of the profile's
+    `http_port` fallback, and nothing read it back. The same number is pinned in the image's
+    `EXPOSE`, in the compose example and in HOW-IT-WORKS, so a moved fallback left this page -
+    the one in the folder itself, and the only one that explains why the folder is served at
+    all - sending speakers and box machines to a port nothing listens on, with the files
+    present and the daemon running.
+
+    The number is paired, not frozen: moving the fallback and re-wording the sentence in one
+    change is a decision, and the companion test below is what says so."""
+    page = MEDIA_README.read_text(encoding="utf-8")
+    stated = re.findall(r"served over HTTP \(port (\d+) by default\)", page)
+    assert stated, (
+        "media/README.md no longer says which port the folder is served on, which is the "
+        "only place a person learns that the files in front of them are fetched over HTTP"
+    )
+    recordings = next(f.default for f in dataclasses.fields(Profile)
+                      if f.name == "http_port")
+    wrong = [n for n in stated if int(n) != int(recordings)]
+    assert not wrong, (
+        f"the page standing in the media folder names port {sorted(set(stated))}, and a "
+        f"profile that never mentions `http_port:` serves the folder on {recordings}"
+    )
+
+
+def test_the_media_page_port_guard_follows_a_moved_fallback():
+    """Nothing here insists on 8010. A sentence re-worded for a moved fallback reads as one
+    thing to the guard above, and a page left on the old number does not. Built from pieces
+    so this file cannot match the pattern it reads."""
+
+    def agrees(page_port, fallback):
+        hit = re.findall(r"served over HTTP \(port (\d+) by default\)",
+                         f"served over HTTP (port {page_port} by default)")
+        return bool(hit) and [int(n) for n in hit] == [fallback]
+
+    assert agrees("80" + "10", 8010), "today's sentence and today's fallback were refused"
+    assert not agrees("80" + "10", 8123), (
+        "the folder page still naming the old port reads as current after the fallback moved")
+    assert agrees("81" + "23", 8123), (
+        "the sentence re-worded for the moved fallback was refused")
+
+
 def test_the_two_ticks_on_the_migration_page_ask_for_what_they_are_ticked_on():
     r"""The page that offers the migration is an options page with two ticks, and
     what each tick does is decided by which box it is - not by what it says. The
