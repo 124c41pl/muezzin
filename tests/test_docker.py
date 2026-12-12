@@ -1461,3 +1461,68 @@ def test_the_uid_guard_follows_a_recreated_account():
     assert verdict(["100" + "02"], ["100" + "02"]) == [], (
         "the same uid changed in the Dockerfile and in the message together is a change, "
         "and it has to read as fine")
+
+
+def _the_settings_written_in(text: str):
+    """A compose document with its comments removed, so only the settings are compared."""
+    kept = []
+    for line in text.splitlines():
+        if re.match(r"^\s*#", line):
+            continue
+        line = re.sub(r"\s+#.*$", "", line)
+        if line.strip():
+            kept.append(line.rstrip())
+    return yaml.safe_load("\n".join(kept))
+
+
+def _the_compose_file_and_the_copy_the_document_prints():
+    """(what `docker-compose.yml` sets, and what the block under "so you can copy it" sets)."""
+    real = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    doc = (ROOT / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    heading = "### The whole compose file, so you can " + "copy it"
+    assert heading in doc, "the document no longer prints the compose file it tells people to copy"
+    fence = "```" + "yaml"
+    block = re.search(r"(?s)\n" + fence + r"\n(.*?)\n```", doc[doc.index(heading):])
+    assert block, f"nothing fenced as yaml follows {heading!r}"
+    return _the_settings_written_in(real), _the_settings_written_in(block.group(1))
+
+
+def test_the_compose_file_the_document_prints_is_the_compose_file_that_is_checked_in():
+    """`docs/HOW-IT-WORKS.md:1136` is headed "The whole compose file, so you can copy it", and
+    the block under it is the file with its prose trimmed off and short notes hung on the ends
+    of the lines: `network_mode: host   # required for speaker discovery`.
+
+    Measured on 2026-12-13 the two agree setting for setting - one service, three mounts, host
+    networking, the hardened options, the named volume. Nothing pins that. A mount added to
+    `docker-compose.yml` for a new folder, or a port mapping swapped for host mode, leaves this
+    block teaching the old shape to anyone who copies it out of the document, and the sentence
+    around it still claims the block is the whole file. So compare the settings with the
+    comments taken out, which is the only difference the document says it has."""
+
+    shipped, printed = _the_compose_file_and_the_copy_the_document_prints()
+    assert shipped and printed, f"one side did not parse as YAML: {shipped!r} / {printed!r}"
+    assert shipped.get("services"), "docker-compose.yml has no services to compare against"
+    wrong = []
+    if shipped.get("services") != printed.get("services"):
+        wrong.append(f"services: file {shipped.get('services')} vs document {printed.get('services')}")
+    if shipped.get("volumes") != printed.get("volumes"):
+        wrong.append(f"volumes: file {shipped.get('volumes')} vs document {printed.get('volumes')}")
+    assert not wrong, ("the compose block the document tells you to copy is not the file that is "
+                       "checked in; " + "; ".join(wrong))
+
+
+def test_the_copied_compose_guard_follows_a_mount_the_file_added():
+    """Pairing, not a frozen compose file: a mount added to the file and not to the printed copy
+    reads as out of step, and the same mount copied into the block reads as a change. Built from
+    literal pieces so this file never matches its own patterns."""
+
+    def verdict(shipped, printed):
+        return [] if shipped == printed else ["out of step"]
+
+    one = {"muezzin": {"volumes": ["./conf" + "ig:/app/config"]}}
+    assert verdict(one, one) == [], "the file and its copy as shipped were refused"
+    two = {"muezzin": {"volumes": ["./conf" + "ig:/app/config", "./cli" + "ps:/app/clips"]}}
+    assert verdict(two, one) == ["out of step"], (
+        "a mount added to the file while the printed block kept the old shape read as fine")
+    assert verdict(two, two) == [], (
+        "the same mount carried into the printed block is a change, and it has to read as fine")
