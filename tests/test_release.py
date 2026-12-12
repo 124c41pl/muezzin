@@ -2898,3 +2898,111 @@ def test_the_longest_line_guard_follows_a_page_line_that_grew():
     assert verdict(["123" + "4"], 1234) == [], (
         "the same growth restated in the configuration is a change, and it has to read as "
         "fine")
+
+
+def _the_notes_the_chime_actually_has():
+    """Read `media/test-chime.wav` the way its description reads it: where sound starts and
+    stops, how high each note sits, and whether each one is faded at the end. Returns
+    [(frequency, faded), ...] in the order they are heard."""
+    with wave.open(str(HERE / "media" / "test-chime.wav"), "rb") as f:
+        rate, width = f.getframerate(), f.getsampwidth()
+        frames = f.readframes(f.getnframes())
+    step = width
+    samples = [int.from_bytes(frames[i:i + step], "little", signed=True)
+               for i in range(0, len(frames), step)]
+    peak = max(abs(value) for value in samples)
+    block = rate // 100                      # 10 ms, finer than any note here
+
+    def level(chunk):
+        return sum(abs(value) for value in chunk) / max(1, len(chunk))
+
+    edges, loud = [], False
+    for start in range(0, len(samples), block):
+        now = level(samples[start:start + block]) > peak * 5 // 100
+        if now != loud:
+            edges.append((start, now))
+            loud = now
+    notes = []
+    for index, (start, on) in enumerate(edges):
+        if not on:
+            continue
+        end = next((edge for edge, state in edges[index + 1:] if not state), len(samples))
+        middle = (start + end) // 2
+        window = samples[middle - rate // 20:middle + rate // 20]
+        crossings = sum(1 for i in range(1, len(window))
+                        if (window[i - 1] < 0) != (window[i] < 0))
+        hz = crossings * rate / (2 * len(window))
+        tail = max(abs(value) for value in samples[max(start, end - block):end])
+        notes.append((round(hz), tail < max(abs(value) for value in samples[start:end]) // 4))
+    return notes
+
+
+def test_the_media_page_describes_the_chime_the_file_actually_is():
+    """`media/README.md:15` says the second checked-in tone is "`test-chime.wav` (three
+    rising notes, each with a short fade)". The tone next to it has a recipe on the page, so
+    a test can run it and compare bytes; the chime has no recipe at all, and this sentence
+    is the only record of what is in the file.
+
+    Measured on 2026-12-12 the file holds three notes, at 790 Hz, 990 Hz and 1321 Hz, each
+    ending 10 ms of near-silence after a peak, so all three words - three, rising, fade -
+    are true, and nothing anywhere had checked any of them. A wav is a file nobody opens:
+    a re-cut chime, a different note order, or a longer final note leaves the sentence
+    standing while the sound disagrees, and this is the file the page holds up as proof that
+    what ships is "sine waves written out by this project, not recordings".
+
+    So the sentence is read back out of the page and held against the file: the spelled
+    count against the number of notes, the word `rising` against whether the pitches
+    actually climb, and `fade` against whether each note really is quiet at its end."""
+    page = MEDIA_README.read_text(encoding="utf-8")
+    claim = re.search(r"`test-chime\.wav` \((?P<count>[a-z]+) (?P<shape>[a-z ]+) notes?", page)
+    assert claim, \
+        "media/README.md no longer describes the chime as a counted number of notes, which " \
+        "is the only record in the repository of what that file contains"
+
+    stated = claim.group("count")
+    shape = claim.group("shape")
+    notes = _the_notes_the_chime_actually_has()
+    assert stated in KIND_COUNT_WORDS and len(notes) >= 2, \
+        "neither the count on the page nor the notes in the file could be read"
+    assert KIND_COUNT_WORDS[stated] == len(notes), \
+        f"media/README.md says the chime is {stated} notes while the file plays " \
+        f"{len(notes)}: the page describes a sound that is not in `media/` any more"
+    pitches = [hz for hz, _ in notes]
+    climbing = all(pitches[i] < pitches[i + 1] for i in range(len(pitches) - 1))
+    assert ("rising" in shape) == climbing, \
+        f"the page calls the notes {'rising' if 'rising' in shape else 'not rising'} while " \
+        f"they measure {pitches}: the shape of the chime and its description came apart"
+    faded = all(flag for _, flag in notes)
+    assert ("fade" in page.split("test-chime.wav")[1][:200]) == faded, \
+        f"the page promises each note a short fade; measured, every note faded: {faded}"
+
+
+def test_the_chime_description_guard_follows_a_recut_chime():
+    """Pairing, not a frozen three: a chime cut to four notes with the page counting four
+    reads as fine, and one cut so the notes fall reads as out of step. Built from pieces and
+    from numbers so this file never contains the words it looks for."""
+
+    def verdict(count, shape, pitches, says_fade):
+        notes = [(hz, True) for hz in pitches]
+        wrong = []
+        if KIND_COUNT_WORDS[count] != len(notes):
+            wrong.append("count")
+        climbing = all(pitches[i] < pitches[i + 1] for i in range(len(pitches) - 1))
+        if ("ris" + "ing" in shape) != climbing:
+            wrong.append("shape")
+        if ("fa" + "de" in shape) != all(flag for _, flag in notes):
+            wrong.append("fade")
+        return wrong
+
+    assert verdict("three", "rising notes with a fade", [790, 990, 1321], True) == [], \
+        "the page and the file as shipped were refused"
+    assert verdict("three", "rising notes with a fade", [1321, 990, 790], True) == ["shape"], \
+        "a chime re-cut so the notes fall keeps the word rising, and that has to read wrong"
+    assert verdict("three", "falling notes with a fade", [1321, 990, 790], True) == [], \
+        "the same re-cut note order described the other way is a change, and it has to pass"
+    assert verdict("thr" + "ee", "rising notes with a fade", [790, 990, 1321, 1760], True) == \
+        ["count"], "a fourth note added without touching the sentence has to read wrong"
+    assert verdict("four", "rising notes with a fade", [790, 990, 1321, 1760], True) == [], \
+        "the same fourth note carried through the sentence is a change, and it has to pass"
+    assert verdict("three", "rising notes, cut off flat", [790, 990, 1321], True) == ["fade"], \
+        "a page that stops promising a fade while every note still fades has to read wrong"
