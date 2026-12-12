@@ -1628,6 +1628,73 @@ def test_the_document_port_guard_follows_a_moved_default():
         "the document still describing the old port read as current")
 
 
+def test_the_box_paths_the_document_lists_are_the_paths_the_box_answers():
+    """docs/HOW-IT-WORKS.md hands a reader a curl-shaped block for the wire protocol between
+    the daemon and a `muezzin box` speaker - `GET /ping`, `GET /status`, `POST /play` - and
+    says it is there so the protocol can be pressed by hand. Those paths are a copy of the
+    branches in box.py, and nothing read them back. Measured on 2026-12-12 the block named
+    three of the four paths the box answers: `/stop` was missing, which is the one the daemon
+    itself uses (backends.py posts it when the page's **stop** is pressed), so the document
+    that promises a protocol you can test by hand left out the half of it people actually
+    reach for when a room will not go quiet.
+
+    Both directions are held, so this is a pairing rather than a list of today's names: a
+    path the box stops answering has to leave the block, and a path the box starts answering
+    has to appear in it."""
+    import re
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    block = re.search(r"(?m)^```[^\n]*\n((?:GET|POST)[^\n]*\n(?:[^\n`]*\n)*?)```", doc)
+    assert block, (
+        "HOW-IT-WORKS no longer carries the wire-protocol block, which is the only place a "
+        "person learns they can press a box with curl"
+    )
+    listed = re.findall(r"(?m)^(GET|POST)\s+(/[a-z]+)", block.group(1))
+    assert listed, "the wire-protocol block names no path at all"
+
+    box = (REPO / "src" / "muezzin" / "box.py").read_text(encoding="utf-8")
+    answered = set(re.findall(r'self\.path\s*[!=]=\s"(/[a-z]+)"', box))
+    assert answered, "box.py no longer routes by comparing self.path, so this guard is blind"
+
+    missing = sorted(answered - {path for _, path in listed})
+    stale = sorted({path for _, path in listed} - answered)
+    assert not missing and not stale, (
+        "the box's wire protocol and the block that tells a reader what to curl no longer "
+        "agree: "
+        + (f"the box answers {' '.join(missing)} and the block is silent on them" if missing
+           else "")
+        + (f"; the block names {' '.join(stale)} and the box answers none of them" if stale
+           else "")
+    )
+
+
+def test_the_box_path_guard_follows_a_path_the_project_renamed():
+    """No path name is frozen here. A path renamed in box.py and re-listed in the document in
+    one change reads as one thing, and a document left on the old name does not. Built from
+    pieces so this file cannot match the patterns it reads."""
+    import re
+
+    listed = re.findall(r"(?m)^(GET|POST)\s+(/[a-z]+)",
+                        "GET  " + "/stat" + "us  -> {}\nPOST " + "/pl" + "ay -> {}")
+    assert [path for _, path in listed] == ["/status", "/play"], (
+        "the block reader could not read a plain protocol block")
+    answered = set(re.findall(r'self\.path\s*[!=]=\s"(/[a-z]+)"',
+                              'if self.path == "' + "/stat" + 'us":\n'
+                              'if self.path != "' + "/pl" + 'ay":'))
+    assert answered == {"/status", "/play"}, "the box reader could not read a plain router"
+
+    assert sorted(answered - {p for _, p in listed}) == [], (
+        "a block that lists what the box answers was refused")
+    moved_box = set(re.findall(r'self\.path\s*[!=]=\s"(/[a-z]+)"',
+                               'if self.path == "' + "/state" + '":'))
+    assert "/status" not in moved_box, "the rename did not take in the fixture"
+    assert sorted(moved_box - {p for _, p in listed}) == ["/state"], (
+        "a path renamed in the program alone went unnoticed")
+    moved_doc = re.findall(r"(?m)^(GET|POST)\s+(/[a-z]+)", "GET  " + "/state" + "  -> {}")
+    assert sorted(moved_box - {p for _, p in moved_doc}) == [], (
+        "the same rename carried through the document still reads as a gap")
+
+
 def _firewall_rules_the_two_paths_put_up():
     """The add-rule lines the setup program runs, and the manual helper's whole text.
     The .iss is saved with a byte-order mark by Inno, hence utf-8-sig."""

@@ -1010,7 +1010,12 @@ GET  /ping    -> Pong
 GET  /status  -> {"name": "attic-pi", "player": "mpg123", "last": {...}}
 POST /play    -> {"urls": ["http://192.168.0.5:8010/fajr.mp3"],
                   "files": {"small.mp3": "<base64>"}}
+POST /stop    -> {"stopped": 1}
 ```
+
+`/stop` is what the daemon presses when you ask the page to stop a call early: the
+box answers how many players it told, and `0` is the answer to the question rather
+than a complaint, meaning nothing was playing.
 
 `urls` is the normal path (the box pulls the file). `files` exists for a box that
 cannot route back to the daemon. No level crosses this wire: the box plays at the
