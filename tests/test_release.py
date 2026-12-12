@@ -2748,3 +2748,87 @@ def test_the_two_installer_guards_follow_rules_the_project_renamed():
         "names changed in one installer only still reads as matched")
     assert agrees([moved_panel, moved_media], {moved_panel, moved_media}), (
         "the same rename carried through both installers has to read as fine")
+
+
+KIND_COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+                    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+
+
+def _the_kind_sentence_the_media_page_writes():
+    """The one sentence in media/README.md that says how many kinds work, as three pieces:
+    the spelled count before the list, the backticked suffixes themselves, and the spelled
+    count after it. Returns None when the page stopped writing it that way."""
+
+    page = MEDIA_README.read_text(encoding="utf-8")
+    flat = " ".join(page.split())
+    hit = re.search(r"The (\w+) kinds that work are (.*?) the same (\w+) the program lists",
+                    flat)
+    if not hit:
+        return None
+    return ([hit.group(1), hit.group(3)],
+            re.findall(r"`(\.[a-z0-9]{2,4})`", hit.group(2)))
+
+
+def test_the_media_page_counts_the_kinds_it_names():
+    """media/README.md:4-6 makes one claim twice in one sentence: "The eight kinds that work
+    are `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.wav`, `.flac` and `.aac` - the same eight
+    the program lists when it refuses a name." The eight names are held against
+    `AUDIO_SUFFIXES` by the guard above; the word "eight" was held by nothing.
+
+    Measured on 2026-12-12 the set holds eight, the sentence lists eight, and both spelled
+    counts say eight, so nothing is wrong today. What is unpinned is the counting itself. A
+    ninth suffix - `.aiff`, say, or `.webm` once the players take it - lands in `config.py`
+    and in that backticked list, the guard above stays green because it compares sets, and
+    the page goes on telling a reader "eight ... the same eight" above a list they can count
+    to nine. The sentence's whole promise is that the number matches the program's refusal,
+    and the number is the part a person actually reads.
+
+    So the spelled counts have to say the same number as the set the program asks about, and
+    the list between them has to be that long too. Adding a suffix to both sides and
+    rewriting the two words in the same change is a decision, and the companion test below
+    is what says so."""
+
+    offered = len(AUDIO_SUFFIXES)
+    assert offered in KIND_COUNT_WORDS.values(), (
+        f"the program now takes {offered} kinds, and this test's word list does not spell "
+        "that many")
+
+    found = _the_kind_sentence_the_media_page_writes()
+    assert found, (
+        "media/README.md no longer writes its kinds as one sentence that states a count "
+        "before the list and repeats it after, which is the claim a reader trusts"
+    )
+    spelled, listed = found
+    assert spelled and listed, (
+        f"the kind sentence reads as {spelled} / {listed}, which is not the shape this "
+        "pairing can check")
+
+    astray = sorted({word for word in spelled if KIND_COUNT_WORDS.get(word) != offered})
+    assert not astray, (
+        f"media/README.md says {' and '.join(astray)} kinds work while the program offers "
+        f"{offered} ({' '.join(sorted(AUDIO_SUFFIXES))}): the number in the sentence and "
+        "the list a reader can count no longer match")
+    assert len(listed) == offered, (
+        f"the media page names {len(listed)} kinds inside a sentence that counts them as "
+        f"{' and '.join(spelled)}")
+
+
+def test_the_kind_count_guard_follows_a_kind_the_program_added():
+    """Pairing, not a frozen eight: a ninth suffix added to the set and written into the
+    sentence, with both spelled counts rewritten to match, reads as fine. Built from pieces
+    so this file cannot match the patterns it reads."""
+
+    def verdict(spelled, listed, offered):
+        wrong = sorted({word for word in spelled if KIND_COUNT_WORDS.get(word) != offered})
+        return wrong or ([] if len(listed) == offered else ["length"])
+
+    eight = ["eig" + "ht"]
+    names = [".mp3", ".m4a", ".wav", ".ogg", ".oga", ".flac", ".aac", ".opus"]
+    assert verdict(eight, names, 8) == [], "the page as shipped was refused"
+    assert verdict(eight, names + [".aif" + "f"], 9) == ["eight"], (
+        "a ninth suffix added to the set and to the list, with the words left behind, still "
+        "read as counted correctly")
+    nine = ["ni" + "ne"]
+    assert verdict(nine, names + [".aif" + "f"], 9) == [], (
+        "the same suffix carried through the set, the list and both spelled counts is a "
+        "change, and it has to read as fine")
