@@ -629,3 +629,83 @@ def test_the_days_guard_moves_with_the_default():
         "a default widened in the code and the paragraph together would not read as one "
         "sentence to this test")
 
+
+def _ports_the_parser_stands_on():
+    """The two ports the command line falls back to when nothing else names one, read out
+    of cli.py: the page's `--web` bare value and `--port` default, and the box's `--port`."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
+        encoding="utf-8")
+    figures = {}
+    for name, pattern in (("web bare", r'const=(\d+) if web_env is None'),
+                          ("web default", r'default=(\d+) if web_env is None'),
+                          ("box default", r'default=(\d+) if box_env is None')):
+        hit = re.search(pattern, source)
+        assert hit, (f"cli.py no longer falls back to a port in the shape this test "
+                     f"reads: {name}")
+        figures[name] = int(hit.group(1))
+    return figures
+
+
+def test_the_page_port_the_documents_dial_is_the_port_the_page_stands_on():
+    """The README tells a person what to type into a phone's browser in four places - the
+    diagram's `http://this-host:8020`, "the page on :8020", "serves one page on port 8020",
+    and the address to open from a phone - and the parser's own help repeats the number back
+    ("8020, or MUEZZIN_WEB_PORT when that is set"). Every one of them is a copy of a figure
+    in cli.py, and a default moved in code alone would leave a document sending people to a
+    port nothing answers on, with the sentence beside it still reading fine.
+
+    The image's `EXPOSE` pair is pinned to the same defaults elsewhere; this is the prose
+    half. Numbers that are deliberately not the default - the compose examples dialling
+    8021, or `--web 8080` for a second container - are not touched: they name a choice the
+    reader is making, not the port the program falls back to."""
+    import re
+    from pathlib import Path
+
+    figures = _ports_the_parser_stands_on()
+    page = figures["web default"]
+    assert figures["web bare"] == page, (
+        f"`--web` with no number means {figures['web bare']} while `web` answers on "
+        f"{page} by default: the two ways of starting the page part company")
+
+    help_text = (Path(__file__).resolve().parent.parent / "src" / "muezzin"
+                 / "cli.py").read_text(encoding="utf-8")
+    said = re.findall(r"(\d{4}), or MUEZZIN_WEB_PORT", help_text)
+    assert said and set(said) == {str(page)}, (
+        f"the help text names {said} as the fallback page port and the parser falls back to "
+        f"{page}")
+    boxes = re.findall(r"(\d{4}), or MUEZZIN_BOX_PORT", help_text)
+    assert boxes and set(boxes) == {str(figures["box default"])}, (
+        f"the box help names {boxes} and the parser falls back to {figures['box default']}")
+
+    flat = " ".join((Path(__file__).resolve().parent.parent / "README.md").read_text(
+        encoding="utf-8").split())
+    anchors = [r"the page on :(\d+)", r"serves one page on port (\d+)",
+               r"http://this-host:(\d+)", r"http://<the machine's LAN address>:(\d+)",
+               r"http://<the machine's address on your network>:(\d+)"]
+    dialled = []
+    for anchor in anchors:
+        hit = re.findall(anchor, flat)
+        assert hit, f"the README no longer says what to dial: {anchor}"
+        dialled += [int(number) for number in hit]
+    assert set(dialled) == {page}, (
+        f"the README sends a reader to {sorted(set(dialled))} and the page stands on "
+        f"{page}: the address in the document is one nothing is listening on")
+
+
+def test_the_page_port_guard_follows_a_moved_port():
+    """Nothing here insists the page runs on 8020. A port moved in the parser and dialled
+    the same way in the document reads as one sentence to this test. Built from pieces so
+    this file cannot match its own patterns."""
+    import re
+
+    moved = "with the page on :" + "8123"
+    assert re.findall(r"the page on :(\d+)", moved) == ["8123"]
+    assert set(map(int, re.findall(r"the page on :(\d+)", moved))) == {8123}, (
+        "a document dialling the moved port was refused")
+    behind = "with the page on :" + "8020"
+    assert set(map(int, re.findall(r"the page on :(\d+)", behind))) != {8123}, \
+        "the old address still read as current after the port moved"
+
