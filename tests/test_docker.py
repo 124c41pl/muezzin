@@ -12,6 +12,7 @@ from pathlib import Path
 import dataclasses
 import inspect
 import re
+import subprocess
 
 import yaml
 
@@ -595,3 +596,80 @@ def test_the_documented_mount_guard_follows_a_folder_the_image_moved():
                    profile, audio,
                    [profile, audio, root + "/o" + "ut"]) is False, (
         "documents mounting a folder the image never builds has to be reported")
+
+
+def _the_repository_a_remote_names(url):
+    """owner/repo, from whichever URL a clone fetches from."""
+
+    path = url.strip().removesuffix("/")
+    if path.startswith("git@") or ":" in path.split("/")[0]:
+        path = path.split(":", 1)[1]
+    path = path.removesuffix(".git").rstrip("/")
+    parts = [p for p in path.split("/") if p]
+    return "/".join(parts[-2:]).lower()
+
+
+def _the_address_the_build_pushes(workflow, remote):
+    """The registry path the publish step names, with `github.repository` resolved."""
+
+    env = workflow.get("env") or {}
+    name = str(env.get("IMAGE", ""))
+    if "github.repository" in name:
+        name = _the_repository_a_remote_names(remote)
+    return f"{env.get('REGISTRY', '')}/{name}".lower()
+
+
+def test_the_image_the_documents_name_is_the_one_the_workflow_publishes():
+    """Nine lines across three documents say to pull one address; the build names it too.
+
+    `image.yml:29-30` puts the artifact together out of `REGISTRY` and
+    `github.repository`, and README, docs/HOW-IT-WORKS and docker-compose each
+    spell the result out as `ghcr.io/` followed by owner and repository. The two
+    halves are written by different hands and nothing had ever compared them, so
+    the address is a promise held only by whoever happens to remember it.
+
+    The quiet direction is a repository that moves, is renamed, or is recreated
+    under a different owner - the same case `image.yml:11-13` already names as a
+    reason a hand-started run exists. The build keeps publishing, the registry
+    keeps answering for whoever has the old address saved, and every instruction
+    a person follows from the README ends in "manifest unknown" with no line in
+    this repository saying why.
+
+    Only the address is compared, never the tag: the tag has its own guard.
+    """
+
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "image.yml").read_text(
+        encoding="utf-8"))
+    remote = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT,
+                            capture_output=True, text=True)
+    assert remote.returncode == 0, "this clone has no origin, so nothing can say where it is"
+    published = _the_address_the_build_pushes(workflow, remote.stdout)
+    assert published.count("/") == 2 and published.startswith("ghcr.io/"), (
+        f"the workflow publishes {published}, which is not a registry address")
+
+    named = set()
+    for name in ("README.md", "docs/HOW-IT-WORKS.md", "docker-compose.yml"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        named |= {found.group(1).rstrip("/")
+                  for found in re.finditer(r"(ghcr\.io/[A-Za-z0-9._/-]+?)(?::\d|[\s\"`'])",
+                                           text)}
+    assert named, "no document names an image for a person to pull"
+    off = sorted(address for address in named if address != published)
+    assert not off, (
+        f"the documents name {' and '.join(off)} while the build pushes {published}; a person "
+        "following them gets a manifest unknown and no word about why")
+
+
+def test_the_published_address_guard_follows_a_repository_that_moved():
+    """An address rewritten in the documents along with the repository is not stale."""
+
+    def current(published, named):
+        return bool(named) and all(address == published for address in named)
+
+    here = "ghcr.io/" + "one/two"
+    assert current(here, {here}), "a document matching the build was refused"
+    moved = "ghcr.io/" + "three/two"
+    assert not current(moved, {here}), (
+        "documents left naming the repository the build no longer pushes read as fine")
+    assert current(moved, {moved}), (
+        "an address rewritten with the repository has to read as fine")
