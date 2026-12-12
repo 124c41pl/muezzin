@@ -1998,3 +1998,120 @@ def test_the_stop_claim_guard_follows_a_handler_that_went_away():
         "the same comment was refused on a program with no handler")
     assert not current("the daemon answers via " + keeper, [keeper], False), (
         "a comment promising a handler read as current while none is installed")
+
+
+def _the_versions_the_licence_table_names() -> dict:
+    """Which versions THIRD-PARTY.md says this program was tested against.
+
+    The table's second column is a claim about an environment, not about a
+    range: "14.1.1", "0.154.0", "6.0.3". The rows are matched by their
+    link-then-number shape so prose tables elsewhere in the file, which name
+    people rather than releases, do not read as version claims."""
+    text = (REPO / "THIRD-PARTY.md").read_text(encoding="utf-8")
+    return {hit.group(1): hit.group(3) for hit in re.finditer(
+        r"\[([\w._-]+)\]\(([^)]+)\) \| ([\w.+-]+) \|", text)}
+
+
+def test_the_licence_table_names_the_versions_this_environment_ran():
+    """A licence table's version column is the row that goes stale first.
+
+    THIRD-PARTY.md says which release of each dependency this was tested
+    against, and what its licence asks for if you redistribute the two
+    together. pyproject floors those packages (">=13.0"), so a bump - a base
+    image rebuilt, a fresh venv on a contributor's machine, a security fix
+    installed by hand - moves the version every installed copy runs on and
+    leaves the table naming a version nobody has run since. The one reading
+    that table most carefully is whoever is deciding whether they may ship the
+    image with LGPL zeroconf inside it, and they are making that judgement
+    about a release that no longer exists here.
+
+    The same table has to cover every runtime requirement: a fifth dependency
+    lands with a licence nobody has written down, and the file that answers the
+    redistribution question stays silently incomplete. Nothing else in the
+    suite reads this file's rows."""
+    import sys
+    from importlib import metadata
+    import tomllib
+
+    rows = _the_versions_the_licence_table_names()
+    assert rows, "no version row was read out of the licence table"
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    def requirement_name(spelling: str) -> str:
+        return re.split(r"[;>=<!\[]", spelling.strip(), maxsplit=1)[0].strip()
+
+    def distribution_behind(label: str):
+        """The distribution a table row's package name refers to. The table names
+        projects the way their authors do, so `python-zeroconf` is the row and
+        `zeroconf` is what pip installed."""
+        for guess in (label, re.sub(r"(?i)^python-", "", label)):
+            try:
+                return guess, metadata.version(guess)
+            except metadata.PackageNotFoundError:
+                continue
+        return None
+
+    rows = _the_versions_the_licence_table_names()
+    assert rows, "no version row was read out of the licence table"
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    resolved = {label: distribution_behind(label) for label in rows}
+    named = {found[0].casefold() for found in resolved.values() if found}
+    for requirement in project["dependencies"]:
+        if requirement_name(requirement).casefold() not in named:
+            raise AssertionError(
+                f"{requirement_name(requirement)} is a runtime requirement and THIRD-PARTY.md "
+                "never names it, so the licence table this project answers redistribution "
+                "questions with is incomplete")
+
+    floored = {requirement_name(r).casefold() for r in project["dependencies"] if "win32" in r}
+    drifted = []
+    for label, claimed in rows.items():
+        found = resolved[label]
+        if found is None:
+            if label.casefold() in floored and "win32" not in sys.platform:
+                continue
+            raise AssertionError(
+                f"{label} is in the licence table but this environment installs no such "
+                "distribution, so its version is nothing to compare against")
+        dist, running = found
+        if running != claimed:
+            drifted.append(f"{dist}: the table says {claimed}, this environment runs {running}")
+    assert not drifted, (
+        "the licence table stopped describing what this environment runs: "
+        + ", ".join(drifted))
+
+    dev = project.get("optional-dependencies", {}).get("dev", [])
+    oracle = next((r for r in dev if requirement_name(r).casefold() == "adhan"), "")
+    for name, claimed in rows.items():
+        if name.casefold() == "adhan":
+            assert f"=={claimed}" in oracle, (
+                f"the table says the oracle was tested at {claimed} while pyproject pins "
+                f"{oracle or 'nothing'}")
+
+
+def test_the_licence_table_guard_follows_a_version_the_project_moved():
+    """Carrying the bump through both sides passes, so the table is a pairing
+    and not a freeze on the five numbers written today."""
+
+    def current(table: dict, running: dict, requirements: list) -> bool:
+        named = {name.casefold() for name in table}
+        if any(re.split(r"[;>=<!\[]", r.strip(), maxsplit=1)[0].strip().casefold() not in named
+               for r in requirements):
+            return False
+        return all(claimed == running[name]
+                   for name, claimed in table.items() if name in running)
+
+    package = "py" + "chromecast"
+    older, newer = "14.1.1", "14.2.0"
+    deps = [package + ">=13.0"]
+    assert current({package: older}, {package: older}, deps), (
+        "a table agreeing with the environment was refused")
+    assert not current({package: older}, {package: newer}, deps), (
+        "a dependency moved under a table that still names the old release and the guard "
+        "let it pass")
+    assert current({package: newer}, {package: newer}, deps), (
+        "the bump carried through the table and the environment was refused, which would "
+        "make the table a frozen number rather than a record")
+    assert not current({package: older}, {package: older}, deps + ["zeroconf>=0.130"]), (
+        "a runtime dependency with no licence row read as complete")
