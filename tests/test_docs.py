@@ -1280,10 +1280,10 @@ def _flags_the_parser_declares() -> dict:
     source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8")
     FLAG = r'add_argument\(\s*"(-{1,2}[a-z][a-z-]*)"'
     helpers = {}
-    for hit in re.finditer(r"(?m)^(\s*)def (add_\w+)\((\w+)\):", source):
+    for hit in re.finditer(r"(?m)^( *)def (add_\w+)\((\w+)\):", source):
         indent, name = hit.group(1), hit.group(2)
         body = []
-        for line in source[hit.end():].splitlines():
+        for line in source[hit.end():].splitlines()[1:]:
             if line.strip() and not line.startswith(indent + " "):
                 break
             body.append(line)
@@ -1728,3 +1728,88 @@ def test_the_firewall_scoping_guard_follows_a_narrowed_rule():
                'remoteip=an' + 'y')
     assert not scoped(widened, "-Profile An" + "y -RemoteAddress LocalSub" + "net", doc), (
         "a rule opened to the whole network passed a document promising the subnet")
+
+
+def _commands_a_container_example_starts_with():
+    """The `command: [...]` arrays inside the compose examples, as the argument list the
+    container will actually be started with."""
+    found = []
+    for rel in ("README.md", "docs/HOW-IT-WORKS.md"):
+        text = (REPO / rel).read_text(encoding="utf-8")
+        for body in _compose_fences(text):
+            for inside in re.findall(r'(?m)^\s*command:\s*\[(.*?)\]', body, flags=re.S):
+                args = re.findall(r'"([^"]*)"', inside)
+                if args:
+                    found.append((rel, args))
+    return found
+
+
+def test_the_arguments_a_container_is_started_with_belong_to_the_command_it_names():
+    """A compose `command:` array is a command line the reader never types, which is exactly
+    why nothing caught it: the bash-fence guard reads the lines a reader would copy, and this
+    is not one of them. Measured on 2026-12-12 all five examples name `daemon` and every flag
+    they carry belongs to it, so this lands a pairing rather than a fix.
+
+    Reading the flags meant fixing the helper that answers which flags a subcommand has. It
+    took the flags a block declares itself plus the ones a shared helper adds on its behalf,
+    but its scan of a helper's body stopped at the first line that was not a flag - and the
+    shared panel knobs are introduced by a paragraph of comment. So `--read-only`,
+    `--allow-host` and `-c` landed in no subcommand at all, while the HOW-IT-WORKS example
+    carries `--read-only` and every example carries `-c`. Written against that mapping, this
+    guard would have reported a correct document as broken."""
+    declared = _flags_the_parser_declares()
+    examples = _commands_a_container_example_starts_with()
+    assert len(examples) >= 3, f"only {len(examples)} command arrays read from the examples"
+
+    wrong_command = [(rel, args[0]) for rel, args in examples if args[0] not in declared]
+    assert not wrong_command, (
+        f"{wrong_command}: a container example starts with something the parser does not "
+        "build, so the container exits on a usage error at start")
+    misplaced = []
+    for rel, args in examples:
+        own = declared[args[0]] if args[0] in declared else set()
+        for flag in [a for a in args[1:] if a.startswith("-")]:
+            if flag not in own:
+                misplaced.append((rel, args[0], flag))
+    assert not misplaced, (
+        f"{misplaced}: argparse refuses a flag it has not attached to the command typed, so "
+        "these containers exit on a usage error the moment they start")
+    shared = [flag for _, args in examples for flag in args
+              if flag in ("--read-only", "--allow-host")]
+    assert shared, (
+        "no example carries an option the shared helper attaches, so this guard no longer "
+        "proves that helper is read at all")
+
+
+def test_a_shared_helper_option_lands_on_every_subcommand_that_asks_for_it():
+    """The panel knobs are said once, in `add_panel_knobs`, and both `daemon` and `web` ask
+    for them, which is how the two subcommands cannot disagree about what the page takes.
+    Whoever reads cli.py on the test's behalf has to follow that indirection, and a scan that
+    follows it only halfway reports a documented flag as belonging to nothing."""
+    declared = _flags_the_parser_declares()
+    for knob in ("--read-on" + "ly", "--allow-ho" + "st"):
+        for command in ("daemon", "web"):
+            assert knob in declared[command], (
+                f"{knob} is attached by a shared helper but the scan says {command} does "
+                "not answer to it")
+    assert "--choose" not in declared["daemon"] and "--web" not in declared["where"], (
+        "the scan is handing every subcommand every flag, which makes the guard above vacuous")
+
+
+def test_the_container_command_guard_follows_a_renamed_flag():
+    """No flag name is frozen here. A command array carrying a flag the parser stopped
+    building is refused, and the same array carrying a name the parser does build is
+    accepted. Built from pieces so this file cannot match its own patterns."""
+    def accepts(args, declared):
+        own = declared.get(args[0], set())
+        return args[0] in declared and all(f in own for f in args[1:] if f.startswith("-"))
+
+    parser = {"daemon": {"-c", "--w" + "eb", "--read-on" + "ly"}}
+    assert accepts(["daemon", "-c", "/app/config/muezzin.yaml", "--w" + "eb", "8020",
+                    "--read-on" + "ly"], parser), "a valid container command was refused"
+    assert not accepts(["daemon", "--re" + "ad-only", "--al", "x"], parser), (
+        "a flag the parser does not build read as fine")
+    assert not accepts(["daemo" + "ns", "-c", "x"], parser), (
+        "a command the parser does not build read as fine")
+    assert accepts(["daemon", "--web", "8123"], {"daemon": {"--web"}}), (
+        "a shorter command line on the same command was refused")
