@@ -1471,3 +1471,99 @@ def test_the_fragment_guard_follows_a_renamed_knob():
     upside = "isha_angle: 15.0\n"
     assert [d for d, name in written(upside) if name == "isha_angle"] != [1], (
         "the guard stopped caring about the depth a name is written at")
+
+
+def _compose_fences(text: str) -> list:
+    """The yaml fences that are compose files, as opposed to pieces of a profile."""
+    return [body for tag, body in _yaml_fences(text)
+            if tag == "yaml" and re.search(r"(?m)^services:", body)]
+
+
+def test_the_ports_a_compose_example_publishes_are_ports_the_container_answers_on():
+    """The published mapping in the README's compose example is two numbers with a colon
+    between them: the port you dial on the machine, and the port the container answers on.
+    Only the right half has to be a port the container actually stands on, and today the
+    example gets it from two different places - `--web 8020` written in its own `command:`,
+    and 8010, which the example never mentions and which is only there because that is what
+    the media server falls back to.
+
+    Measured on 2026-12-12 both halves agree with the program, so this lands a pairing
+    rather than a fix. Unpaired, either half drifting leaves a mapping docker accepts
+    happily and that forwards to a port nothing listens on: the panel page never loads,
+    and speakers stop being able to fetch their files, with no error anywhere that names
+    the mapping as the cause.
+
+    The left half is deliberately unconstrained: it is the reader's own choice of port on
+    their own machine, which is exactly what the surrounding prose tells them to move."""
+    import re
+
+    from dataclasses import fields
+
+    from muezzin.config import Profile
+
+    blocks = []
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
+        blocks += [(doc, body) for body in _compose_fences((REPO / doc).read_text(
+            encoding="utf-8"))]
+    published = [(doc, body) for doc, body in blocks
+                 if re.search(r'(?m)^\s*-\s*"[^"]*:\d+"', body)]
+    assert published, "no compose example in the documents publishes a port any more"
+
+    recordings = next(f.default for f in fields(Profile) if f.name == "http_port")
+    page_default = int(re.search(r'default=(\d+) if web_env is None',
+                                (REPO / "src" / "muezzin" / "cli.py").read_text(
+                                    encoding="utf-8")).group(1))
+
+    checked = 0
+    wrong = []
+    for doc, body in published:
+        page_named = re.findall(r'"--web",\s*"(\d+)"', body) + re.findall(
+            r'MUEZZIN_WEB_PORT:\s*"?(\d+)"?', body)
+        media_named = re.findall(r'MUEZZIN_HTTP_PORT:\s*"?(\d+)"?', body)
+        page = int(page_named[0]) if page_named else page_default
+        media = int(media_named[0]) if media_named else recordings
+        for mapping in re.findall(r'(?m)^\s*-\s*"([\d.:\[\]]+:\d+)"', body):
+            container = int(mapping.rsplit(":", 1)[1])
+            checked += 1
+            if container not in {page, media}:
+                wrong.append((doc, mapping, container))
+    assert checked >= 2, (
+        f"only {checked} published mapping read: the guard is about to pass on almost "
+        "nothing")
+    assert not wrong, (
+        f"{wrong}: the documents publish a container port that example's own container does "
+        f"not answer on - it stands on {page} for the page and {media} for the recordings")
+
+
+def test_the_published_port_guard_moves_with_the_container():
+    """Nothing here insists on 8020 or 8010. A mapping whose container half was never
+    written down stays accepted while it equals what the example's container stands on, and
+    moves with the example when the example moves. Built from pieces so this file cannot
+    match its own patterns."""
+    import re
+
+    def stands_on(block, fallback=8020):
+        named = re.findall(r'"--web",\s*"(\d+)"', block)
+        page = int(named[0]) if named else fallback
+        mapping = re.findall(r'(?m)^\s*-\s*"([\d.:\[\]]+:\d+)"', block)
+        assert mapping, "the fixture block publishes nothing"
+        return [int(m.rsplit(":", 1)[1]) for m in mapping], page
+
+    moved = ('services:\n  hall:\n    ports:\n      - "80' + '80:8123"\n'
+             '    command: ["daemon", "--web", "8123"]\n')
+    containers, page = stands_on(moved)
+    assert containers == [8123] and page == 8123, (
+        "a mapping matched to the port the example's command names was refused")
+    left = re.findall(r'(?m)^\s*-\s*"(\d+):\d+"', moved)
+    assert left == ["8080"] and 8080 != page, (
+        "the guard started holding the port the reader dials on their own machine")
+    behind = ('services:\n  hall:\n    ports:\n      - "80' + '80:8020"\n'
+              '    command: ["daemon", "--web", "8123"]\n')
+    containers, page = stands_on(behind)
+    assert containers != [page], (
+        "a mapping still pointing at the old container port read as current")
+    unspoken = ('services:\n  hall:\n    ports:\n      - "80' + '80:8020"\n'
+                '    command: ["daemon", "--web"]\n')
+    containers, page = stands_on(unspoken)
+    assert containers == [page], (
+        "a block that names no port stopped falling back to the program's own")
