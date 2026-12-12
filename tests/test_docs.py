@@ -1360,3 +1360,114 @@ def test_the_flag_guard_follows_a_renamed_flag():
     wrong = "muezzin " + "times --write rome"
     assert set(re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", wrong)) - {"-d", "--days"}, \
         "a flag typed with the wrong command went unnoticed"
+
+
+PROFILE_NAMES = {"location", "method", "outputs", "events", "library", "out_dir",
+                 "media_dir", "http_port", "hijri_offset", "attribution", "adjustments",
+                 "map_tiles"}
+
+
+def _yaml_fences(text: str) -> list:
+    """Every fenced block in a document with its tag, walked line by line so a closing
+    fence never pairs with the next opening one and sweeps prose into the block."""
+    blocks, tag, buf, inside = [], None, [], False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            if inside:
+                blocks.append((tag, "\n".join(buf)))
+                buf = []
+            else:
+                tag = stripped.strip("`").strip() or "untagged"
+            inside = not inside
+            continue
+        if inside:
+            buf.append(line)
+    return blocks
+
+
+def _profile_fragments_a_document_shows(text: str) -> list:
+    """The yaml fences that are pieces of a daemon profile, as opposed to a compose file
+    or an event payload: the ones whose top-level keys are names a profile writes."""
+    shown = []
+    for tag, body in _yaml_fences(text):
+        if tag != "yaml":
+            continue
+        tops = {line.split(":")[0].strip() for line in body.splitlines()
+                if line.strip() and not line.startswith((" ", "#")) and ":" in line}
+        if tops & PROFILE_NAMES:
+            shown.append(body)
+    return shown
+
+
+def test_the_profile_fragments_the_documents_show_use_names_the_loader_reads():
+    """Six of the yaml blocks in README and HOW-IT-WORKS are pieces of a profile a person
+    is invited to copy: a method block twice, a method block listing every angle, an
+    outputs block with a Cast speaker, an outputs block with a LAN box, and a
+    four-section excerpt. Each one names knobs the loader in config.py reads, and the
+    example profile and `muezzin init`'s starter are already pinned to it - these six
+    were not, so a knob renamed in the loader would keep being taught in the long
+    document, at full sentence length, while doing nothing in the file it was copied into.
+
+    Measured on 2026-12-12: all six write only names the loader reads, at the depth it
+    reads them, so this lands a pairing rather than a fix. Depth is what makes it a
+    pairing and not a name ban - `isha_angle` inside `method:` is accepted there and
+    would be refused at the top. Keys deeper than that (a `members:` block's speaker
+    names) are the reader's own words and stay unexamined."""
+    from test_config import _keys_a_profile_writes, _names_read_by_the_loader
+
+    top, deep = _names_read_by_the_loader()
+    assert {"location", "method", "outputs"} <= top, (
+        f"the loader is no longer read the way the config tests read it: {sorted(top)}")
+
+    fragments = []
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
+        found = _profile_fragments_a_document_shows(
+            (REPO / doc).read_text(encoding="utf-8"))
+        assert found, f"{doc} no longer shows any piece of a profile"
+        fragments += [(doc, body) for body in found]
+    assert len(fragments) >= 4, (
+        f"only {len(fragments)} profile fragments left in the documents: the guard has "
+        "nothing to read and would pass on an empty set")
+
+    stray = []
+    for doc, body in fragments:
+        for depth, name in _keys_a_profile_writes(body):
+            if depth == 0 and name not in top:
+                stray.append((doc, depth, name))
+            elif 0 < depth < 2 and name not in deep:
+                stray.append((doc, depth, name))
+    assert not stray, (
+        f"the documents write {sorted(set(stray))}, which the loader never reads at that "
+        "depth: the line reads as a knob in the prose and changes nothing in the profile")
+
+
+def test_the_fragment_guard_follows_a_renamed_knob():
+    """The guard does not freeze any knob name. A fragment and the loader moved to the new
+    name read as one thing; a fragment left teaching the old name does not. Built from
+    pieces so this file cannot match its own patterns."""
+    import yaml
+
+    def written(text):
+        def walk(node, depth=0):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    yield depth, str(key)
+                    yield from walk(value, depth + 1)
+            elif isinstance(node, list):
+                for item in node:
+                    yield from walk(item, depth)
+
+        return sorted(set(walk(yaml.safe_load(text))))
+
+    deep = {"preset", "ish" + "a_angle", "fajr" + "_angle"}
+    moved = "meth" + "od:\n  preset: moonsighting\n  isha_angle: 15.0\n"
+    assert all(name in deep for depth, name in written(moved) if depth > 0), (
+        "a fragment using the loader's own names was refused")
+    behind = "meth" + "od:\n  preset: moonsighting\n  isha" + "_delay: 15.0\n"
+    assert [name for depth, name in written(behind) if depth > 0 and name not in deep] \
+        == ["isha_delay"], (
+        "a fragment still teaching a name the loader stopped reading went unnoticed")
+    upside = "isha_angle: 15.0\n"
+    assert [d for d, name in written(upside) if name == "isha_angle"] != [1], (
+        "the guard stopped caring about the depth a name is written at")
