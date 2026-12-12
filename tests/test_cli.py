@@ -657,8 +657,10 @@ def test_the_page_port_the_documents_dial_is_the_port_the_page_stands_on():
     in cli.py, and a default moved in code alone would leave a document sending people to a
     port nothing answers on, with the sentence beside it still reading fine.
 
-    The image's `EXPOSE` pair is pinned to the same defaults elsewhere; this is the prose
-    half. Numbers that are deliberately not the default - the compose examples dialling
+    The image's `EXPOSE` pair is pinned to the same defaults elsewhere, and so is the
+    Start-menu entry the installer writes: `Filename: "http://127.0.0.1:8020/"` is the one
+    address in the repository somebody clicks instead of typing, and it is checked here too.
+    Numbers that are deliberately not the default - the compose examples dialling
     8021, or `--web 8080` for a second container - are not touched: they name a choice the
     reader is making, not the port the program falls back to."""
     import re
@@ -694,6 +696,19 @@ def test_the_page_port_the_documents_dial_is_the_port_the_page_stands_on():
         f"the README sends a reader to {sorted(set(dialled))} and the page stands on "
         f"{page}: the address in the document is one nothing is listening on")
 
+    # The installer's Start-menu entry dials the same number, and it is the one address in
+    # the repository that a person clicks instead of typing: a default moved in the parser
+    # leaves the shortcut opening a page nothing answers on, with the setup page beside it
+    # still describing the panel as installed.
+    setup = (Path(__file__).resolve().parent.parent / "packaging" / "windows-service"
+             / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    clicked = [int(number) for number in
+               re.findall(r'"http://127\.0\.0\.1:(\d+)/"', setup)]
+    assert clicked, "the setup no longer puts a page address in the Start menu"
+    assert set(clicked) == {page}, (
+        f"the installer's shortcut opens 127.0.0.1:{sorted(set(clicked))} and the page "
+        f"answers on {page}: the icon is a shortcut to a port nothing is listening on")
+
 
 def test_the_page_port_guard_follows_a_moved_port():
     """Nothing here insists the page runs on 8020. A port moved in the parser and dialled
@@ -708,6 +723,12 @@ def test_the_page_port_guard_follows_a_moved_port():
     behind = "with the page on :" + "8020"
     assert set(map(int, re.findall(r"the page on :(\d+)", behind))) != {8123}, \
         "the old address still read as current after the port moved"
+    shortcut = 'Filename: "http://127.0.0.1:' + "8123" + '/"'
+    assert set(map(int, re.findall(r'"http://127\.0\.0\.1:(\d+)/"', shortcut))) == {8123}, (
+        "the shortcut dialling the moved port was refused")
+    stale = 'Filename: "http://127.0.0.1:' + "8020" + '/"'
+    assert set(map(int, re.findall(r'"http://127\.0\.0\.1:(\d+)/"', stale))) != {8123}, \
+        "an icon left dialling the old port still read as current after the port moved"
 
 
 def test_the_port_a_box_answers_on_is_the_port_the_daemon_dials():
