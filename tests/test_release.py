@@ -2750,6 +2750,72 @@ def test_the_two_installer_guards_follow_rules_the_project_renamed():
         "the same rename carried through both installers has to read as fine")
 
 
+def _the_ports_the_installed_daemon_is_told_to_stand_on():
+    """(the page port and the recording port, as `muezzin-service.xml` tells the daemon)."""
+
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+    env = dict(re.findall(r'(?m)^\s*<env name="([A-Z_]+)" value="([^"]*)"', xml))
+    page, clip = env.get("MUEZZIN_WEB_PORT"), env.get("MUEZZIN_HTTP_PORT")
+    assert page and clip, "the service definition stopped naming the ports to listen on"
+    return int(page), int(clip)
+
+
+def test_the_manual_install_opens_the_door_the_installed_daemon_stands_in():
+    """`install.ps1` is the other way onto the same machine: no wizard, no Start Menu entry,
+    but the same service definition and the same two rules. Its loop at :75-84 opens a rule
+    per port, the comment at :71 explains which is which, and the line at :92 prints the
+    address to try from a phone. Measured today the loop opens 8020 and 8010, which is what
+    the definition puts the daemon on - and that definition's pair is itself pinned to the
+    ports a daemon nobody tells stands on by the test that joins the service definition with
+    the Start Menu entry.
+
+    Nothing joined the manual install to that pair. The guards here compared the script only
+    with itself (the loop against its own comment and its own printed address) and its rule
+    names against the setup installer's. So a port moved in the definition, or in the code
+    behind it, would leave the scaffolding opening the firewall on a door the daemon no longer
+    stands behind, while every test in this file stayed green and the phone was still told to
+    dial the new number - a household whose speakers were found, added, and handed a URL that
+    nothing answers on, which is the failure the packaging notes already describe once. So the
+    two numbers in the loop are compared with the two the definition sets."""
+
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8-sig")
+    opened = _the_ports_the_manual_install_opens()
+    assert len(opened) == 2, f"the manual install opens {opened}, and two rules is the pair"
+
+    spelled = re.findall(r"(\d{4}) is the page, (\d{4}) the clip", install)
+    assert spelled, "the comment above the firewall loop no longer names which port is which"
+    page, clip = int(spelled[0][0]), int(spelled[0][1])
+
+    defined_page, defined_clip = _the_ports_the_installed_daemon_is_told_to_stand_on()
+    assert {page, clip} == set(opened.values()), (
+        f"the comment calls {page} the page and {clip} the clip while the loop opens "
+        f"{sorted(opened.values())}")
+    assert page == defined_page, (
+        f"the manual install opens the page's door on {page}, while the service definition "
+        f"puts the page on {defined_page}: the rule is open for a port nothing listens on")
+    assert clip == defined_clip, (
+        f"the manual install opens the clip's door on {clip}, while the service definition "
+        f"serves recordings on {defined_clip}: a speaker handed a clip URL would be refused")
+
+
+def test_the_opened_door_guard_follows_a_port_the_daemon_moved():
+    """Pairing, not two frozen numbers: the definition moved alone reads wrong, and the loop
+    moved along with it is one change. Built from pieces so this file cannot match its own
+    patterns."""
+
+    def agrees(loop_page, loop_clip, defined_page, defined_clip):
+        return loop_page == defined_page and loop_clip == defined_clip
+
+    shipped = (int("80" + "20"), int("80" + "10"))
+    assert agrees(*shipped, *shipped), "the loop and the definition as shipped were refused"
+    assert not agrees(*shipped, int("80" + "90"), int("80" + "10")), (
+        "the definition moved the page to a new port while the install still opens the old "
+        "one: the phone is told to dial a door that is shut")
+    moved = (int("80" + "90"), int("80" + "10"))
+    assert agrees(*moved, *moved), \
+        "the same move carried through the loop is a change, and it has to pass"
+
+
 KIND_COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
                     "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
 
