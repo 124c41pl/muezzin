@@ -1082,10 +1082,10 @@ machine, and the player never needs to know what it is.
 The other reason the box is dumb on purpose is safety. A player that also stores
 settings tends to expose routes that rewrite those settings, change the
 calculation, or reboot and re-image the machine. muezzin speaks to nothing that
-offers those routes. Our box has three — `GET /ping`, `GET /status`, `POST /play` —
-and a box fetches a recording only from a host you named with its own
-`--allow-host`. There is no route to interrupt a play once it started: a recording
-ends when it ends, and the next one waits behind it.
+offers those routes. The box answers four: `GET /ping` and `GET /status` only
+answer questions, `POST /play` plays at the level the box's own machine is set to,
+and `POST /stop` silences what is already playing. A box fetches a recording only
+from a host you named with its own `--allow-host`, and no route reaches a setting.
 
 ## Running in a container
 

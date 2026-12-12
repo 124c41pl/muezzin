@@ -2696,3 +2696,92 @@ def test_the_accuracy_figure_guard_follows_a_case_that_moved():
     assert not verdict(list(moved), [2.2, 1.9], 5, 5), (
         "a case moved in crosscheck and restated in the document was refused: the guard "
         "pairs the sentence with the run, it does not freeze either figure")
+
+
+def _the_safety_sentence_about_what_a_box_answers():
+    """The one sentence in the box section that counts the routes out loud, plus the paths
+    it names. Read from the paragraph that starts the safety argument, not the curl block,
+    because the block was already paired and the sentence was not."""
+    import re
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    para = next((block for block in doc.split("\n\n")
+                 if "dumb on purpose" in block and "answers" in block), None)
+    if para is None:
+        return None, []
+    said = re.search(r"answers\s+(one|two|three|four|five|six|seven)", para)
+    named = re.findall(r"`(GET|POST)\s+(/[a-z]+)`", para)
+    count = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+             "seven": 7}[said.group(1)] if said else None
+    return count, named
+
+
+def test_the_sentence_that_counts_the_box_routes_counts_what_the_box_answers():
+    """docs/HOW-IT-WORKS.md spends its safety argument on the box answering as little as
+    possible, and says so by counting: it names the routes a room needs and states how many
+    there are. The curl block above it is paired with box.py already; this sentence is the
+    claim a reader carries away, and nothing read it back.
+
+    Measured on 2026-12-12 the paragraph said the box had three routes - ping, status, play
+    - and that "There is no route to interrupt a play once it started", while box.py:201
+    answers POST /stop and the same document prints it 70 lines earlier as the route the
+    daemon presses when a call is stopped early. The safety sentence was the one place in
+    the repo that promised the opposite of a route the program has, in a section whose whole
+    point is what the wire can and cannot do.
+
+    So the count and the named paths are both read against the branches in box.py: a route
+    added, dropped or renamed has to be restated here, in both halves of the sentence."""
+    import re
+
+    count, named = _the_safety_sentence_about_what_a_box_answers()
+    assert count is not None and named, (
+        "the box section no longer counts its routes out loud, which is the sentence a "
+        "reader remembers about what the wire can reach"
+    )
+    box = (REPO / "src" / "muezzin" / "box.py").read_text(encoding="utf-8")
+    answered = set(re.findall(r'self\.path\s*[!=]=\s"(/[a-z]+)"', box))
+    assert answered, "box.py no longer routes by comparing self.path, so this guard is blind"
+
+    stale = sorted(answered ^ {path for _, path in named})
+    assert not stale, (
+        f"the safety paragraph names {' '.join(sorted({p for _, p in named}))} and the box "
+        f"answers {' '.join(sorted(answered))}; what is out of step is {' '.join(stale)}"
+    )
+    assert count == len(answered), (
+        f"the paragraph says the box answers {count} routes and box.py answers "
+        f"{len(answered)}: a reader is told a number the program does not have"
+    )
+
+
+def test_the_box_route_count_guard_follows_a_route_the_project_moved():
+    """Pairing, not a frozen protocol. A route renamed in box.py and restated in the
+    sentence - count and names together - reads as fine; only one half moving is caught.
+    Built from pieces so this file cannot match its own patterns."""
+    import re
+
+    def verdict(sentence, answered):
+        said = re.search(r"answers\s+(one|two|three|four|five)", sentence)
+        named = {path for _, path in re.findall(r"`(GET|POST)\s+(/[a-z]+)`", sentence)}
+        words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+        problems = sorted(answered ^ named)
+        if said is None or words[said.group(1)] != len(answered):
+            problems.append("count")
+        return problems
+
+    today = {"/pi" + "ng", "/st" + "atus", "/pl" + "ay", "/st" + "op"}
+    sentence = ("The box answers four: `GET /pi" + "ng` and `GET /st" + "atus` only answer, "
+                "`POST /pl" + "ay` plays, and `POST /st" + "op` silences")
+    assert verdict(sentence, today) == [], "today's sentence and box.py were refused"
+
+    moved_box = today - {"/st" + "op"} | {"/pi" + "pe"}
+    assert verdict(sentence, moved_box) == ["/pi" + "pe", "/st" + "op"], (
+        "a route renamed in the program alone still read as a kept promise")
+    dropped = today - {"/st" + "op"}
+    assert verdict(sentence, dropped) == ["/st" + "op", "count"], (
+        "a route the box stopped answering left the stated count alone")
+
+    moved_sentence = ("The box answers four: `GET /pi" + "ng` and `GET /st" + "atus` only "
+                      "answer, `POST /pl" + "ay` plays, and `POST /pi" + "pe` silences")
+    assert verdict(moved_sentence, moved_box) == [], (
+        "the same rename carried through box.py and the sentence was refused: the guard "
+        "pairs the claim with the routes, it does not freeze their names")
