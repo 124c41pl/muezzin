@@ -644,3 +644,48 @@ def test_the_knob_the_example_shows_reaches_the_profile(tmp_path):
         "the shadow rule written at the top level changed the profile, so the check above "
         "is not the only route and this test's shape is wrong")
 
+
+def test_the_starter_profile_writes_only_names_the_loader_reads():
+    """`muezzin init` writes a profile from a string in cli.py, so it is the file most
+    households actually run with - and it is written by a different hand than
+    config/example.yaml, which is the file the guard above covers. A name it writes that
+    the loader never reads is a line a person edits for an hour with nothing happening,
+    and the comment beside it usually says what the knob is meant to do.
+
+    Measured first: the starter writes no such line today, so this is the pairing, not a
+    fix. What is unpinned is the fact that nothing connected the starter text to
+    `load_profile`, which is exactly how the example profile came to carry a top-level
+    `asr:` line for as long as it did."""
+    from muezzin.cli import STARTER
+
+    top, deep = _names_read_by_the_loader()
+    written = _keys_a_profile_writes(STARTER)
+    assert {"location", "method", "outputs"} <= {name for depth, name in written}, (
+        f"the starter profile no longer writes the blocks the loader starts from: "
+        f"{sorted(written)}")
+    stray = [(depth, name) for depth, name in written
+             if depth == 0 and name not in top] + [
+            (depth, name) for depth, name in written if depth > 0 and name not in deep]
+    assert not stray, (
+        f"the starter profile writes {sorted(set(stray))}, which the loader never reads at "
+        "that depth: every household that ran `muezzin init` gets an edit-everything line")
+
+
+def test_a_name_the_starter_moves_deeper_is_read_there(tmp_path):
+    """The guard above is not a fixed layout. A name the loader reads at a second depth
+    is welcome at that depth: the starter keeps its angle lines commented out, and
+    uncommenting one is supposed to reach the profile. Written here out of the starter's
+    own text so the pair has to be carried through both files."""
+    from muezzin.cli import STARTER
+
+    before = load_profile(write(tmp_path, STARTER))
+    assert before.params.isha_angle != 17.0, (
+        "the starter already sets the angle this test moves")
+    uncommented = STARTER.replace(
+        "  # " + "isha_angle: 15.0", "  " + "isha_angle: " + "17.0", 1)
+    assert uncommented != STARTER, "the starter's angle line moved out from under this test"
+    after = load_profile(write(tmp_path, uncommented))
+    assert after.params.isha_angle == 17.0, (
+        "uncommenting the starter's isha angle left the profile where it was, so the line "
+        "in that file is a comment about nothing")
+
