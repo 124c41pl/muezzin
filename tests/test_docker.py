@@ -1348,3 +1348,60 @@ def test_the_ci_check_guard_follows_a_script_the_project_renamed():
         "as checked")
     assert verdict(dropped, documented - {"ruff check"}) == ([], []), (
         "the same check taken out of both files in one edit has to read as fine")
+
+
+def _the_folders_the_shipped_profile_names(text: str) -> list[str]:
+    """The folders `config/example.yaml` points the program at, as spelled there."""
+
+    found = re.findall(r'(?m)^(media_dir|out_dir):\s*(\S+)\s*$', text)
+    assert len(found) == 2, (
+        f"the shipped example names {len(found)} of the two folders this test reads "
+        "(media_dir, out_dir), so the pairing has stopped being readable")
+    return [folder for _, folder in found]
+
+
+def test_the_shipped_example_names_folders_the_container_mounts():
+    """`config/example.yaml` is the profile a container starts from, and it writes its two
+    folders as paths inside the image: `media_dir: /app/media`, `out_dir: /app/out`. Those
+    are only real because docker-compose.yml mounts something at exactly those names.
+
+    Nothing joined the two files. The compose test here asserts the strings `/app/config`
+    and `/app/media` appear among the mounts, which is about the compose file alone; the
+    profile's own two lines were never compared to a single mount. Change a mount target in
+    compose - to `/srv/media`, or a per-household path - and the image still builds, the
+    compose file still parses, and the profile the example ships points at a folder that is
+    empty or missing, so the panel lists no audio and a `kind: file` output writes where
+    nothing will read it back.
+
+    So the two folder names in the shipped profile have to be mount targets in the compose
+    service. A mount renamed in both files at once stays green; one half moved goes red."""
+
+    example = (ROOT / "config" / "example.yaml").read_text(encoding="utf-8")
+    named = _the_folders_the_shipped_profile_names(example)
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    service = compose["services"]["muezzin"]["volumes"]
+    mounts = [str(volume).split(":")[-1] for volume in service]
+    assert mounts, "the compose service mounts nothing, so this pairing reads nothing"
+    astray = sorted(folder for folder in named if folder not in mounts)
+    assert not astray, (
+        f"config/example.yaml points the program at {astray}, which docker-compose.yml "
+        f"mounts nowhere ({sorted(mounts)}): the folder exists in the profile and not in "
+        "the container, so the audio folder is empty and the out folder is not shared")
+
+
+def test_the_mount_guard_follows_a_path_both_files_move():
+    """The pairing is not a ban on `/app/media`. A folder moved in the compose file and in
+    the shipped example together reads as fine, which is what makes this a pairing."""
+
+    def verdict(named, mounts):
+        return sorted(folder for folder in named if folder not in mounts)
+
+    today = ["/app/media", "/app/out"]
+    mounted = ["/app/config", "/app/media", "/app/out"]
+    assert verdict(today, mounted) == [], "the example as shipped was refused"
+    assert verdict(today, ["/app/config", "/srv/media", "/app/out"]) == ["/app/media"], (
+        "a mount target moved in compose alone read as mounted")
+    moved = ["/app/config", "/srv/" + "media", "/srv/" + "out"]
+    assert verdict(["/srv/media", "/srv/out"], moved) == [], (
+        "the same folder moved in the compose file and in the profile together is a move, "
+        "and it has to read as fine")
