@@ -1220,3 +1220,131 @@ def test_the_entrypoint_guard_follows_a_flag_the_program_renamed():
     assert _arguments_the_program_takes(_the_command_the_entrypoint_runs(renamed),
                                         help_renamed) == [], (
         "the same rename carried through both files has to read as fine")
+
+
+def _a_check_command(line: str) -> str | None:
+    """One shell line reduced to the command that decides it.
+
+    `python -m pytest -v --durations=15` in the workflow and `pytest -q` in a
+    document are the same check, so both reduce to `pytest`; the flags are what
+    differs and the target is what has to match.
+    """
+
+    line = line.strip()
+    if "#" in line:
+        line = line.split("#", 1)[0].strip()
+    if not line or "pip install" in line:
+        return None
+    tokens = line.split()
+    if tokens[0] in ("python", "python3"):
+        tokens = tokens[1:]
+        if tokens[:1] == ["-m"]:
+            tokens = tokens[1:]
+    kept = []
+    for token in tokens:
+        if token.startswith("-") or token == "#":
+            break
+        kept.append(token)
+    return " ".join(kept) or None
+
+
+def _the_check_commands_ci_runs() -> list[str]:
+    """Every command the test workflow runs to check something, reduced that way."""
+
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    doc = yaml.safe_load(workflow)
+    commands = []
+    for job in doc["jobs"].values():
+        for step in job["steps"]:
+            for line in (step.get("run") or "").splitlines():
+                made = _a_check_command(line)
+                if made:
+                    commands.append(made)
+    return commands
+
+
+def _the_commands_a_heading_tells_you_to_run(rel: str, heading: str) -> set[str]:
+    """The commands inside the fenced blocks under one heading of a document."""
+
+    lines = (ROOT / rel).read_text(encoding="utf-8").splitlines()
+    start = [i for i, line in enumerate(lines) if line.strip() == heading]
+    assert len(start) == 1, f"{rel} spells {heading!r} on {len(start)} lines, not one"
+    commands = set()
+    inside = False
+    for line in lines[start[0] + 1:]:
+        if line.startswith("## "):
+            break
+        if line.strip().startswith("```"):
+            inside = not inside
+            continue
+        if inside:
+            made = _a_check_command(line)
+            if made:
+                commands.add(made)
+    return commands
+
+
+def test_every_check_the_workflow_runs_is_one_the_documents_tell_you_to_run():
+    """README.md:718 and docs/HOW-IT-WORKS.md:1241 are the "am I green?" list a
+    contributor works from; `.github/workflows/ci.yml` is what answers.
+
+    The workflow checks six commands. The documents name two of them: `pytest` and
+    `python tests/crosscheck.py`. Missing are `python -m ruff check`, which the lint
+    job fails a push on even though `.[dev]` installs ruff and `[tool.ruff]` in
+    pyproject.toml is the rule set being enforced, and the three `muezzin` lines
+    that prove `config/example.yaml` still loads - a check with its own step name
+    in the workflow ("the shipped example profile really loads") and no line
+    anywhere telling a person it exists or how to run it locally.
+
+    So a contributor who runs what the documents list, sees it pass, and pushes
+    learns about the other half from a red check they had no way to run first. And
+    the pairing runs the other way: a document that tells you to run a check CI no
+    longer runs promises a verdict nothing produces.
+    """
+
+    run_by_ci = _the_check_commands_ci_runs()
+    assert len(run_by_ci) >= 4, f"the workflow's run steps are not shaped as read: {run_by_ci}"
+    told = _the_commands_a_heading_tells_you_to_run("README.md", "## Development") | \
+        _the_commands_a_heading_tells_you_to_run("docs/HOW-IT-WORKS.md",
+                                                 "## How the engine is checked")
+    assert told, "neither development section lists a command to run"
+    unspoken = sorted({command for command in run_by_ci if command not in told})
+    not_run = sorted(command for command in told if command not in set(run_by_ci))
+    assert not unspoken, (
+        f"ci.yml checks {' and '.join(unspoken)}, which no document tells anyone to run: "
+        "the failure a contributor meets on the runner is one they were never given the "
+        "command to meet at home")
+    assert not not_run, (
+        f"the documents tell you to run {' and '.join(not_run)}, which no CI step runs: "
+        "a check a person is told decides something no longer decides anything")
+
+
+def test_the_ci_check_guard_follows_a_script_the_project_renamed():
+    """The list is paired to the workflow, not frozen at today's two spellings: a
+    renamed script, or a check dropped from both files in one edit, reads as fine."""
+
+    def verdict(run_by_ci, told):
+        unspoken = {command for command in run_by_ci if command not in told}
+        not_run = {command for command in told if command not in set(run_by_ci)}
+        return sorted(unspoken), sorted(not_run)
+
+    today = ["pytest", "tests/crosscheck.py", "ruff check", "muezzin methods"]
+    documented = {"pytest", "tests/crosscheck.py", "ruff check", "muezzin methods"}
+    assert verdict(today, documented) == ([], []), "the list as the files have it was refused"
+
+    renamed = [command.replace("tests/crosscheck.py", "tests/oracle.py")
+               for command in today]
+    assert verdict(renamed, documented) == (["tests/oracle.py"], ["tests/crosscheck.py"]), (
+        "a script renamed in the workflow while the documents still name the old path "
+        "still reads as runnable")
+    moved = {command.replace("tests/crosscheck.py", "tests/oracle.py")
+             for command in documented}
+    assert verdict(renamed, moved) == ([], []), (
+        "the same rename carried through both files has to read as fine")
+
+    dropped = [command for command in today if command != "ruff check"]
+    assert verdict(dropped, documented) == ([], ["ruff check"]), (
+        "a check removed from the workflow while the documents still promise it reads "
+        "as checked")
+    assert verdict(dropped, documented - {"ruff check"}) == ([], []), (
+        "the same check taken out of both files in one edit has to read as fine")

@@ -1243,6 +1243,14 @@ python tests/crosscheck.py       # needs `pip install -e .[dev]`
 pytest -q                        # engine, config, scheduler, box protocol, the
                                  # page, the packaging files, and the editor that
                                  # keeps a file's comments
+python -m ruff check             # the rule set under [tool.ruff] in pyproject.toml,
+                                 # which the lint job enforces on every push
+python -m muezzin methods        # the last two lines and this one are how CI proves
+python -m muezzin times -c config/example.yaml --date 2027-01-01
+python -m muezzin next -c config/example.yaml --days 1
+                                 # the shipped example profile still loads: it is the
+                                 # profile a first-time reader copies, and if one of
+                                 # them stops parsing the build fails, not the reader
 ```
 
 No count of the suite is written here on purpose. The suite grows with every

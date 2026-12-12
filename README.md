@@ -720,6 +720,9 @@ pip install -e .[dev]
 pytest -q                    # engine, config, scheduler, box protocol, web page,
                              # and the editor that keeps a file's comments
 python tests/crosscheck.py   # oracle + invariants + published timetables
+python -m ruff check         # the rule set lives under [tool.ruff] in
+                             # pyproject.toml, and the lint job fails a push on it
+                             # before the suite is even started
 ```
 
 Layout:
