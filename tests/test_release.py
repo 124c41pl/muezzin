@@ -3259,3 +3259,77 @@ def test_the_winsw_version_guard_follows_a_pin_moved_in_build_ps1():
     moved = ["2" + ".13"] * 3
     assert verdict("2.13.0", moved) == [], \
         "the same pin with the sentences carried onto it is a change, and it has to pass"
+
+
+def _flat(name):
+    """One shape for a setup-file name: whichever candidate number a page is using as an
+    example - `-r7`, `-r8` - stands in for `<N>`, so a run of prose and a run of commands
+    name the same file."""
+    return re.sub(r"-r\d+", "-r<N>", name)
+
+
+def _the_setup_name_the_build_prints_and_the_names_the_page_promises():
+    """(the file `build.ps1` tells the person running it that it made, and every setup-file
+    name the packaging page prints, as the page would write them)."""
+
+    build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+    printed = re.findall(r'Write-Host "installer: \$\(Join-Path \$here "([^"]+)"\)"', build)
+    assert len(printed) == 1, (
+        f"build.ps1 prints {printed} as the file it made, and this test reads exactly one")
+    rc = re.findall(r'\$release = if \(\$RC\) \{ "\$version(-r)\$RC"', build)
+    assert len(rc) == 1, (
+        f"the candidate form of the version is spelled {rc} in build.ps1, and this test "
+        "reads one such line")
+
+    made = printed[0].split("\\")[-1]
+    plain = _flat(made.replace("$release", "<version>"))
+    candidate = _flat(made.replace("$release", "<version>" + rc[0] + "<N>"))
+
+    page = (PACKAGING / "README.md").read_text(encoding="utf-8")
+    promised = {_flat(m) for m in re.findall(r"[\w<>.\-]*muezzin[\w<>.\-]*\.exe", page)}
+    assert promised, "the packaging page no longer promises a setup file by name"
+    return {plain, candidate}, promised
+
+
+def test_the_setup_file_the_build_names_is_the_one_the_page_promises():
+    """The last line `build.ps1` prints is `installer: ...dist\\muezzin-$release-setup.exe`,
+    and the page tells a person to expect that name in five places: "The thing a user runs is
+    one file: `dist\\muezzin-<version>-setup.exe`", the two commands in the Build it block
+    with what each makes, and "That prints one line that matters", which quotes both the
+    release name and the `-r<N>` form a candidate gets.
+
+    Measured, they are the same name: the script's `$release` becomes `<version>`, and its
+    `"$version-r$RC"` candidate spelling becomes the `<version>-r<N>` the page writes. But
+    nothing compared the two, and they sit in files nobody edits together. The existing guards
+    only check each file against itself - that build.ps1 derives the version, and that the
+    Build it block still names what its commands make - so a script whose output file was
+    renamed would leave the page directing a person to a file no build produces, with its own
+    tests still green. So the name the script prints and the names the page promises are
+    compared, with the example candidate number in the prose treated as `<N>`."""
+
+    expected, promised = _the_setup_name_the_build_prints_and_the_names_the_page_promises()
+    missing = sorted(expected - promised)
+    assert not missing, (
+        f"build.ps1 names {sorted(expected)} as the file it makes while the page only "
+        "promises " + ", ".join(sorted(promised)) + f": {missing} is nowhere on it")
+
+
+def test_the_setup_name_guard_follows_a_renamed_build_output():
+    """Pairing, not a frozen filename: the build script's output renamed alone reads wrong,
+    and the page renamed along with it is one change. Written from literal pieces so this
+    file cannot match its own patterns."""
+
+    def verdict(printed, promises):
+        expected = {_flat(printed.replace("$ver" + "sion", "<version>"))}
+        return sorted(expected - {_flat(p) for p in promises})
+
+    shipped = "muezzin-$ver" + "sion-setup.exe"
+    page = ["muezzin-<version>-setup.exe", "muezzin-<version>-r7-setup.exe"]
+    assert verdict(shipped, page) == [], "the script and the page as shipped were refused"
+    renamed = "muezzin-setup-$ver" + "sion.exe"
+    assert verdict(renamed, page) == ["muezzin-setup-<version>.exe"], (
+        "the build renamed its output while the page still promises the old name: the page "
+        "would send a person looking for a file no build makes")
+    carried = ["muezzin-setup-<version>.exe", "muezzin-setup-<version>-r7.exe"]
+    assert verdict(renamed, carried) == [], \
+        "the same rename carried into the page is a change, and it has to pass"
