@@ -1006,6 +1006,79 @@ def test_the_refusal_guard_follows_a_version_line_rewritten_in_both_files():
         "a grep moved along with the reformatted line has to read as fine")
 
 
+def _the_version_the_package_claims():
+    """The version `pyproject.toml` states, which is also what the image build compares a
+    release tag against."""
+
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    stated = re.findall(r'(?m)^version = "([^"]+)"', text)
+    assert len(stated) == 1, f"pyproject.toml states the version {len(stated)} times"
+    return stated[0]
+
+
+def _the_tags_the_documents_tell_a_person_to_pull():
+    """`[(file, line, tag)]` for every `muezzin:<version>` a live document names."""
+
+    where = ["README.md", "docker-compose.yml", "config/README.md", "docs/HOW-IT-WORKS.md"]
+    found = []
+    for rel in where:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for number, line in enumerate(text.splitlines(), 1):
+            found.extend((rel, number, tag)
+                         for tag in re.findall(r"muezzin:(\d+\.\d+\.\d+)", line))
+    return found
+
+
+def test_the_tag_a_person_is_told_to_pull_is_the_version_the_package_ships():
+    """Fourteen places tell a reader which image to pull or run: README.md:386, :390, :454,
+    :465 and :492, docker-compose.yml:24 and twice on :65, config/README.md:9, and
+    docs/HOW-IT-WORKS.md:1100, :1142, :1183, :1186 and :1189. Every one of them spells the
+    number out - `muezzin:0.2.0` - and `image.yml:72-81` publishes whatever version
+    `pyproject.toml` states under the tag that was pushed.
+
+    The build refuses a tag that disagrees with pyproject.toml, so the published image is
+    never wrong about its own version. Nothing joined the documents to that number. Bumping
+    the version for a release - the edit the refusal exists to catch on the CI side - left
+    all fourteen pointing at the previous image, including this repository's own compose
+    file: `docker compose up` on a fresh clone pulls a year-old image while the tree beside
+    it is the new code, and the pull command in README hands everyone else the same stale
+    tag. The suite stayed green, because the only version guard reads pyproject.toml alone.
+
+    So every tag a live document names has to equal the version the package states.
+    `docs/UAT-CHECKLIST.md` is deliberately left out of the list: its tag belongs to the
+    dated record of what was tested against which build, and it says so at :16."""
+
+    stated = _the_version_the_package_claims()
+    named = _the_tags_the_documents_tell_a_person_to_pull()
+    assert len(named) >= 10, (
+        f"only {len(named)} documents name an image tag, and the README, the compose file "
+        "and the long document each told a person which one to pull")
+    stale = [(rel, number, tag) for rel, number, tag in named if tag != stated]
+    assert not stale, (
+        f"pyproject.toml states {stated} while "
+        f"{', '.join(f'{rel}:{number} says {tag}' for rel, number, tag in stale)}: whoever "
+        "follows that line runs or pulls an image that is not this code, and the compose "
+        "file in this repository pulls it beside this tree")
+
+
+def test_the_pull_tag_guard_follows_a_version_released_in_one_edit():
+    """Pairing, not a freeze: the version bumped in pyproject.toml alone reads wrong, the
+    same bump carried through every document that names a tag is a release, and it has to
+    pass. Built from pieces so this file cannot match its own patterns."""
+
+    def agrees(stated, tags):
+        return bool(tags) and all(tag == stated for tag in tags)
+
+    shipped = "0" + ".2.0"
+    assert agrees(shipped, [shipped] * 13), "the tag every document names today was refused"
+    assert not agrees("0" + ".3.0", [shipped] * 13), (
+        "a release bumped the version while the documents still tell a person to pull the "
+        "old image")
+    released = "0" + ".3.0"
+    assert agrees(released, [released] * 13), (
+        "the same release carried through every tag is one change, and it has to pass")
+
+
 def _the_secrets_a_workflow_reaches_for(text):
     """Every `secrets.X` a workflow body mentions, as names."""
 
