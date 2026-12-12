@@ -1204,3 +1204,68 @@ def test_the_group_guard_catches_a_count_left_behind_and_moves_with_the_deadline
     wide = dict(budget, round=budget["lead"] + 4.0)
     assert _group_verdicts("", "fixture", wide), \
         "a room round that no longer fits inside the head start was not noticed"
+
+
+def _commands_cli_builds() -> set:
+    """Every subcommand the parser offers, read off cli.py as it builds them."""
+    source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8")
+    return set(re.findall(r'sub\.add_parser\(\s*"([a-z][a-z-]*)"', source))
+
+
+def _commands_a_fenced_block_shows(text: str) -> set:
+    """The commands a reader can copy out of this document.
+
+    Only fenced blocks carry copyable text, and only the ones tagged bash: an
+    untagged block holds what the program printed, and its first line begins
+    with the word muezzin for a different reason - "muezzin could not save the
+    profile" is an error the reader reads, not something they type."""
+    shown, inside, tag = set(), False, ""
+    for line in text.splitlines():
+        fence = re.match(r"^```(\w*)\s*$", line.strip())
+        if fence:
+            inside, tag = not inside, fence.group(1)
+            continue
+        if not inside or tag != "bash":
+            continue
+        typed = re.match(r"(?:\$ |PS> )?muezzin ([a-z][a-z-]*)", line.strip())
+        if typed:
+            shown.add(typed.group(1))
+    return shown
+
+
+def test_the_commands_the_documents_show_are_commands():
+    """Both long documents walk a reader through the program by example, so their
+    fenced blocks name the subcommands by hand: `muezzin where --write orlando`,
+    `muezzin next`, `muezzin box`. A command renamed or dropped in cli.py leaves the
+    copy-pasteable line pointing at nothing, and the sentence around it still reads
+    fine, so the mistake survives review.
+
+    The two sets are read from their own sources: the commands from the parser as it
+    builds them, and the shown commands from the bash fences only."""
+    built = _commands_cli_builds()
+    assert built, "cli.py no longer builds subparsers in a shape this test can read"
+    for rel in ("README.md", "docs/HOW-IT-WORKS.md"):
+        text = (REPO / rel).read_text(encoding="utf-8")
+        shown = _commands_a_fenced_block_shows(text)
+        assert len(shown) >= 2, f"{rel} no longer shows commands inside bash fences"
+        stale = sorted(shown - built)
+        assert not stale, (
+            f"{rel} shows {' and '.join(stale)} in a block a reader copies, and the "
+            f"parser offers {', '.join(sorted(built))}: the example names no command")
+
+
+def test_a_shown_command_only_has_to_be_one_the_parser_builds():
+    """The guard is not a fixed list of commands the documents are stuck with. A
+    command added to the parser is welcome in a fence, and a fence may show one
+    command and not another. Built from pieces so this file cannot match its own
+    patterns."""
+    doc = "```bash\nmuezzin " + "web" + " -c muezzin.yaml\n```\n"
+    assert _commands_a_fenced_block_shows(doc) == {"web"}
+    assert not (_commands_a_fenced_block_shows(doc) - {"web", "times"}), \
+        "a command the parser does build was refused in a fence"
+    stale = "```bash\nmuezzin " + "ring" + " -c muezzin.yaml\n```\n"
+    assert _commands_a_fenced_block_shows(stale) - {"web", "times"}, \
+        "a command nobody builds was copied out of a fence unnoticed"
+    quote = "```\nmuezzin " + "could not" + " save the profile\n```\n"
+    assert not _commands_a_fenced_block_shows(quote), \
+        "an untagged block quoting what the program printed read as a typed command"
