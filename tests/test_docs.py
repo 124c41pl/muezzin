@@ -1041,3 +1041,166 @@ def test_the_hand_off_pairing_moves_with_the_lead_it_is_paired_to():
         "a first look of three more seconds refused the sentence written for it"
     assert _cost_verdicts(browse, "fixture", today), \
         "the moved browse figure reads as today's first look"
+
+
+# A group of speakers is argued about by number in four sentences of `backends.py`, and the
+# argument is arithmetic: ask four of them one after another and the lead is four seconds
+# poorer, because a room that is awake answers in a second. Measured out of the
+# code on 2026-12-11, the constant the whole argument is priced against is
+# `CastBackend.MEMBER_SECONDS` (6.0), the answer deadline, and the level round actually
+# waits `MEMBER_SECONDS + 2.0` out of a twelve-second head start. None of those sentences
+# named the constant, and nothing checked that the four of them still describe the same
+# group, or that a measured second is still shorter than the deadline it justifies.
+COUNT_FIGURE = r"(?:\d+|" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")"
+GROUP_ASKED = re.compile(r"(?i)\b(" + COUNT_FIGURE + r") (rooms?|speakers?) asked\b")
+GROUP_OF = re.compile(r"(?i)\bgroup of (" + COUNT_FIGURE + r")\b")
+SERIAL_ARITHMETIC = re.compile(r"(?i)\b(" + COUNT_FIGURE + r") rooms? asked one after "
+                               r"another is (" + COUNT_FIGURE + r") seconds?\b")
+ANSWER_MEASURE = re.compile(r"(?i)\banswers? in about ("
+                            + r"|".join(sorted({"a": 1, **{w: n for w, n in NUMBER_WORDS.items()
+                                                          if n <= 6}},
+                                               key=len, reverse=True))
+                            + r") second\b")
+
+
+def _answer_figure(word: str, where: str) -> int:
+    """A measured second written as a word, or as the article that means one of them."""
+    if word.lower() == "a":
+        return 1
+    return _figure(word, where)
+
+
+def _group_claims(text: str, where: str):
+    """What this file says about how many rooms a group has, and what it does with them.
+
+    Counts are collected per file on purpose: a single-speaker test in test_web.py says the
+    lone thing it is about, and that is a different fact from the four-room group the Cast
+    comments argue from, so this guard is about a file disagreeing with itself.
+    """
+    flat = re.sub(r"(?://|#)\s+", "", " ".join(text.split()))
+    counts = [_figure(m.group(1), where) for m in GROUP_ASKED.finditer(flat)]
+    counts += [_figure(m.group(1), where) for m in GROUP_OF.finditer(flat)]
+    arithmetic = [(_figure(m.group(1), where), _figure(m.group(2), where))
+                  for m in SERIAL_ARITHMETIC.finditer(flat)]
+    answers = [_answer_figure(m.group(1), where) for m in ANSWER_MEASURE.finditer(flat)]
+    return counts, arithmetic, answers
+
+
+def _group_budget():
+    """What the code waits for a room, and what it can afford to wait."""
+    from muezzin import backends
+
+    member = float(backends.CastBackend.MEMBER_SECONDS)
+    source = (REPO / "src" / "muezzin" / "backends.py").read_text(encoding="utf-8")
+    addends = [float(m.group(1)) for m in
+               re.finditer(r"self\.MEMBER_SECONDS \+ ([\d.]+)", source)]
+    assert addends, ("nothing in backends.py waits `MEMBER_SECONDS + ...` any more, so the "
+                     "room round has stopped being the thing these sentences price")
+    return {"member": member, "round": member + max(addends),
+            "lead": float(backends.CastBackend.lead_seconds)}
+
+
+def _group_verdicts(text: str, where: str, budget) -> list:
+    """Every group figure in this file the code does not support."""
+    verdicts = []
+    counts, arithmetic, answers = _group_claims(text, where)
+    for rooms, seconds in arithmetic:
+        if rooms != seconds:
+            verdicts.append(f'{where}: the file says {rooms} rooms asked one after another '
+                            f"is {seconds} seconds, and the same comment prices a round "
+                            "trip at one second of its own")
+    if arithmetic and len(set(counts)) > 1:
+        verdicts.append(f"{where}: the sentences in this file count the group "
+                        f"{sorted(set(counts))}, so one argument is now about two "
+                        "different groups")
+    for figure in answers:
+        if figure >= budget["member"]:
+            verdicts.append(f'{where}: a room measured at {figure} second answers no '
+                            f"faster than the {budget['member']} s deadline the code waits "
+                            "for it, so a working room would be written off")
+    if budget["round"] > budget["lead"]:
+        verdicts.append(f"{where}: the round that asks every room costs "
+                        f"{budget['round']} s, over the {budget['lead']} s head start a "
+                        "Cast output is given, so the asks cannot finish before the call")
+    return verdicts
+
+
+def test_the_group_the_cast_comments_argue_from_is_one_group_and_one_arithmetic():
+    """Four sentences in `backends.py` price a group by how many rooms are in it, and a
+    fifth measures how long one room takes to answer. Today they agree, and nothing kept
+    them agreeing.
+
+    Measured on 2026-12-11: `MEMBER_SECONDS` is 6.0 and its comment says an awake room
+    answers "in about a second, so this is mostly room for a speaker that is there but
+    slow" - a justification, not a fact about the code, and it stops being true the moment
+    the constant is cut to a second or two. The level round waits `MEMBER_SECONDS + 2.0`
+    and the membership round `+ 1.0`, out of a twelve-second head start, so the round is
+    inside the lead today and the comment's arithmetic - one round trip is a second of its
+    own, so N rooms in series is N seconds - is what makes that lead look generous.
+
+    So every count in a file that makes the serial argument has to be one count, the serial
+    sentence has to multiply by the price it states, and a measured answer time has to stay
+    under the deadline that measures it. The budget checks - the round inside the lead - are
+    read out of the code here rather than out of prose, because that part is arithmetic the
+    code can get wrong on its own."""
+    budget = _group_budget()
+    assert budget["member"] < budget["round"] <= budget["lead"], (
+        f"the room round waits {budget['round']} s and the head start is {budget['lead']} "
+        f"s, with {budget['member']} s for one answer; the sentences below are being read "
+        "against a shape the code no longer has")
+
+    told, bad = [], []
+    for path, rel in _hand_written():
+        name = rel.as_posix()
+        text = path.read_text(encoding="utf-8")
+        counts, arithmetic, answers = _group_claims(text, name)
+        if counts or arithmetic or answers:
+            told.append((name, sorted(set(counts)), arithmetic, answers))
+        bad += _group_verdicts(text, name, budget)
+    assert not bad, ("a group figure in these files disagrees with the code or with itself:"
+                     "\n" + "\n".join(bad))
+    assert any(answers for _, _, _, answers in told), (
+        "no file measures how long a room takes to answer any more, so the comment that "
+        "justifies MEMBER_SECONDS as generous has left the tree")
+    assert any(arithmetic for _, _, arithmetic, _ in told), (
+        "no file states the serial cost of asking rooms one after another any more, which "
+        "is the sentence that makes the one-thread-per-room pool worth having")
+
+
+def test_the_group_guard_catches_a_count_left_behind_and_moves_with_the_deadline():
+    """The fault, rebuilt from pieces so this file cannot match its own patterns: one
+    sentence of the argument is rewritten for a bigger group and the other three are left
+    where they were. Every sentence still reads as English and only one of them is now
+    about five rooms.
+
+    Then the two directions of the deadline pairing. A deadline cut below the measurement
+    is refused, because the comment it justifies says the opposite of what the code does;
+    and a deadline raised is accepted for the same measurement, which is what makes this a
+    pairing rather than a rule about the number six."""
+    budget = _group_budget()
+    rooms = 4
+    five, four = _spelled_out(rooms + 1), _spelled_out(rooms)
+    serial = (five + " rooms asked one after another is " + four + " seconds of a lead")
+    counts, arithmetic, _ = _group_claims(serial, "fixture")
+    assert arithmetic == [(rooms + 1, rooms)], f"the rebuilt sentence is not read: {arithmetic}"
+    verdicts = _group_verdicts(serial, "fixture", budget)
+    assert any(str(rooms + 1) in v and str(rooms) in v for v in verdicts), \
+        f"a serial sentence whose arithmetic does not multiply was let through: {verdicts}"
+
+    both = (five + " rooms asked one after another is " + five + " seconds of a lead, and "
+            + five + " rooms asked at once cost one round trip")
+    assert not _group_verdicts(both, "fixture", budget), \
+        f"a self-consistent five-room argument was refused: {both}"
+
+    one_second = "an awake one answers in about a " + "second"
+    assert not _group_verdicts(one_second, "fixture", budget), \
+        "the measurement as the tree writes it today was refused"
+    assert _group_verdicts(one_second, "fixture", dict(budget, member=1.0)), \
+        "a deadline equal to the answer it is supposed to leave room for reads as generous"
+    assert not _group_verdicts(one_second, "fixture", dict(budget, member=budget["member"]
+                                                           + 4.0)), \
+        "a longer deadline was refused for the same measurement"
+
+    wide = dict(budget, round=budget["lead"] + 4.0)
+    assert _group_verdicts("", "fixture", wide), \
+        "a room round that no longer fits inside the head start was not noticed"
