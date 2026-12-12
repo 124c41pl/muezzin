@@ -2599,3 +2599,65 @@ def test_the_restart_ladder_a_tester_is_told_to_expect_is_the_one_registered():
 
 
 
+def _the_ports_the_manual_install_opens() -> dict:
+    """The ports install.ps1 opens through the firewall, read out of the loop that opens
+    them, and the words it uses for each one."""
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8-sig")
+    return {name: int(port) for name, port in
+            re.findall(r'@\{ name = "([^"]+)"; port = (\d+) \}', install)}
+
+
+def test_what_the_manual_install_tells_a_person_to_dial_is_the_port_it_opened():
+    """install.ps1 finishes by printing the address to try from a phone, and the number in
+    that address is typed out again rather than taken from the rule two lines above it. The
+    same file's firewall comment names both numbers a third time. Nothing joined them: moving
+    the page's port in the loop that opens the rule would leave the script greeting a person
+    with an address it had not opened a way to, and the comment beside the loop still reading
+    as though it matched. What the loop's numbers should be in the first place - the ports a
+    daemon nobody tells stands on - is pinned by the test that joins the service definition,
+    the firewall rules and the Start Menu entry; this one only joins the halves of this file.
+    """
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8-sig")
+    opened = _the_ports_the_manual_install_opens()
+    assert opened, "install.ps1 no longer spells out the rules it puts up"
+    assert set(opened) == {"muezzin panel", "muezzin media"}, (
+        f"the manual install opens {sorted(opened)}, which is not the pair the documents "
+        "describe")
+
+    dialled = re.findall(r"http://\$\{lan\}:(\d+)", install)
+    assert dialled, (
+        "install.ps1 no longer prints an address to try from another device, which is the "
+        "only thing that tells whoever installed it what to type on a phone"
+    )
+    assert set(dialled) == {str(opened["muezzin panel"])}, (
+        f"the install tells a person to dial {sorted(set(dialled))}, and opened the page's "
+        f"rule on {opened['muezzin panel']}")
+
+    spelled = re.findall(r"(\d{4}) is the page, (\d{4}) the clip", install)
+    assert spelled, (
+        "the comment above the firewall loop stopped naming which port is which, which is "
+        "the only place the two rules are explained to a reader"
+    )
+    for page_figure, clip_figure in spelled:
+        assert (int(page_figure), int(clip_figure)) == (
+            opened["muezzin panel"], opened["muezzin media"]), (
+            f"the comment above the loop says {page_figure} is the page and {clip_figure} "
+            f"the clip, while the loop opens {opened['muezzin panel']} and "
+            f"{opened['muezzin media']}")
+
+
+def test_the_dialled_address_guard_follows_a_port_the_install_moved():
+    """Nothing freezes 8020. The number in the printed address is read as current exactly
+    while it is the number the same script opened a rule on. Built from pieces so this file
+    cannot match its own patterns."""
+    def agrees(loop_port, printed, comment):
+        return {printed} == {str(loop_port)} and int(comment) == loop_port
+
+    assert agrees(8020, "80" + "20", "80" + "20"), (
+        "an address matching the rule the script opened was refused")
+    assert not agrees(8090, "80" + "20", "80" + "20"), (
+        "the old address read as current after the loop started opening a different one")
+    assert agrees(8090, "80" + "90", "80" + "90"), (
+        "the moved address carried through the comment was refused")
+    assert not agrees(8090, "80" + "90", "80" + "20"), (
+        "a comment left on the old number read as current")
