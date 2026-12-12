@@ -28,7 +28,8 @@ fi
 # this script is the container's main process: the stop signal stops the script,
 # the daemon keeps running as an orphan inside the container, and `docker stop`
 # waits out its timeout and kills the lot. Reaching the daemon promptly is worth
-# the line; note that nothing here finishes an adhan that was mid-play, because no
-# part of muezzin traps SIGTERM — Ctrl-C is the clean stop, and the play is cut
-# short either way.
+# the line. The daemon does answer SIGTERM - cli.py installs stop_on_sigterm for
+# it - but that handler only raises the interrupt Ctrl-C sends, so the adhan is
+# cut short either way; what this script decides is whether the signal reaches
+# the daemon at all.
 exec muezzin "$@"

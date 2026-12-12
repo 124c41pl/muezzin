@@ -4,13 +4,15 @@
   boots with the machine.
 
   Why WinSW and not a pywin32 service class: the daemon is a foreground
-  process that does not trap SIGTERM (docs/HOW-IT-WORKS.md says so out loud),
-  so a service wrapper that speaks the SCM protocol "properly" would be
-  pretending to have a graceful stop the program does not have. WinSW's model
+  process, and the service control manager stops a service through its own
+  protocol rather than through a signal — the stop_on_sigterm handler in
+  cli.py is there for containers and never fires here. A wrapper that speaks
+  the SCM protocol "properly" would be pretending to have a graceful stop the
+  program does not have. WinSW's model
   — start a process, restart it when it dies, Kill on uninstall — is the same
   honesty the container entrypoint already keeps, and start-on-boot, recovery
-  and event-log integration come free. Revisit only if we ever add a real
-  shutdown handler to the daemon.
+  and event-log integration come free. Revisit only if the daemon grows a stop
+  the service control manager can ask for politely.
 
   Everything paths-related points at %ProgramData%\muezzin, not at the install
   folder, because the exe is disposable and the profile is not: an upgrade

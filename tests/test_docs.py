@@ -1914,3 +1914,87 @@ def test_the_shipped_command_guard_follows_a_moved_profile_path():
                       ["daemon", "-c", "/app/conf" + "ig/muezzin.yaml", "--we" + "b"],
                       {"daemon": {"-c"}}), (
         "a flag the command's own subcommand does not build read as fine")
+
+
+def _the_stop_a_wrapper_says_the_program_makes() -> dict:
+    """What each file wrapping the daemon tells its reader about how the program stops.
+    The comment is read as running prose, not line by line: the sentence a reader follows
+    wraps across lines, and a claim cut at a line break is a claim the guard would miss."""
+    entry = (REPO / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    definition = (REPO / "packaging" / "windows-service" / "muezzin-service.xml").read_text(
+        encoding="utf-8")
+    hash_comments = " ".join(line.lstrip("#").strip()
+                             for line in entry.splitlines() if line.lstrip().startswith("#"))
+    blocks = [re.sub(r"<!--| -->", " ", block) for block in re.findall(
+        r"<!--.*?-->", definition, flags=re.S)]
+    where = {}
+    for name, prose in (("docker-entrypoint.sh", hash_comments),
+                        ("muezzin-service.xml", " ".join(blocks))):
+        flat = " ".join(prose.split())
+        if "sigterm" in flat.lower():
+            where[name] = flat
+    return where
+
+
+def test_what_the_wrappers_say_about_stopping_matches_the_signal_the_code_hands_out():
+    """Two files explain the stop to whoever reads them: the container entrypoint, whose
+    whole point is that the signal reaches the daemon, and the WinSW definition, whose reason
+    for existing is how a Windows service is stopped. Both were still telling readers that
+    muezzin ignores SIGTERM long after cli.py began installing a handler for it, and the
+    definition was pointing at HOW-IT-WORKS for a sentence that document never contained.
+    Measured and rewritten on 2026-12-12; what lands is the pairing.
+
+    Each comment has to name the function that handles the signal, and that name has to be a
+    function in cli.py which actually installs one. So a wrapper still saying "no handler"
+    after one was added is refused, and so is one citing a handler the code stopped building -
+    the same drift from the other side, and the reason this is not a rule against rewording."""
+    source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8")
+    pattern = re.compile(r"signal\.signal\(\s*signal\.SIGTERM")
+    installs = [hit.start() for hit in pattern.finditer(source)]
+    starts = [(hit.start(), hit.group(1)) for hit in re.finditer(r"(?m)^def (\w+)\(", source)]
+    handlers = []
+    for position, name in starts:
+        inside = [spot for spot in installs if position < spot]
+        if inside and not any(position < other < min(inside) for other, _ in starts):
+            handlers.append(name)
+    installed = bool(installs)
+    defined = [name for _, name in starts if "sig" in name.lower()]
+
+    said = _the_stop_a_wrapper_says_the_program_makes()
+    assert len(said) == 2, f"only these files still explain the stop: {sorted(said)}"
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    doc_says_it = bool(re.search(r"SIGTERM|docker stop", doc))
+
+    for name, claim in said.items():
+        cited = [word for word in defined if word in claim]
+        assert bool(cited) == installed, (
+            f"{name} {'names ' + '/'.join(cited) if cited else 'names no handler'} for SIGTERM "
+            f"while cli.py {'installs one in ' + handlers[0] if handlers else 'installs none'}")
+        if installed and cited:
+            assert all(word in handlers for word in cited), (
+                f"{name} names {'/'.join(cited)}, which is not the function that installs the "
+                "SIGTERM handler in cli.py")
+        if "HOW-IT-WORKS" in claim:
+            assert doc_says_it, (
+                f"{name} sends the reader to HOW-IT-WORKS for a stop claim that document "
+                "does not make")
+
+
+def test_the_stop_claim_guard_follows_a_handler_that_went_away():
+    """Nothing freezes a handler or its name: a comment counts as current exactly while the
+    function it names is one the code installs a signal handler in. Built from pieces so this
+    file cannot match its own patterns."""
+    def current(comment, defined_names, installs_a_handler):
+        cited = [name for name in defined_names if name in comment]
+        return bool(cited) == installs_a_handler
+
+    keeper = "stop_on_sig" + "term"
+    assert current("the daemon answers the signal via " + keeper, [keeper], True), (
+        "a comment naming the handler that exists was refused")
+    assert not current("no part of muezzin traps the signal", [keeper], True), (
+        "a comment denying the handler read as current while the code installs one")
+    assert current("no part of muezzin traps the signal", [keeper], False), (
+        "the same comment was refused on a program with no handler")
+    assert not current("the daemon answers via " + keeper, [keeper], False), (
+        "a comment promising a handler read as current while none is installed")
