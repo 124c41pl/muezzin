@@ -11,8 +11,10 @@ from __future__ import annotations
 from pathlib import Path
 import dataclasses
 import inspect
+import json
 import re
 import subprocess
+import sys
 
 import yaml
 
@@ -980,3 +982,100 @@ def test_the_token_guard_follows_a_login_moved_into_a_shell_step():
         "the same token handed over in a shell step has to read as fine")
     assert current(action, {"contents": "read"}) is False, (
         "the token without the grant that makes it enough reads as enough")
+
+
+def _the_command_a_commented_service_would_run(text):
+    """The argv of the commented-out `command:` in docker-compose.yml, if it is there.
+
+    The bridge variant is a block of commented YAML, so `yaml.safe_load` never sees it;
+    its continuation lines are joined and read as the JSON flow sequence they are.
+    """
+
+    lines = text.splitlines()
+    start = [i for i, line in enumerate(lines) if line.strip().startswith("#")
+             and "command:" in line]
+    assert len(start) == 1, (
+        f"{len(start)} commented command lines in the compose file, where the locked "
+        "variant is supposed to be exactly one ready-to-uncomment shape")
+    gathered = lines[start[0]].strip().lstrip("#").strip()
+    i = start[0]
+    while not gathered.endswith("]"):
+        i += 1
+        assert i < len(lines) and lines[i].strip().startswith("#"), (
+            "the commented command stops mid-argument, so nobody can uncomment a whole thing")
+        gathered += " " + lines[i].strip().lstrip("#").strip()
+    return json.loads(gathered[len("command:"):].strip())
+
+
+def _a_flag_the_program_lists(flag, help_text):
+    """Whether a `--flag` appears in help output as itself, not as a prefix of another.
+
+    `--allow-host` is a substring of `--allow-hosts`, so a plain containment test lets a
+    renamed flag pass on both sides at once. The end of the token is matched against what
+    argparse can put after it: nothing, a space, or the `=` of a value.
+    """
+
+    return re.search(re.escape(flag) + r"(?![A-Za-z0-9_-])", help_text) is not None
+
+
+def test_the_commented_compose_shape_names_arguments_the_program_takes():
+    """docker-compose.yml:70-71 hands over a commented service whose whole point is that
+    somebody uncomments it; nothing had checked its argv against the program.
+
+    The shape is `command: ["web", "-c", "/app/config/muezzin.yaml", "--port", "8020",
+    "--read-only", "--allow-host", "192.168.0.5"]`, and the comment above it spends two
+    paragraphs on why `--allow-host` is there: behind a published port the browser's Host
+    header names the machine, which is not an address the container knows it has, so the
+    rebinding guard answers 403. That prose makes the line look reviewed.
+
+    Rename or drop one of those flags and the file is still valid YAML, the commented
+    block is still invisible to every YAML parse in this suite, and the only person who
+    finds out is the one who uncomments it: the container exits at once with
+    `unrecognized arguments`, next to a comment that just explained at length why the
+    flag matters. A subcommand that stops existing fails the same way, quietly, for
+    whoever wants a read-only panel on an untrusted network.
+
+    So the argv is read out of the comment, and the program's own `--help` for that
+    subcommand has to know every flag it names.
+    """
+
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    argv = _the_command_a_commented_service_would_run(compose)
+    assert argv and argv[0] not in ("", "-"), (
+        "the commented service carries no command to run")
+    sub = argv[0]
+    flags = [token for token in argv if token.startswith("--")]
+    assert flags, "the commented shape has no flag to pair, so this check is vacuous"
+
+    listing = subprocess.run([sys.executable, "-m", "muezzin", "--help"],
+                             capture_output=True, text=True, cwd=ROOT).stdout
+    assert sub in listing, (
+        f"`muezzin {sub}` is not a subcommand the program lists, so the commented shape "
+        "starts a container that exits at once")
+    help_text = subprocess.run([sys.executable, "-m", "muezzin", sub, "--help"],
+                               capture_output=True, text=True, cwd=ROOT).stdout
+    unknown = [flag for flag in flags if not _a_flag_the_program_lists(flag, help_text)]
+    assert not unknown, (
+        f"the commented compose shape passes {unknown} to `muezzin {sub}`, which does not "
+        "list them: uncommenting it exits with unrecognized arguments while the comment "
+        "above still explains why the flag matters")
+
+
+def test_the_compose_argv_guard_follows_a_flag_the_program_renamed():
+    """A flag renamed in the program and in the commented shape together is a rename,
+    not a broken recipe."""
+
+    def current(argv, help_text):
+        flags = [token for token in argv if token.startswith("--")]
+        return bool(flags) and all(_a_flag_the_program_lists(f, help_text) for f in flags)
+
+    argv = ["web", "-c", "x.yaml", "--port", "8020", "--read-only", "--allow-host", "h"]
+    help_today = "usage: muezzin web [-h] --port PORT --read-only --allow-host HOST"
+    assert current(argv, help_today) is True, (
+        "the shape the compose file ships today was refused")
+    help_renamed = help_today.replace("--allow-host", "--host-allowed")
+    assert current(argv, help_renamed) is False, (
+        "a flag the program no longer takes still reads as runnable")
+    assert current([a.replace("--allow-host", "--host-allowed") for a in argv],
+                   help_renamed) is True, (
+        "the same rename carried through both files has to read as fine")
