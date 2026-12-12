@@ -56,8 +56,86 @@ def test_the_image_ships_no_code_that_is_not_mine():
     material gathered while looking at another program's installer. None of it is
     muezzin's, and none of it may leave this repo inside an image."""
     ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
-    for blocked in (".git/", ".venv/", "research/", "notes/", "tests/", "FINDINGS.md"):
+    for blocked in (".git/", ".venv/", "research/", "notes/", "tests/", "notes/FINDINGS.md"):
         assert blocked in ignore, f".dockerignore does not exclude {blocked}"
+
+
+def _named_paths_in_the_docker_ignore(text):
+    """The .dockerignore lines that name one path, rather than a pattern of names."""
+
+    return [line.strip() for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#") and "*" not in line]
+
+
+def _an_ignore_entry_names_something_here(entry, root=ROOT):
+    """Whether a .dockerignore entry still corresponds to something in this repository.
+
+    A trailing slash makes it a directory pattern, which Docker applies at every depth,
+    so `__pycache__/` counts while the folder is anywhere in the tree. Without the
+    slash the entry names one path at the top of the build context."""
+
+    name = entry.rstrip("/")
+    if (root / name).exists():
+        return True
+    if entry.endswith("/"):
+        return any(directory.name == name and ".venv" not in directory.parts
+                   for directory in root.rglob(name))
+    return False
+
+
+def test_every_path_the_docker_ignore_names_is_still_a_path_here():
+    """.dockerignore:1-4 says what it is for: "version control, the virtualenv, the
+    tests, and the private notes and working material in this directory", and it names
+    the working material path by path. The list is the only record of what the image is
+    refusing to carry, so an entry outlives the folder it was written for and still
+    reads as a decision somebody made.
+
+    Four of these entries named folders this repository no longer has - `tools/`,
+    `extracted/`, `extracted2/`, `issdir/` - and `FINDINGS.md` names a file that now
+    lives under `notes/`, which is excluded a line above it. Nothing notices: a pattern
+    for a folder that is not there excludes nothing, and the person reading the file
+    learns that unpacked binaries were dealt with when the folder that held them is
+    gone. Meanwhile the entry that would exclude the *next* such folder is the dead one
+    with the old name.
+
+    Patterns with a wildcard are left alone: `*.exe` and `__pycache__/` guard against a
+    thing that may appear, which is a different claim from naming a folder that exists.
+    """
+
+    ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    named = _named_paths_in_the_docker_ignore(ignore)
+    assert len(named) >= 10, f"only {named} paths are named by name in .dockerignore"
+    missing = [entry for entry in named if not _an_ignore_entry_names_something_here(entry)]
+    assert not missing, (
+        f".dockerignore excludes {missing}, which this repository no longer holds: the "
+        "line excludes nothing, and the file still reads as though that material is "
+        "here and has been kept out of the image")
+
+
+def test_the_docker_ignore_guard_follows_a_folder_that_was_renamed(tmp_path):
+    """A working folder renamed on disk and in .dockerignore in the same pass is a
+    rename; the list is paired to the directory, not pinned to one name."""
+
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "research").mkdir()
+    (tmp_path / "src" / "__pycache__").mkdir(parents=True)
+
+    def stale(entries, root):
+        return [entry for entry in entries if not _an_ignore_entry_names_something_here(
+            entry, root)]
+
+    shipped = ["notes/", "research/", "tests/", "__pycache__/"]
+    assert stale(shipped, tmp_path) == ["tests/"], (
+        f"the reading does not match this checkout: {stale(shipped, tmp_path)}")
+
+    (tmp_path / "notes").rename(tmp_path / "fieldnotes")
+    assert sorted(stale(shipped, tmp_path)) == ["notes/", "tests/"], (
+        "a folder renamed on disk leaves the entry naming nothing, and nothing notices")
+
+    renamed = [entry if entry != "notes/" else "fieldnotes/" for entry in shipped]
+    (tmp_path / "tests").mkdir()
+    assert stale(renamed, tmp_path) == [], (
+        "the same rename carried through the folder and the file has to read as fine")
 
 
 def test_the_compose_file_parses_and_keeps_what_discovery_needs():

@@ -1,21 +1,19 @@
 # What the image does not need: version control, the virtualenv, the tests, and
 # the private notes and working material in this directory. None of that is
-# muezzin's to ship — the notes and unpacked binaries describe someone else's
-# proprietary program, and an image carrying a binary someone else owns is not
-# MIT's to redistribute.
+# muezzin's to ship — the notes and the probing material beside them describe
+# someone else's proprietary program, and an image carrying a binary someone
+# else owns is not MIT's to redistribute. Anything named here by name has to be
+# a path this repository actually has; a pattern for a folder that is gone
+# excludes nothing and reads as a decision that was already made.
 .git/
 .gitignore
 .venv/
 out/
 research/
 notes/
+notes/FINDINGS.md
 tests/
-tools/
-extracted/
-extracted2/
-issdir/
 *.exe
-FINDINGS.md
 __pycache__/
 *.pyc
 .pytest_cache/
