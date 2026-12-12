@@ -29,8 +29,6 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-# microphone / loopback capture and non-Windows playback experiments
-audio = ["PyAudioWPatch>=0.2.12"]
 # test-only: an independent implementation used purely as a cross-check oracle,
 # plus the linter the CI job runs. Pinned loosely on purpose: the rule set is
 # written out under [tool.ruff.lint] below, so a newer ruff cannot quietly widen

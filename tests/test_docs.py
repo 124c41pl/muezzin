@@ -2309,3 +2309,81 @@ def test_the_pointer_guard_follows_a_file_its_pointers_moved_past():
         "a pointer past the end of the file read as fine")
     assert not current([("c.py", 4)], {"b.py": moved}), (
         "a pointer at a file that no longer has that name read as fine")
+
+
+# The places a person, or a job, is told to install an extra. A group no sentence
+# names and no module imports is not an option on offer; it is a leftover.
+EXTRA_READERS = DOCS + [".github/workflows/ci.yml", ".github/workflows/image.yml",
+                        "packaging/README.md", "packaging/windows-service/README.md"]
+
+
+def _the_extras_pyproject_offers() -> dict:
+    """Each `[project.optional-dependencies]` group, as {name: [requirements]}."""
+    import tomllib
+
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    return {name: list(reqs) for name, reqs in project.get("optional-dependencies", {}).items()}
+
+
+def _the_extras_the_repository_names() -> dict:
+    """Each `.[name]` spelling these files install, as {name: [where, ...]}."""
+
+    found: dict = {}
+    for name in EXTRA_READERS:
+        path = REPO / name
+        if not path.exists():
+            continue
+        for line, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for match in re.finditer(r"\.\[([a-z][a-z0-9-]*)\]", text):
+                found.setdefault(match.group(1), []).append(f"{name}:{line}")
+    return found
+
+
+def test_every_extra_the_package_offers_is_one_somebody_is_told_to_install():
+    """`pip install -e .[dev]` is the only way an optional group reaches a person, and
+    pyproject is the only place the groups are defined. The two lists have to agree.
+
+    `audio = ["PyAudioWPatch>=0.2.12"]` was defined with a comment about "microphone /
+    loopback capture and non-Windows playback experiments", and nothing else in this
+    repository mentioned it: no document tells anyone to install it, CI installs `.[dev]`
+    alone, and no module under `src/muezzin` imports it - `localplay.py` asks for sound
+    with ctypes, subprocess and shutil. So the offer advertised a feature the program
+    does not have, and anyone who took it installed a package muezzin never loads, while
+    the licence table in THIRD-PARTY.md - paired to the base dependencies by the test
+    above - never had to name what that extra pulled in.
+
+    A group that is named but not offered is the other half: a README line telling
+    people to install `.[sound]` promises something `pip` refuses to give them."""
+
+    offered = _the_extras_pyproject_offers()
+    named = _the_extras_the_repository_names()
+    assert offered, "pyproject.toml declares no optional groups at all"
+    assert named, (
+        f"no file among {EXTRA_READERS} spells an installable extra as `.[name]`, so the "
+        "half of this pairing that says what a person is offered has stopped being read")
+    unclaimed = sorted(set(offered) - set(named))
+    assert not unclaimed, (
+        f"pyproject offers {unclaimed}, which no document or workflow here ever tells a "
+        "person to install and no module imports: an extra nobody is pointed at is a "
+        "promise about a feature this program does not ship")
+    missing = sorted(set(named) - set(offered))
+    assert not missing, (
+        f"the repository tells people to install {missing}, which pyproject does not offer")
+
+
+def test_the_extra_guard_follows_a_group_that_was_renamed():
+    """An extra renamed in pyproject and in the sentence that recommends it is a rename,
+    not a dangling offer; the guard pairs the two lists, it does not freeze the names."""
+
+    def verdict(offered, named):
+        return sorted(set(offered) - set(named)), sorted(set(named) - set(offered))
+
+    assert verdict({"dev": [], "audio": []}, {"dev": []}) == (["audio"], []), (
+        "an offered group nobody names read as fine")
+    assert verdict({"capture": []}, {"dev": []}) == (["capture"], ["dev"]), (
+        "a group renamed in pyproject alone read as fine")
+    assert verdict({"capture": []}, {"capture": []}) == ([], []), (
+        "the same rename carried through the package and the sentence has to read as fine")
+    assert verdict({"dev": [], "capture": []}, {"dev": [], "capture": []}) == ([], []), (
+        "a new extra that is documented too was refused: this pairs the lists, it does "
+        "not cap how many groups may exist")
