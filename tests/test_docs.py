@@ -1813,3 +1813,104 @@ def test_the_container_command_guard_follows_a_renamed_flag():
         "a command the parser does not build read as fine")
     assert accepts(["daemon", "--web", "8123"], {"daemon": {"--web"}}), (
         "a shorter command line on the same command was refused")
+
+
+def _the_commands_this_repository_ships() -> list:
+    """The muezzin command lines that start the program on somebody else's machine without
+    anyone reading them: the image's CMD and the service definition's <startarguments>."""
+    import json
+    import xml.etree.ElementTree as ET
+
+    found = []
+    docker = (REPO / "Dockerfile").read_text(encoding="utf-8")
+    launched = re.search(r"(?m)^CMD (\[.*\])$", docker)
+    if launched:
+        found.append(("Dockerfile CMD", json.loads(launched.group(1))))
+    definition = ET.fromstring(
+        (REPO / "packaging" / "windows-service" / "muezzin-service.xml").read_text(
+            encoding="utf-8")).find("startarguments")
+    if definition is not None and (definition.text or "").strip():
+        pairs = re.findall(r'"([^"]*)"|(\S+)', definition.text.strip())
+        found.append(("startarguments",
+                      [part for pair in pairs for part in pair if part]))
+    return found
+
+
+def _the_profile_each_setup_says_it_wrote() -> dict:
+    """Where each platform's own setup puts the profile, read off that setup: the container
+    entrypoint writes the starter it then starts against, and install.ps1 builds the folder
+    it lays the profile into out of two pieces."""
+    entrypoint = (REPO / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    written = re.search(r"(?m)^CONFIG=(\S+)$", entrypoint)
+    installer = (REPO / "packaging" / "windows-service" / "install.ps1").read_text(
+        encoding="utf-8-sig")
+    folder = re.search(r'\$data = Join-Path \$env:ProgramData "([^"]+)"', installer)
+    leaf = re.search(r'\$configPath = Join-Path \$data "([^"]+)"', installer)
+    out = {}
+    if written:
+        out["Dockerfile CMD"] = written.group(1)
+    if folder and leaf:
+        out["startarguments"] = "%ProgramData%\\" + folder.group(1) + "\\" + leaf.group(1)
+    return out
+
+
+def test_the_commands_this_repository_ships_start_a_command_the_parser_builds():
+    """Two command lines decide how muezzin runs on machines nobody here is sitting at: the
+    image's CMD, used when a container starts without one, and the Windows service
+    definition's <startarguments>. Neither is typed by a reader and neither sits in a fence,
+    so the guards over documents never reach them. Measured on 2026-12-12 both name `daemon`
+    and both carry only flags it answers to, so this lands a pairing.
+
+    The other half is the profile each one points at. The entrypoint tests for a file at one
+    path, writes a starter there, then execs the daemon the CMD names; install.ps1 builds the
+    path from two pieces while the service definition hands WinSW a spelled-out one. If those
+    spellings part, the container writes a starter the daemon never reads and comes up on a
+    usage error, or the service starts against a profile no install ever created - and the
+    message blames a missing file rather than the drift."""
+    declared = _flags_the_parser_declares()
+    shipped = _the_commands_this_repository_ships()
+    assert len(shipped) == 2, f"only these shipped commands read back: {shipped}"
+    written = _the_profile_each_setup_says_it_wrote()
+    assert set(written) == {where for where, _ in shipped}, (
+        "a setup stopped naming the profile it writes, so its path cannot be checked")
+
+    for where, args in shipped:
+        assert args, f"{where} is empty, so nothing starts there"
+        assert args[0] in declared, (
+            f"{where} runs {args[0]!r}, which the parser does not build: whatever starts it "
+            "gets a usage error, an exited service or a restarting container")
+        own = declared[args[0]]
+        stray = [a for a in args[1:] if a.startswith("-") and a not in own]
+        assert not stray, (
+            f"{where} carries {stray}, which {args[0]} does not answer to, and argparse "
+            "refuses a flag it has not attached to the command typed")
+        assert "-c" in args, (
+            f"{where} names no profile with -c, so it reads whatever the working directory "
+            "happens to hold")
+        path = args[args.index("-c") + 1]
+        assert path == written[where], (
+            f"{where} reads its profile at {path!r} while the setup writes it at "
+            f"{written[where]!r}: the starter lands where the daemon will not look")
+
+
+def test_the_shipped_command_guard_follows_a_moved_profile_path():
+    """Nothing here freezes a path or a flag. A shipped command pointing at the folder its
+    own setup moved to is accepted, and one still dialling the old place is refused. Built
+    from pieces so this file cannot match its own patterns."""
+    def agrees(command_path, written_path, args, declared):
+        own = declared.get(args[0], set())
+        return (args[0] in declared
+                and all(a in own for a in args[1:] if a.startswith("-"))
+                and args[args.index("-c") + 1] == command_path == written_path)
+
+    parser = {"daemon": {"-c", "--w" + "eb"}}
+    line = ["daemon", "-c", "/app/conf" + "ig/muezzin.yaml", "--w" + "eb"]
+    assert agrees("/app/conf" + "ig/muezzin.yaml", "/app/conf" + "ig/muezzin.yaml",
+                  line, parser), "a command and a setup naming the same place were refused"
+    assert not agrees("/app/conf" + "ig/muezzin.yaml", "/srv/conf" + "ig/muezzin.yaml",
+                      line, parser), (
+        "the command still dialling the old folder passed a setup that moved it")
+    assert not agrees("/app/conf" + "ig/muezzin.yaml", "/app/conf" + "ig/muezzin.yaml",
+                      ["daemon", "-c", "/app/conf" + "ig/muezzin.yaml", "--we" + "b"],
+                      {"daemon": {"-c"}}), (
+        "a flag the command's own subcommand does not build read as fine")
