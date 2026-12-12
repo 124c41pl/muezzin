@@ -2599,6 +2599,13 @@ def test_the_restart_ladder_a_tester_is_told_to_expect_is_the_one_registered():
 
 
 
+def _the_rules_the_setup_installer_opens() -> set[str]:
+    """The firewall rules `muezzin-setup.iss` creates, by display name."""
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    return set(re.findall(r'add rule name=""([^"]+)""', setup))
+
+
 def _the_ports_the_manual_install_opens() -> dict:
     """The ports install.ps1 opens through the firewall, read out of the loop that opens
     them, and the words it uses for each one."""
@@ -2616,34 +2623,47 @@ def test_what_the_manual_install_tells_a_person_to_dial_is_the_port_it_opened():
     as though it matched. What the loop's numbers should be in the first place - the ports a
     daemon nobody tells stands on - is pinned by the test that joins the service definition,
     the firewall rules and the Start Menu entry; this one only joins the halves of this file.
+
+    The rule names used to be typed out here as `muezzin panel` and `muezzin media`, which
+    froze the wording: renaming the rules in both installers and in SECURITY.md together - a
+    housekeeping edit that changes nothing about what is open - failed the suite and made the
+    next person edit a test. So the names are paired instead: install.ps1 has to open the
+    rules the setup installer opens, and which of them is the page comes from the comment
+    that explains them, not from a name remembered here.
     """
     install = (PACKAGING / "install.ps1").read_text(encoding="utf-8-sig")
     opened = _the_ports_the_manual_install_opens()
     assert opened, "install.ps1 no longer spells out the rules it puts up"
-    assert set(opened) == {"muezzin panel", "muezzin media"}, (
-        f"the manual install opens {sorted(opened)}, which is not the pair the documents "
-        "describe")
+    created = _the_rules_the_setup_installer_opens()
+    assert created, "the setup installer no longer opens anything through the firewall"
+    assert set(opened) == created, (
+        f"the manual install opens {' and '.join(sorted(opened))}, while the setup installer "
+        f"opens {' and '.join(sorted(created))}: the two installers are meant to leave the "
+        "same machine, and SECURITY.md describes one list of names")
 
     dialled = re.findall(r"http://\$\{lan\}:(\d+)", install)
     assert dialled, (
         "install.ps1 no longer prints an address to try from another device, which is the "
         "only thing that tells whoever installed it what to type on a phone"
     )
-    assert set(dialled) == {str(opened["muezzin panel"])}, (
-        f"the install tells a person to dial {sorted(set(dialled))}, and opened the page's "
-        f"rule on {opened['muezzin panel']}")
 
     spelled = re.findall(r"(\d{4}) is the page, (\d{4}) the clip", install)
     assert spelled, (
         "the comment above the firewall loop stopped naming which port is which, which is "
         "the only place the two rules are explained to a reader"
     )
-    for page_figure, clip_figure in spelled:
-        assert (int(page_figure), int(clip_figure)) == (
-            opened["muezzin panel"], opened["muezzin media"]), (
-            f"the comment above the loop says {page_figure} is the page and {clip_figure} "
-            f"the clip, while the loop opens {opened['muezzin panel']} and "
-            f"{opened['muezzin media']}")
+    pages = {int(page) for page, _ in spelled}
+    clips = {int(clip) for _, clip in spelled}
+    assert len(pages) == 1 and len(clips) == 1, (
+        f"the comment calls {sorted(pages)} the page and {sorted(clips)} the clip, which is "
+        "more than one answer to which rule is which")
+    page, clip = pages.pop(), clips.pop()
+    assert {page, clip} == set(opened.values()), (
+        f"the comment above the loop says {page} is the page and {clip} the clip, while the "
+        f"loop opens {sorted(opened.values())}")
+    assert set(dialled) == {str(page)}, (
+        f"the install tells a person to dial {sorted(set(dialled))}, while the rule the "
+        f"comment calls the page is open on {page}")
 
 
 def test_the_dialled_address_guard_follows_a_port_the_install_moved():
@@ -2661,3 +2681,26 @@ def test_the_dialled_address_guard_follows_a_port_the_install_moved():
         "the moved address carried through the comment was refused")
     assert not agrees(8090, "80" + "90", "80" + "20"), (
         "a comment left on the old number read as current")
+
+
+def test_the_two_installer_guards_follow_rules_the_project_renamed():
+    """The rule names are paired between the installers, not frozen at today's spelling: a
+    pair renamed in both files in one edit is a decision about wording, not a broken install.
+
+    Built from pieces so this file cannot match the patterns it reads.
+    """
+
+    def agrees(manual, setup):
+        return bool(setup) and set(manual) == setup
+
+    panel, media = "muezzin " + "panel", "muezzin " + "media"
+    assert agrees([panel, media], {panel, media}), (
+        "the pair the two installers open today was refused")
+    assert not agrees([panel], {panel, media}), (
+        "the manual install opening one rule while the setup installer opens two reads "
+        "as the same machine")
+    moved_panel, moved_media = "muezzin " + "page", "muezzin " + "clip"
+    assert not agrees([moved_panel, moved_media], {panel, media}), (
+        "names changed in one installer only still reads as matched")
+    assert agrees([moved_panel, moved_media], {moved_panel, moved_media}), (
+        "the same rename carried through both installers has to read as fine")
