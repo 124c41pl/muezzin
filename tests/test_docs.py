@@ -2635,3 +2635,64 @@ def test_the_extra_guard_follows_a_group_that_was_renamed():
     assert verdict({"dev": [], "capture": []}, {"dev": [], "capture": []}) == ([], []), (
         "a new extra that is documented too was refused: this pairs the lists, it does "
         "not cap how many groups may exist")
+
+
+def _the_accuracy_figures_the_document_prints():
+    """The two worst-deviation figures HOW-IT-WORKS states, in the order it states them."""
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    return re.findall(r"Worst deviation \*\*([\d.]+) minutes?\*\*", doc)
+
+
+def test_the_accuracy_figures_the_document_prints_are_measured_here():
+    """HOW-IT-WORKS claims the calculation is accurate, and says so with two numbers: the
+    worst deviation against the independent oracle, and the worst deviation against the
+    published timetables. Both are what running `tests/crosscheck.py` prints, and nothing
+    compared the sentence to that run. A case added there, or a date in one moved, changes
+    both figures, and the page goes on promising a deviation nobody can reproduce - while
+    the suite stays green, because it never asks what the crosscheck answers now.
+
+    So the guard runs the same script and re-reads the same sentence. It pairs them, and it
+    reads the count of oracle combinations in that sentence the same way."""
+
+    import crosscheck
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    quoted = _the_accuracy_figures_the_document_prints()
+    assert len(quoted) == 2, (
+        f"the accuracy section quotes {len(quoted)} worst-deviation figures, not the two "
+        "this guard reads: an oracle figure and a published-timetable figure")
+    measured = [round(crosscheck.worst, 1), round(crosscheck.pub_worst, 1)]
+    stale = [f"the document says {q} minutes where the crosscheck measures {m}"
+             for q, m in zip(quoted, measured) if float(q) != m]
+
+    said = re.search(r"over\s+(\w+)\s+method\s*/\s*asr-shadow\s*/\s*date\s+combinations", doc)
+    assert said, (
+        "the accuracy section no longer says how many oracle combinations it ran, and this "
+        "guard is what keeps that count equal to the cases crosscheck.py actually walks")
+    words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+    assert said.group(1) in words, f"the section counts combinations as {said.group(1)!r}"
+    if words[said.group(1)] != len(crosscheck.ORACLE_CASES):
+        stale.append(f"the document says {said.group(1)} oracle combinations and "
+                     f"crosscheck.py walks {len(crosscheck.ORACLE_CASES)}")
+    assert not stale, "; ".join(stale)
+
+
+def test_the_accuracy_figure_guard_follows_a_case_that_moved():
+    """The guard does not hold 2.1 or 1.7 in place. A crosscheck case moved, with the two
+    figures in the document rewritten to what it measures now, reads as consistent to it.
+    Built from pieces so this file cannot match its own patterns."""
+
+    def verdict(quoted, measured, cases_said, cases_walked):
+        bad = [f"{q} vs {m}" for q, m in zip(quoted, measured) if float(q) != m]
+        if cases_said != cases_walked:
+            bad.append("combination count")
+        return bad
+
+    assert verdict(["2.1", "1.7"], [2.2, 1.7], 4, 4), "a moved oracle figure read as fine"
+    assert verdict(["2.1", "1.7"], [2.1, 1.9], 4, 4), "a moved published figure read as fine"
+    assert verdict(["2.1", "1.7"], [2.1, 1.7], 4, 5), "an added case read as fine"
+    moved = "2." + "2", "1." + "9"
+    assert not verdict(list(moved), [2.2, 1.9], 5, 5), (
+        "a case moved in crosscheck and restated in the document was refused: the guard "
+        "pairs the sentence with the run, it does not freeze either figure")
