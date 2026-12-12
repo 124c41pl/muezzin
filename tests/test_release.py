@@ -3193,3 +3193,69 @@ def test_the_palette_note_guard_follows_a_colour_the_panel_moved():
         "the same panel move carried into the icon's colour is a change, and has to pass"
     assert verdict(moved, "#0a1310", "under", "--bg") == [], \
         "the same panel move carried into what the note claims is a change, and has to pass"
+
+
+def _the_winsw_build_grabs_and_the_versions_the_prose_names():
+    """(the version `build.ps1` downloads by, and every version a nearby sentence names as the
+    wrapper's, as `major.minor` with the file and line it came from)."""
+
+    build = (PACKAGING / "build.ps1").read_text(encoding="utf-8-sig")
+    grabbed = re.findall(r"releases/download/v(\d+\.\d+(?:\.\d+)?)/WinSW", build)
+    assert len(grabbed) == 1, (
+        f"build.ps1 names {grabbed} as the WinSW release it downloads, and this test reads "
+        "one pinned URL")
+
+    named = []
+    for name in ("README.md", "muezzin-service.xml", "muezzin-setup.iss"):
+        text = (PACKAGING / name).read_text(encoding="utf-8-sig")
+        for hit in re.finditer(r"(?<![\d:.])v?(\d+\.\d+(?:\.\d+)?)(?![\d])", text):
+            around = text[max(0, hit.start() - 120):hit.end() + 120]
+            if "WinSW" not in around and "wrapper" not in around:
+                continue
+            named.append((".".join(hit.group(1).split(".")[:2]), name,
+                          text[:hit.start()].count("\n") + 1))
+    assert len(named) >= 5, (
+        f"only {named} name a wrapper version now: this test stopped reading the prose")
+    return grabbed[0], named
+
+
+def test_the_wrapper_version_the_prose_blames_is_the_one_the_build_downloads():
+    """`build.ps1:103` fetches `releases/download/v2.12.0/WinSW-x64.exe`, and nine sentences
+    across three files reason from that number: `muezzin-service.xml:47` "expanded by WinSW,
+    not by cmd.exe: the v2.12" line, :68 "the 2.12 wrapper", :106 "WinSW 2.12 documents the
+    failure actions as repeatable", :137 "WinSW 2.12's own config page spells…",
+    muezzin-setup.iss:417 "WinSW 2.12's own spelling, from the config docs for the version
+    build.ps1 pins", :464 "The only way to set an account in WinSW 2.12 is the config file",
+    :1199 "the 2.12 wrapper's own help was run here", and `README.md:66` "WinSW is pinned to
+    v2.12.0" with :291 "reading the pinned v2.12.0 rather than by trusting a memory".
+
+    Measured on 2026-12-13 every one of them is 2.12, matching the URL. Nothing pinned any of
+    it, and each is a claim about behaviour, not decoration: the setup script's decision not to
+    call `user`, the XML's decision to write the account into the definition, and the note that
+    the `releases/latest` URL 404s all rest on which release was watched. A pin bumped to a new
+    release in build.ps1 alone leaves eight sentences certifying what a version nobody ran here
+    does. So the number in the URL and the number in the prose have to be the same release."""
+
+    pinned, named = _the_winsw_build_grabs_and_the_versions_the_prose_names()
+    want = ".".join(pinned.split(".")[:2])
+    wrong = [f"{name}:{line} says {said}" for said, name, line in named if said != want]
+    assert not wrong, (
+        f"build.ps1 downloads WinSW {pinned} while the prose names {want}: " + "; ".join(wrong))
+
+
+def test_the_winsw_version_guard_follows_a_pin_moved_in_build_ps1():
+    """Pairing, not a frozen 2.12: a pin moved in the script alone reads wrong, and the same
+    pin with the sentences carried along with it reads as one change. Built from literal
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(pinned, sentences):
+        want = ".".join(pinned.split(".")[:2])
+        return [s for s in sentences if s != want]
+
+    shipped = ["2" + ".12"] * 3
+    assert verdict("2.12.0", shipped) == [], "the script and the prose as shipped were refused"
+    assert verdict("2" + ".13.0", shipped) == ["2.12"] * 3, (
+        "a pin moved in build.ps1 while every sentence still blames 2.12 has to read wrong")
+    moved = ["2" + ".13"] * 3
+    assert verdict("2.13.0", moved) == [], \
+        "the same pin with the sentences carried onto it is a change, and it has to pass"
