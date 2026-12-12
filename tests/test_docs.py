@@ -2115,3 +2115,100 @@ def test_the_licence_table_guard_follows_a_version_the_project_moved():
         "make the table a frozen number rather than a record")
     assert not current({package: older}, {package: older}, deps + ["zeroconf>=0.130"]), (
         "a runtime dependency with no licence row read as complete")
+
+
+ENDPOINT_DOCS = ["README.md", "SECURITY.md", "config/README.md", "docs/HOW-IT-WORKS.md",
+                 "packaging/windows-service/README.md"]
+
+
+def _the_routes_the_panel_answers() -> dict[str, set[str]]:
+    """Every /api path the web panel dispatches, sorted by which handler holds it.
+
+    The two handlers are the only verbs this server implements, so a route's verb is
+    decided by which function its `self.path` comparison sits inside.
+    """
+    source = (REPO / "src" / "muezzin" / "web.py").read_text(encoding="utf-8")
+    marks = [(m.group(1).lower(), m.start()) for m in
+             re.finditer(r"\n    def do_(GET|POST)\(self\)", source)]
+    assert marks, "the panel no longer dispatches a GET or POST handler at all"
+    answers: dict[str, set[str]] = {}
+    for index, (verb, start) in enumerate(marks):
+        end = marks[index + 1][1] if index + 1 < len(marks) else len(source)
+        block = source[start:end]
+        answers[verb] = {m.group(1) for m in
+                         re.finditer(r'self\.path\s*(?:==|\.startswith\()\s*"'
+                                     r'(/api/[a-z_/]+)"', block)}
+        assert answers[verb], f"the {verb.upper()} handler dispatches no /api route"
+    return answers
+
+
+def _the_routes_the_documents_name() -> list[tuple[str, str, str]]:
+    """(file, verb-or-empty, path) for every /api endpoint a document writes down."""
+    named: list[tuple[str, str, str]] = []
+    for rel in ENDPOINT_DOCS:
+        text = (REPO / rel).read_text(encoding="utf-8-sig")
+        for line in text.splitlines():
+            for spelled, path in re.findall(r"\b(GET|POST)\s+(/api/[a-z_/]+)", line):
+                named.append((rel, spelled.lower(), path))
+            for path in re.findall(r"(?<!\w)/api/[a-z_/]+", line):
+                if not re.search(rf"(GET|POST)\s+{re.escape(path)}\b", line):
+                    named.append((rel, "", path))
+    return named
+
+
+def test_the_endpoints_the_documents_name_are_the_ones_the_panel_answers():
+    r"""Eight documents write down what to dial at the page, and nothing joined them to the
+    dispatcher that answers.
+
+    docs/HOW-IT-WORKS.md:151 says the page records a setting through `POST /api/audio`,
+    :167 that a Cast device pulls the clip with `GET /api/clip`, :231 that adding a box is
+    `POST /api/box/add`, :634-645 that the library is edited through `POST
+    /api/library/hold`, `insert` and `delete`; packaging/windows-service/README.md:59 reads
+    a build number out of `/api/state`. web.py:2642 and :2715 hold the two handlers, and
+    inside them the route is whichever string `self.path` is compared against.
+
+    Nothing in this file had ever read one of those paths out of either side. Drop a route
+    or move it from the POST handler to the GET one and every document keeps telling a
+    person to send a request that comes back 404, or a form body the GET handler never
+    parses, and the sentence that explains how the page works becomes a description of a
+    server that does not exist. A 404 in the panel's log is the only symptom, with no line
+    naming the document that caused it.
+
+    The verb is part of the claim, which is why this reads the handler a comparison sits in
+    rather than just the path. And it stays a pairing: renaming a route in web.py and in
+    every document that names it keeps it, and a route the documents never mention is fine,
+    because not every endpoint is worth a paragraph."""
+    answers = _the_routes_the_panel_answers()
+    named = _the_routes_the_documents_name()
+    assert named, "no document names an /api endpoint, so this pairing would prove nothing"
+    everywhere = set().union(*answers.values())
+    unknown = sorted({(rel, path) for rel, verb, path in named if path not in everywhere})
+    assert not unknown, (
+        f"documents name endpoints the panel does not dispatch: {unknown}; it answers "
+        f"{sorted(everywhere)}")
+    misplaced = sorted({(rel, verb.upper(), path) for rel, verb, path in named
+                        if verb and path in everywhere and path not in answers[verb]})
+    assert not misplaced, (
+        f"documents send a verb the route is not dispatched under: {misplaced}; "
+        f"GET holds {sorted(answers['get'])} and POST {sorted(answers['post'])}")
+
+
+def test_the_endpoint_guard_follows_a_route_the_panel_renamed():
+    """A route renamed in the code and in every document that names it is a rename."""
+
+    def current(named, answers):
+        everywhere = set().union(*answers.values())
+        for _rel, verb, path in named:
+            if path not in everywhere:
+                return False
+            if verb and path not in answers[verb]:
+                return False
+        return True
+
+    library = "/api/library/" + "hold"
+    state = "/api/" + "state"
+    answers = {"get": {state}, "post": {library}}
+    named = [("a", "post", library), ("b", "get", state), ("c", "", state)]
+    assert current(named, answers), "documents agreeing with the dispatcher were refused"
+    assert not current(named, {"get": {state}, "post": set()}), (
+        "a route that left the dispatcher altogether read as still documented")
