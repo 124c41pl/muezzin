@@ -1703,3 +1703,96 @@ def test_a_debt_that_names_no_way_back_to_its_speaker_says_so_and_clears(tmp_pat
     backends.keep_left_promises()
     assert "only a person can put its level back" in caplog.text
     assert backends.LEVELS.leftovers() == {}, "a debt no machine can pay must not ask forever"
+
+
+# ---- the one name that decides whether a scan finds anything at all -------------
+
+
+def _the_listener_browse_service_hands_zeroconf():
+    """The listener class `browse_service` builds, read out of backends.py: the base it
+    claims to extend, the methods it defines, and the one that records a speaker."""
+
+    import ast
+
+    source = (Path(__file__).resolve().parents[1] / "src" / "muezzin"
+              / "backends.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    fn = next((node for node in tree.body
+               if isinstance(node, ast.FunctionDef) and node.name == "browse_service"), None)
+    assert fn, ("backends.py no longer defines browse_service as a top-level function, so "
+                "there is no listener here to pair with zeroconf")
+    cls = next((node for node in ast.walk(fn) if isinstance(node, ast.ClassDef)), None)
+    assert cls, "browse_service no longer builds a listener class of its own"
+
+    def spelled(node):
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        return ast.unparse(node)
+
+    bases = [spelled(b) for b in cls.bases]
+    defined = [node.name for node in cls.body if isinstance(node, ast.FunctionDef)]
+    records = [node.name for node in cls.body
+               if isinstance(node, ast.FunctionDef)
+               and "self.found" in ast.unparse(node) and "append" in ast.unparse(node)]
+    return bases, defined, records
+
+
+def test_the_listener_methods_are_the_names_zeroconf_calls():
+    """A speaker scan is one name wide. `browse_service` builds a listener and hands it to
+    zeroconf's ServiceBrowser, and the library reaches into it by name: it calls whatever
+    `add_service` is, and nothing else. That is not a call site anywhere in this repository,
+    so an editor cannot see it, and grep finds one definition with no user.
+
+    Measured: rename that one method - or typo it, or leave it spelled for an older
+    zeroconf - and there is no exception, no error in the log, no failed test. The listener
+    simply never fills `self.found`, `browse_service` returns [], and `muezzin devices`
+    reports an empty room: no cast speaker, no lan_box discovery, no peer for the panel to
+    add. The suite stays green because every discovery test here stubs find_cast, and the
+    real browse only ever runs on a LAN.
+
+    So the pair is read from both sides: the class backends.py builds, and the hooks the
+    installed zeroconf actually declares. A rename carried through both stays green; only
+    one half moving is what this catches."""
+
+    from zeroconf import ServiceListener
+
+    bases, defined, records = _the_listener_browse_service_hands_zeroconf()
+    assert "ServiceListener" in bases, (
+        f"the scan listener now extends {bases}, so zeroconf has no reason to call "
+        "anything on it")
+    hooks = {name for name in dir(ServiceListener) if not name.startswith("_")}
+    assert hooks, "the installed zeroconf declares no listener hooks at all"
+    unheard = sorted(name for name in defined
+                     if not name.startswith("__") and name not in hooks)
+    assert not unheard, (
+        f"the scan listener defines {unheard}, which is not one of the hooks zeroconf "
+        f"calls ({sorted(hooks)}): the browser has no reason to reach into it, so a scan "
+        "finds nothing and says nothing")
+    assert len(records) == 1, (
+        f"{len(records)} methods fill the scan's results list, so this test cannot name "
+        "the one hook a speaker arrives through")
+    assert records[0] in hooks, (
+        f"the method that records a speaker is called {records[0]!r}, which zeroconf never "
+        "calls: every scan would return an empty list with no error to read")
+
+
+def test_the_scan_listener_guard_follows_a_hook_zeroconf_renamed():
+    """Pairing, not a frozen spelling: a hook renamed in zeroconf and in the listener
+    together reads as fine to this guard, while one half moved reads as a silent empty scan."""
+
+    def verdict(defined, hooks):
+        return sorted(name for name in defined
+                      if not name.startswith("__") and name not in hooks)
+
+    today = ["__init__", "add_service", "remove_service", "update_service"]
+    hooks_today = {"add_service", "remove_service", "update_service"}
+    assert verdict(today, hooks_today) == [], (
+        "the listener backends.py builds today was refused")
+    assert verdict([n.replace("add_", "announce_") for n in today], hooks_today) == \
+        ["announce_service"], (
+        "a hook renamed only in this repository still reads as a working scan")
+    moved = {h.replace("add_", "announce_") for h in hooks_today}
+    assert verdict([n.replace("add_", "announce_") for n in today], moved) == [], (
+        "the same rename carried through the library and the listener has to read as fine")
