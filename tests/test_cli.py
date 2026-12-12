@@ -826,3 +826,88 @@ def test_the_asr_word_guard_follows_a_moved_shadow_ratio():
     assert set(re.findall(r"asr_shadow == ([\d.]+)", behind)) != {"7.5"}, (
         "a door still spelling the old ratio read as moved")
 
+
+
+def _what_the_starter_has(starter: str):
+    """(location lines, commented output lines, event entries) counted off the starter text."""
+
+    def under(name: str):
+        lines = starter.splitlines()
+        start = next((i for i, ln in enumerate(lines) if ln.rstrip() == f"{name}:"), None)
+        assert start is not None, f"the starter has no `{name}:` block to count"
+        body = []
+        for line in lines[start + 1:]:
+            if line.strip() and not line[:1].isspace() and not line.lstrip().startswith("-"):
+                break
+            body.append(line)
+        return body
+
+    location = [ln for ln in under("location") if ln.strip() and not ln.lstrip().startswith("#")]
+    commented = []
+    for line in under("outputs"):
+        if not line.strip():
+            break          # the commented entry is one block; the prose after it is another
+        if line.lstrip().startswith("#"):
+            commented.append(line)
+    events = [ln for ln in under("events") if ln.lstrip().startswith("- name:")]
+    return len(location), len(commented), len(events)
+
+
+def test_the_starter_counts_what_a_person_would_count_in_it():
+    """`muezzin init` hands this text over, and three of its sentences count the text:
+    cli.py:82 says "the three lines under `location`", :116 tells a reader to delete the
+    `# ` marks on "the four lines below" before naming a speaker by hand, and :128-130 says
+    none of "these five" name a recording and that naming files would "hand over five
+    appointments". Measured against the same string today: three location lines, four
+    commented output lines, five events.
+
+    Those counts are the part that goes stale on its own. Add a commented `lead_seconds`
+    line to the sample output and the sentence still tells a person to delete four marks, so
+    the fifth line stays commented out and the entry they wrote is refused for a `# ` they
+    were never told about; add a sixth prayer and the sentence explaining why nothing is
+    named still points at five. Nothing reads those words, so neither drift was a failing
+    test. Each spelled count is compared with the block it counts, and a sentence that stops
+    existing counts as drift too."""
+
+    import re
+
+    words = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
+    location, commented, events = _what_the_starter_has(STARTER)
+
+    said = re.search(r"The (\w+) lines under `location`", STARTER)
+    assert said, "the starter no longer counts the lines under `location`"
+    assert words[said.group(1)] == location, (
+        f"the starter says {said.group(1)} lines under `location`, and it has {location}")
+
+    said = re.search(r"the (\w+) lines below", STARTER)
+    assert said, "the starter no longer counts the commented lines it tells a reader to keep"
+    assert words[said.group(1)] == commented, (
+        f"the starter tells a person to delete the `# ` marks on {said.group(1)} lines, and "
+        f"{commented} are commented out under `outputs`")
+
+    spelled = [a or b for a, b in
+               re.findall(r"None of these (\w+) name a recording|hands over (\w+) appointments",
+                          STARTER)]
+    assert spelled, "the starter no longer counts its own appointments"
+    assert all(words[word] == events for word in spelled), (
+        f"the starter says {' and '.join(spelled)} appointments while `events` lists {events}")
+
+
+def test_the_starter_count_guard_moves_with_a_prayer_added():
+    """Pairing, not a frozen five: a sixth appointment with the sentence left at five reads
+    wrong, and the same appointment with the sentence carried to six is one change. Built
+    from pieces so this file cannot match its own patterns."""
+
+    import re
+
+    words = {"five": 5, "six": 6}
+
+    def agrees(counted: int) -> bool:
+        sentence = "None of the" + "se " + counted + " name a recording"
+        found = re.search(r"None of these (\w+) name a recording", sentence)
+        return bool(found) and words[found.group(1)] == 6
+
+    assert not agrees("five"), (
+        "a sixth appointment with the sentence still saying five read as counted")
+    assert agrees("six"), (
+        "the same appointment, with the sentence carried along, has to read as one change")
