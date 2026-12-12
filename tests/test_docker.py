@@ -812,6 +812,14 @@ def test_the_architecture_guard_follows_a_platform_the_build_dropped():
         "a sentence rewritten with the build has to read as fine")
 
 
+def _step_signs_in_to_a_registry(step):
+    """Whether a workflow step is the registry sign-in, action or shell alike."""
+
+    words = (str(step.get("name", "")) + " " + str(step.get("uses", ""))
+             + " " + str(step.get("run", ""))).lower()
+    return "login" in words or "sign in" in words
+
+
 def _the_step_that_tries_to_refuse_a_version_mismatch(steps):
     """The one step in the build that reads pyproject.toml, if there is one."""
 
@@ -868,9 +876,7 @@ def test_the_build_refuses_a_tag_and_a_version_that_disagree():
         f"the line the build reads is {matched[0]!r}, and `cut -d'\"' -f2` on it hands the "
         "comparison something that is not a version")
 
-    login_at = [i for i, step in enumerate(steps)
-                if "login" in str(step.get("name", "")).lower()
-                or "login" in str(step.get("uses", ""))]
+    login_at = [i for i, step in enumerate(steps) if _step_signs_in_to_a_registry(step)]
     assert login_at, "the build no longer signs in to a registry, so nothing publishes anyway"
     assert reads[0] < login_at[0], (
         "the version check runs after the registry sign-in, so a refused build has already "
@@ -904,3 +910,73 @@ def test_the_refusal_guard_follows_a_version_line_rewritten_in_both_files():
     moved = body.replace("'^version = '", "'^version='")
     assert current(moved, squashed) is True, (
         "a grep moved along with the reformatted line has to read as fine")
+
+
+def _the_secrets_a_workflow_reaches_for(text):
+    """Every `secrets.X` a workflow body mentions, as names."""
+
+    return set(re.findall(r"secrets\.([A-Za-z_][A-Za-z0-9_]*)", text))
+
+
+def test_the_image_build_signs_in_with_the_token_the_documents_say_it_uses():
+    """The workflow header and docs/HOW-IT-WORKS.md:1173 both say no personal token is
+    involved; one line decides whether that is still true.
+
+    `image.yml:2-4` opens with "No personal token: the workflow signs in to the registry
+    with GITHUB_TOKEN, which is scoped to this run", and the long document repeats it
+    almost verbatim. The mechanism is `image.yml:115`, `password: ${{ secrets.GITHUB_TOKEN
+    }}`, next to `packages: write` at `:26` - which is what makes the built-in token
+    enough in the first place. Nothing in this suite had read either.
+
+    The direction that matters is a debugging session at the registry: a maintainer hits
+    one 403 and pastes a `secrets.GHCR_PAT` into the login step. It works, the release
+    publishes, and from then on a credential that outlives every run and reaches past
+    this repository sits in the repository settings, while two documents keep telling
+    the next reader that nothing personal is involved. The other direction is the
+    permission line going away: a personal token would still work, so the build stays
+    green for whoever has one, while the documented path - push a tag, the run's own
+    token publishes it - starts failing at the push with a permission error.
+
+    So the only secret the workflow may reach for is `GITHUB_TOKEN`, and the permissions
+    block has to carry `packages: write`.
+    """
+
+    text = (ROOT / ".github" / "workflows" / "image.yml").read_text(encoding="utf-8")
+    reached = _the_secrets_a_workflow_reaches_for(text)
+    assert reached == {"GITHUB" + "_TOKEN"}, (
+        f"the build reaches for {sorted(reached)} while the header and the document both "
+        "say the run's own token is the only credential: a personal access token outlives "
+        "the run that uses it")
+
+    doc = yaml.safe_load(text)
+    grants = doc.get("permissions") or {}
+    assert isinstance(grants, dict) and grants.get("packages") == "write", (
+        "nothing grants packages: write, so the token the documents promise is not enough "
+        "to publish and the documented release path fails at the push")
+    assert grants.get("contents") in ("read", "write"), (
+        "the build reads the tree it is building without saying so in permissions")
+
+    logins = [step for step in doc["jobs"]["build"]["steps"]
+              if _step_signs_in_to_a_registry(step)]
+    assert logins, "the build never signs in, so nothing it builds is ever published"
+
+
+def test_the_token_guard_follows_a_login_moved_into_a_shell_step():
+    """A sign-in rewritten as `docker login`, still with the run's own token and still
+    granted packages, is the same arrangement stated differently."""
+
+    def current(workflow_body, grants):
+        return (_the_secrets_a_workflow_reaches_for(workflow_body) == {"GITHUB" + "_TOKEN"}
+                and grants.get("packages") == "write")
+
+    action = "password: ${{ secrets.GITHUB" + "_TOKEN }}"
+    today = {"contents": "read", "packages": "write"}
+    assert current(action, today) is True, "the arrangement the build ships today was refused"
+    pat = action.replace("GITHUB" + "_TOKEN", "GHCR_PAT")
+    assert current(pat, today) is False, (
+        "a personal token in the login step reads as the run's own token")
+    shell = "docker login -u actor -p ${{ secrets.GITHUB" + "_TOKEN }}"
+    assert current(shell, today) is True, (
+        "the same token handed over in a shell step has to read as fine")
+    assert current(action, {"contents": "read"}) is False, (
+        "the token without the grant that makes it enough reads as enough")
