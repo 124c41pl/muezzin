@@ -911,3 +911,72 @@ def test_the_starter_count_guard_moves_with_a_prayer_added():
         "a sixth appointment with the sentence still saying five read as counted")
     assert agrees("six"), (
         "the same appointment, with the sentence carried along, has to read as one change")
+
+
+def _the_exit_codes_the_setup_notes_promise(text: str):
+    """(first init, init again, daemon on a missing file) as the setup notes spell them."""
+
+    import re
+
+    first = re.search(r"exit (\d+) writing the profile and the `media` folder", text)
+    again = re.search(r"exit (\d+) the\s+second time", text)
+    missing = re.search(r"does\s+not exist>` exits (\d+)", text)
+    assert first and again and missing, (
+        "the setup notes no longer spell the three exit codes in a shape this test can read")
+    return int(first.group(1)), int(again.group(1)), int(missing.group(1))
+
+
+def test_the_setup_notes_promise_the_exit_codes_init_and_daemon_really_return(tmp_path):
+    """packaging/windows-service/README.md:86-89 is the argument for why the wizard runs
+    `muezzin init` for itself before registering the service: "`muezzin init -c <path>` ...
+    exit 0 writing the profile and the `media` folder, exit 1 the second time rather than
+    rewriting it. And `muezzin daemon -c <a file that does not exist>` exits 2." The last one
+    is the whole reason for the order: pointed at nothing the daemon leaves at once, and
+    WinSW reads "leaves at once" as a crash and restarts it forever.
+
+    The three numbers are the part that can drift alone. `init` already existed as a refusal
+    that printed a line and fell through with 0, and a code that started reporting a missing
+    profile as 1 instead of 2 would still leave the wizard's own check looking like success:
+    the service registers, WinSW restart-storms, and the note that explains the ordering now
+    describes a program nobody runs. Nothing compared the sentence with the exit status, so
+    neither drift was a failing test. So the three promised codes are read out of the note
+    and compared with what the commands return, including the `media` folder the first one
+    promises to create."""
+
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    note = (root / "packaging" / "windows-service" / "README.md").read_text(encoding="utf-8")
+    wrote, refused, missing = _the_exit_codes_the_setup_notes_promise(note)
+
+    path = tmp_path / "muezzin.yaml"
+    assert main(["init", "-c", str(path), "--media-dir", str(tmp_path / "media")]) == wrote, (
+        f"the setup notes say a first `init` leaves {wrote}, and it left something else")
+    assert path.exists() and (tmp_path / "media").is_dir(), (
+        "the note promises exit 0 comes with a profile and the `media` folder, and one is "
+        "missing")
+    assert main(["init", "-c", str(path), "--media-dir", str(tmp_path / "media")]) == refused, (
+        f"the note says a second `init` refuses with {refused}, so the wizard can run it over "
+        "an existing install; it answered differently, and the wizard's check is now reading "
+        "a code it was not written for")
+
+    assert main(["daemon", "-c", str(tmp_path / "nope.yaml")]) == missing, (
+        f"the note says a daemon pointed at a file that does not exist exits {missing}, and "
+        "that number is why the wizard runs init before registering the service")
+
+
+def test_the_promised_exit_code_guard_follows_a_refusal_that_moved():
+    """Pairing, not a frozen 1: a refusal code moved in the note, with the program answering
+    the same way, reads as one change to this test; a note left behind reads as drift. Built
+    from pieces so this file cannot match its own patterns."""
+
+    shape = ("exit " + "0" + " writing the profile and the `media` folder, exit " + "2"
+             + " the\nsecond time rather than rewriting it. And `muezzin daemon -c <a file "
+             "that does\n not exist>` exits " + "2")
+    assert _the_exit_codes_the_setup_notes_promise(shape) == (0, 2, 2), (
+        "a note and a refusal both moved to 2 read as a mismatch")
+    behind = ("exit " + "0" + " writing the profile and the `media` folder, exit " + "1"
+              + " the\nsecond time rather than rewriting it. And `muezzin daemon -c <a file "
+              "that does\n not exist>` exits " + "2")
+    assert _the_exit_codes_the_setup_notes_promise(behind) != (0, 2, 2), (
+        "a note still promising 1 while the refusal answers 2 read as agreeing")
