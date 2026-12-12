@@ -2184,6 +2184,76 @@ def test_the_licence_table_guard_follows_a_version_the_project_moved():
         "a runtime dependency with no licence row read as complete")
 
 
+ORACLE_CLAIMS = ["docs/HOW-IT-WORKS.md", "tests/crosscheck.py"]
+
+
+def _the_oracle_release_the_documents_name() -> dict[str, str]:
+    """Which release of the oracle package each piece of prose names.
+
+    The version is doing work in both sentences rather than decorating them: the
+    reason the oracle runs at western longitudes only is a bug in one release of
+    `adhan`, so the release named is the reason the check is shaped as it is. The
+    shape requires the package name and the number to sit next to each other, so
+    the licence table's `| 0.1.1 |` cell and a sentence about a 2.1 minute
+    deviation do not read as version claims here."""
+    found: dict[str, str] = {}
+    for rel in ORACLE_CLAIMS:
+        text = (REPO / rel).read_text(encoding="utf-8")
+        hits = re.findall(r"adhan(?:\.py)?[`\s]+(\d+\.\d+\.\d+)", text)
+        assert hits, f"{rel} no longer names a release of the oracle package next to it"
+        assert len(set(hits)) == 1, f"{rel} names {' and '.join(sorted(set(hits)))}"
+        found[rel] = hits[0]
+    return found
+
+
+def test_the_oracle_release_the_documents_name_is_the_one_the_suite_installs():
+    """Three files name the oracle's release; only two of them were tied together.
+
+    `pyproject.toml` pins `adhan==0.1.1` as the oracle, THIRD-PARTY.md's licence
+    table names the same number, and docs/HOW-IT-WORKS.md:1291 and
+    tests/crosscheck.py:4 both explain a limitation of the check by that release.
+    The table and the pin were already paired; the two sentences were not, so
+    measured on 2026-12-12 a bump to the pin - the usual trigger being a security
+    fix or an updated base image - leaves the licence table updated and the prose
+    still blaming a bug on a release nobody here runs. A person reading the
+    sentence then narrows the oracle to western longitudes for a reason that may
+    no longer exist, and the eastern hemisphere quietly stops being checked at
+    all."""
+    import tomllib
+
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    dev = project.get("optional-dependencies", {}).get("dev", [])
+    pin = next((r for r in dev if re.split(r"[;>=<!\[]", r.strip(), maxsplit=1)[0]
+                .strip().casefold() == "adhan"), "")
+    assert pin, "pyproject.toml no longer lists the oracle package, so this has no pin to read"
+    spelled = re.search(r"==\s*([\d.]+)", pin)
+    assert spelled, f"the oracle requirement {pin!r} is not an exact pin"
+
+    claimed = _the_oracle_release_the_documents_name()
+    behind = [f"{rel} says {value}" for rel, value in claimed.items()
+              if value != spelled.group(1)]
+    assert not behind, (
+        f"the suite installs {pin} while " + ", ".join(behind) + ": the sentences explain "
+        "the oracle's shape by a release this repository no longer runs")
+
+
+def test_the_oracle_release_guard_follows_a_bump_the_project_made():
+    """The bump passing on both sides is the point: the prose is a pairing, not a
+    ban on ever raising the oracle."""
+
+    def agrees(pin: str, sentences: dict) -> bool:
+        return bool(sentences) and all(value == pin for value in sentences.values())
+
+    here, newer = "0.1." + "1", "0.1." + "2"
+    where = "docs/" + "HOW-IT-WORKS.md"
+    assert agrees(here, {where: here}), "a document matching the pin was refused"
+    assert not agrees(newer, {where: here}), (
+        "the pin moved and the sentence still blames the old release, which read as fine")
+    assert agrees(newer, {where: newer}), (
+        "the bump carried through the pin and the sentence was refused, which would freeze "
+        "the number instead of the pairing")
+
+
 ENDPOINT_DOCS = ["README.md", "SECURITY.md", "config/README.md", "docs/HOW-IT-WORKS.md",
                  "packaging/windows-service/README.md"]
 
