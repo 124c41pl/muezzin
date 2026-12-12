@@ -548,3 +548,84 @@ def test_both_long_runs_put_the_stop_before_the_loop_they_mean_to_leave(tmp_path
             handler(signal.SIGTERM, None)
     assert "control panel:" in capsys.readouterr().out, "the daemon still says where its page is"
 
+
+NUMBER = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+WORDS = "|".join(sorted(NUMBER, key=len, reverse=True))
+SPANS = {"week": 7, "month": 30}
+
+
+def _flag_default(command: str, flag: str) -> int:
+    """The default the subparser names in cli.py carry, read off the parser's own block
+    rather than from a number written in this file."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
+        encoding="utf-8")
+    for block in re.split(r'sub\.add_parser\("', source):
+        if not block.startswith(f'{command}"'):
+            continue
+        hit = re.search(rf'add_argument\("--{flag}", type=int, default=(\d+)\)', block)
+        assert hit, f'{command} no longer carries --{flag} in the shape this test can read'
+        return int(hit.group(1))
+    raise AssertionError(f"cli.py no longer builds a {command} subparser this test can find")
+
+
+def test_the_days_the_readme_describes_are_the_days_the_flags_default():
+    """The README's `next` paragraph prices the window a person gets for free - "That
+    window is two days" - and then does the arithmetic for `times` out loud: "`--days 3`
+    prints that day and the two that follow it". Both figures are argparse defaults and a
+    loop bound in cli.py, and nothing in the suite connected the two sentences to the
+    code they describe. A default changed on its own leaves the paragraph explaining a
+    window nobody is handed.
+
+    Each number is read from its own source: the defaults come off the parser blocks in
+    cli.py, and the arithmetic has to close - the flag value the sentence names is one
+    day plus the days it says follow it."""
+    import re
+    from pathlib import Path
+
+    window = _flag_default("next", "days")
+    single = _flag_default("times", "days")
+    assert window >= 1 and single >= 1, f"the parser now defaults to {window}, {single}"
+
+    flat = " ".join((Path(__file__).resolve().parent.parent / "README.md").read_text(
+        encoding="utf-8").split())
+    said = re.search(rf"That window is ({WORDS}) days", flat)
+    assert said, ("the README no longer prices the window at all: "
+                  + flat[flat.find("That window"):][:80])
+    assert NUMBER[said.group(1)] == window, (
+        f"the README says the window is {said.group(1)} days and `muezzin next` defaults "
+        f"to {window}: the paragraph describes a span the command does not hand over")
+
+    arith = re.search(rf"--days (\d+)[`']? prints that day and the ({WORDS}) that follow", flat)
+    assert arith, "the README no longer does the times arithmetic in words"
+    named, following = int(arith.group(1)), NUMBER[arith.group(2)]
+    assert named == following + 1, (
+        f"the sentence names --days {named} and {following} days after the first one: the "
+        "count a person types and the span they are promised disagree")
+    assert named != single, (
+        f"--days {named} is described as the example while `times` already defaults to "
+        f"{single}, so the illustration is no longer a change")
+
+    widens = re.search(r"--days (\d+)[`']? widens it to the (week|month|" + WORDS + ")", flat)
+    assert widens, "the README no longer names the widened span"
+    assert int(widens.group(1)) == SPANS[widens.group(2)], (
+        f"--days {widens.group(1)} is called the {widens.group(2)}: the widened span "
+        "and the word for it part company")
+
+
+def test_the_days_guard_moves_with_the_default():
+    """The pairing is not a rule that `next` asks for two days: the fixtures show the
+    sentence moving with the number. Built from pieces so this file cannot match its own
+    patterns."""
+    import re
+
+    window = "That window is " + "three" + " days"
+    follow = "--days " + "4" + " prints that day and the " + "three" + " that follow"
+    assert re.search(rf"That window is ({WORDS}) days", window).group(1) == "three"
+    hit = re.search(rf"--days (\d+) prints that day and the ({WORDS}) that follow", follow)
+    assert int(hit.group(1)) == NUMBER[hit.group(2)] + 1, (
+        "a default widened in the code and the paragraph together would not read as one "
+        "sentence to this test")
+
