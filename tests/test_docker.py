@@ -476,3 +476,122 @@ def test_the_interpreter_figures_in_pyproject_and_the_dockerfile_agree():
     assert not below, (
         f"the package index claims {below}, which `requires-python` refuses to install: "
         "the two lines sit eleven lines apart in one file")
+
+
+def _the_container_folders_the_documented_run_mounts(rel: str) -> list[str]:
+    """The right-hand side of every `-v host:container` in a docker run a document shows.
+
+    Both blocks wrap over three lines with a trailing backslash, so the flags have to be
+    rejoined before the mounts can be read off them.
+    """
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    joined = re.sub(r"\\\s*\n", " ", text)
+    mounted: list[str] = []
+    for line in joined.splitlines():
+        if "docker run" not in line:
+            continue
+        mounted += re.findall(r"-v\s+\S*:([/\w.-]+)", line)
+    return mounted
+
+
+def _the_folders_the_container_reads(entry: str) -> tuple[str, str]:
+    """Where the entrypoint writes the starter profile, and where it points the audio.
+
+    The assignment and the flag, not a guess: the line that says `CONFIG=...` and the
+    `--media-dir` on the `muezzin init` that follows it.
+    """
+    profile = re.search(r'^CONFIG=(/\S+)/[^/\s]+$', entry, re.M)
+    audio = re.search(r'--media-dir\s+(/[/\w.-]+)', entry)
+    assert profile and audio, (
+        "the entrypoint no longer names both the profile path and the media folder it "
+        "points the starter at, so there is no pair of folders to check a mount against")
+    return profile.group(1), audio.group(1)
+
+
+def _the_folders_the_image_builds(dockerfile: str) -> list[str]:
+    """Every container folder a RUN instruction in the Dockerfile mkdirs."""
+    built: list[str] = []
+    for line in re.findall(r"^RUN(.*)", dockerfile, re.M | re.S):
+        for mkdir in re.findall(r"mkdir -p ([^\\&;]+)", line):
+            built += [p for p in mkdir.split() if p.startswith("/")]
+    return sorted(set(built))
+
+
+def test_what_a_person_mounts_is_what_the_container_reads():
+    r"""Two documents tell a person to type a docker run, and nothing joined its mounts to
+    the folders the image actually reads.
+
+    README.md:388-390 and docs/HOW-IT-WORKS.md:1093-1096 both mount the profile folder and
+    the audio folder, docker-compose.yml:27-29 mounts the same two plus the output folder,
+    and the names on the container side are not decoration: docker-entrypoint.sh:17 writes
+    the starter profile at `$CONFIG` (line 20 points its media at the audio mount) and
+    Dockerfile:67 starts the daemon with `-c` naming that same path. So the container-side
+    name is a promise shared by four files.
+
+    Rename it on one side and the documented command still starts a container that comes up
+    healthy: the bind mounts a folder nothing reads, the daemon writes its starter into a
+    path only the image owns, and the page shows a timetable for a place nobody chose. The
+    person's `./config` stays empty and no error names the mismatch, because neither side is
+    wrong on its own. Nothing in this file read a docker run line at all.
+
+    What this asks for is that the folders the container reads are the folders the documents
+    mount, not that the mount paths never move: carrying a move through the entrypoint, the
+    Dockerfile, the compose file and both documents keeps it, and the companion below drives
+    that with a folder name built from pieces so this file cannot match its own patterns."""
+    entry = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+
+    profile_dir, media_dir = _the_folders_the_container_reads(entry)
+    built = _the_folders_the_image_builds(dockerfile)
+    docs = {"README.md": _the_container_folders_the_documented_run_mounts("README.md"),
+            "docs/HOW-IT-WORKS.md": _the_container_folders_the_documented_run_mounts(
+                "docs/HOW-IT-WORKS.md")}
+    service = [v.split(":")[-1] for v in compose["services"]["muezzin"]["volumes"]]
+
+    for name, mounted in docs.items():
+        assert mounted, f"{name} shows no docker run with a mount, so this pairing is vacuous"
+        missing = sorted(f for f in (profile_dir, media_dir) if f not in mounted)
+        assert not missing, (
+            f"{name} mounts {sorted(mounted)}, but the container reads its profile from "
+            f"{profile_dir} and its audio from {media_dir}: {missing} is never mounted, so "
+            "the documented command starts a container that cannot see either folder")
+        extra = sorted(f for f in mounted if f not in built)
+        assert not extra, (
+            f"{name} mounts {extra}, a folder no instruction in the Dockerfile creates; the "
+            f"image makes {sorted(built)}")
+    unmounted = sorted(f for f in (profile_dir, media_dir) if f not in service)
+    assert not unmounted, (
+        f"docker-compose.yml mounts {sorted(service)} while the container reads "
+        f"{profile_dir} and {media_dir}: {unmounted} is missing, so `docker compose up` "
+        "starts the same broken pair the documents would have")
+
+
+def test_the_documented_mount_guard_follows_a_folder_the_image_moved():
+    """A container folder that moves everywhere is a rename, not a broken document."""
+
+    def current(doc_mounts, built, profile_dir, media_dir, compose_mounts):
+        for mounted in doc_mounts.values():
+            if any(f not in mounted for f in (profile_dir, media_dir)):
+                return False
+            if any(f not in built for f in mounted):
+                return False
+        return all(f in compose_mounts for f in (profile_dir, media_dir))
+
+    root = "/ap" + "p"
+    audio = root + "/me" + "dia"
+    profile = root + "/con" + "fig"
+    shown = {"a": [profile, audio], "b": [profile, audio]}
+    assert current(shown, [profile, audio, root + "/o" + "ut"], profile, audio,
+                   [profile, audio, root + "/o" + "ut"]) is True
+    moved = "/sr" + "v"
+    assert current({k: [v.replace(root, moved) for v in vs] for k, vs in shown.items()},
+                   [x.replace(root, moved) for x in [profile, audio, root + "/o" + "ut"]],
+                   moved + "/con" + "fig", moved + "/me" + "dia",
+                   [x.replace(root, moved) for x in [profile, audio, root + "/o" + "ut"]]
+                   ) is True, "a folder renamed in every file at once must not be reported"
+    assert current({k: [v.replace(root, moved) for v in vs] for k, vs in shown.items()},
+                   [profile, audio, root + "/o" + "ut"],
+                   profile, audio,
+                   [profile, audio, root + "/o" + "ut"]) is False, (
+        "documents mounting a folder the image never builds has to be reported")
