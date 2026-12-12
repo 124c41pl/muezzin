@@ -4975,3 +4975,57 @@ def test_the_palette_is_the_only_place_the_page_writes_a_colour_down(panel):
             "which of its numbers the alpha rules repeat by hand"
 
 
+
+
+def test_the_page_only_asks_for_paths_the_panel_answers():
+    """The page and the panel are two files that speak to each other, and the suite presses
+    them from opposite ends: the tests call `POST /api/...` at a live panel, and other tests
+    look at the page's markup. Nothing read the page's own requests back against the paths the
+    panel branches on. Measured on 2026-12-12 the two sets are the same 26 paths, so this lands
+    a pairing. Unpaired, renaming a route in web.py leaves every functional test green - they
+    name the new path - while the page keeps knocking on the old one and the browser is handed
+    the 404 sentence `no such path: /api/...`, with the control that used to work doing nothing
+    at all. Renaming it in the page alone is the mirror image: the page asks for a path the
+    panel never heard of."""
+    import inspect
+
+    from muezzin.page import PAGE
+
+    source = inspect.getsource(webmod)
+    served = set(re.findall(r'self\.path == "(/api/[a-z_/]+)"', source))
+    served |= set(re.findall(r'self\.path\.startswith\("(/api/[a-z_/]+)"', source))
+    assert served, "the panel no longer routes by comparing self.path, so this guard is blind"
+
+    asked = {"/" + path for path in re.findall(r"/(api/[a-z_/]+)", PAGE)}
+    assert asked, "the page asks for no path at all any more"
+
+    dead = sorted(asked - served)
+    silent = sorted(served - asked)
+    complaint = []
+    if dead:
+        complaint.append(f"the page asks for {' '.join(dead)} and the panel answers none of "
+                         "them")
+    if silent:
+        complaint.append(f"the panel answers {' '.join(silent)} and nothing in the page ever "
+                         "asks")
+    assert not dead and not silent, (
+        "the page and the panel no longer speak the same set of paths: " + "; ".join(complaint))
+
+
+def test_the_page_path_guard_follows_a_route_the_project_renamed():
+    """No path name is frozen here. A route renamed in web.py and re-requested by the page in
+    one change reads as one thing, and a page left asking the old name does not. Built from
+    pieces so this file cannot match the patterns it reads."""
+
+    def agrees(served, asked):
+        return bool(served) and served == asked
+
+    state, test = "/api/" + "state", "/api/" + "test"
+    assert agrees({state, test}, {state, test}), "today's pairing was refused"
+    assert not agrees({test}, {state, test}), (
+        "a route the page still asks for, gone from the panel, reads as matched")
+    moved = "/api/" + "status"
+    assert not agrees({moved, test}, {state, test}), (
+        "a route renamed in the panel alone went unnoticed")
+    assert agrees({moved, test}, {moved, test}), (
+        "the same rename carried through the page has to read as fine")
