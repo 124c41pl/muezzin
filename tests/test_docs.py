@@ -862,3 +862,182 @@ def test_the_lead_pairing_moves_with_the_default_it_is_paired_to():
     verdicts = _lead_verdicts(shared, "fixture", slower)
     assert len(verdicts) == 1 and "file" in verdicts[0], \
         f"a file output that has to wait did not break the clause: {verdicts}"
+
+
+# The comment above a Cast output's `lead_seconds` spends the head start: one figure for
+# the browse that finds the speaker's name, and a range for the hand-off that follows it.
+# Measured out of the code on 2026-12-11, the browse figure is `FIRST_LOOK_SECONDS`
+# (backends.py:1695), the time `find_cast` gives the first time it asks for one name, and
+# no test or comment joined the two - the scan guard above misses this sentence because it
+# looks for a figure attached to mDNS or to broadcasts, and this one is attached to a name.
+# The hand-off range is a measurement, not a wait the program holds, so there is no
+# constant to read it from; what it has instead is the lead, which is the budget the whole
+# hand-off is paid out of.
+BROWSE_CLAIM = re.compile(r"(?i)\b(\w+|\d+) seconds? if it answers? slowly\)")
+HANDOFF_CLAIM = re.compile(r"(?i)\bmeasured on a warm LAN that is (\w+|\d+) to "
+                           r"(\w+|\d+) seconds\b")
+
+
+def _cost_claims(text: str, where: str):
+    """Every sentence here that states what a hand-off to a network speaker costs.
+
+    One line again, because the comment is wrapped and a range can straddle the break.
+    """
+    flat = " ".join(text.split())
+    flat = re.sub(r"(?://|#)\s+", "", flat)
+    found = [("browse", _figure(m.group(1), where), None, m.group(0))
+             for m in BROWSE_CLAIM.finditer(flat)]
+    found += [("hand-off", _figure(m.group(1), where), _figure(m.group(2), where), m.group(0))
+              for m in HANDOFF_CLAIM.finditer(flat)]
+    return found
+
+
+def _cost_budget():
+    """What the code actually spends on a hand-off, in whole seconds.
+
+    `browse` is the wait a playback's first look at the network is given; `lead` is the
+    head start the Cast class carries, which is what pays for the browse, the handshake and
+    the launch together.
+    """
+    from muezzin import backends
+
+    look = float(backends.FIRST_LOOK_SECONDS)
+    lead = float(backends.KINDS["google_cast"].lead_seconds)
+    assert look == int(look) and lead == int(lead), (
+        f"the code spends {look} s on a browse and {lead} s on a lead, and the sentence "
+        "that breaks the head start down states whole seconds; write it out again before "
+        "this test can read it")
+    return {"browse": int(look), "lead": int(lead)}
+
+
+def _cost_verdicts(text: str, where: str, budget) -> list:
+    """Every hand-off figure stated here that the code does not spend."""
+    verdicts = []
+    for kind, low, high, said in _cost_claims(text, where):
+        if kind == "browse":
+            if low != budget["browse"]:
+                verdicts.append(f'{where}: "{said}" says the browse takes {low} seconds, '
+                                f"and a playback gives its first look {budget['browse']}")
+            elif low > budget["lead"]:
+                verdicts.append(f'{where}: "{said}" spends {low} seconds of a browse on a '
+                                f"head start of {budget['lead']} seconds in total")
+        elif low >= high:
+            verdicts.append(f'{where}: "{said}" is not a range: it runs from {low} down '
+                            f"to {high}")
+        elif high >= budget["lead"]:
+            verdicts.append(f'{where}: "{said}" leaves a hand-off that reaches {high} '
+                            f"seconds against a head start of {budget['lead']} seconds, so "
+                            "the sound starts at or after the moment the adhan was for")
+    return verdicts
+
+
+def test_the_hand_off_a_cast_output_describes_is_paid_for_by_its_own_lead():
+    """The comment above `CastBackend.lead_seconds` is the only place in this tree that
+    explains where a network speaker's twelve seconds go, and both of its figures were
+    free-standing.
+
+    Measured on 2026-12-11: the browse it names is `FIRST_LOOK_SECONDS`, 4.0, which
+    `find_cast` hands the first time it asks for one name (:1882) - so the sentence was
+    stating a wait the code does hold, with nothing saying so. The hand-off range, two to
+    eight seconds, is a LAN measurement, and the code has no number for it; the number it
+    does have is the lead, 12.0, and the comment's own argument is that the lead covers the
+    hand-off, including for a target that turns out to be a lone speaker, because the lead
+    is paid before anybody knows which it is. Cut the lead and that sentence is not out of
+    date, it is arithmetically false: the adhan starts after the moment it was scheduled
+    for, which is the whole reason the lead exists.
+
+    So the browse figure is paired with the constant it names, and the range with the budget
+    it has to fit inside. Both figures are required to appear somewhere in the tree: if
+    either sentence goes away, the other one stops being checkable too, and the guard says
+    so rather than passing quietly."""
+    budget = _cost_budget()
+    assert budget["browse"] < budget["lead"], (
+        f"the first look of a playback ({budget['browse']} s) is no longer shorter than a "
+        f"Cast output's whole head start ({budget['lead']} s), so the breakdown this test "
+        "reads has nothing left to spend on the handshake and the launch")
+
+    told, bad = set(), []
+    for path, rel in _hand_written():
+        name = rel.as_posix()
+        text = path.read_text(encoding="utf-8")
+        for kind, _, _, _ in _cost_claims(text, name):
+            told.add(kind)
+        bad += _cost_verdicts(text, name, budget)
+    assert not bad, ("a stated hand-off cost disagrees with the code that pays for it "
+                     f"({budget}):\n" + "\n".join(bad))
+    assert told == {"browse", "hand-off"}, (
+        f"the tree states {sorted(told)} about what a hand-off costs, so one half of the "
+        "breakdown has left the comment and the remaining figure is no longer checkable "
+        "against the budget it belongs to")
+
+
+def test_the_hand_off_guard_catches_a_lead_cut_below_the_cost_it_states():
+    """The fault, rebuilt from pieces so this file cannot match its own patterns. The lead
+    is cut - a shorter wait before the prayer, a tighter schedule - and the sentence that
+    breaks it down stays published with the old measurement in it. Nothing about the
+    sentence has changed, and that is the point: it reads as true and it is not.
+
+    The second half is the browse figure left behind when the first look is moved, which is
+    the sentence the scan guard above does not read as a scan figure at all."""
+    budget = _cost_budget()
+    cut = budget["lead"] - 4
+    assert cut >= 1, "this fixture needs a lead long enough to cut"
+
+    word = _spelled_out(budget["browse"])
+    browse = "a browse of the network for its name (" + word + " seconds if it answers slow"
+    sentence = browse + "ly), a handshake with the receiver, then the launch of the file"
+    claims = _cost_claims(sentence, "fixture")
+    assert [kind for kind, _, _, _ in claims] == ["browse"], \
+        f"the rebuilt browse clause no longer reads as one: {claims}"
+
+    low, high = 2, budget["lead"] - 2
+    range_sentence = ("Measured on a warm LAN that is " + _spelled_out(low) + " to "
+                      + _spelled_out(high) + " seconds, which is the difference between an "
+                      "adhan that lands on the time and one that lands after it")
+    kinds = [kind for kind, _, _, _ in _cost_claims(range_sentence, "fixture")]
+    assert kinds == ["hand-off"], \
+        f"the rebuilt range no longer reads as a hand-off: {range_sentence}"
+    assert not _cost_verdicts(sentence + ". " + range_sentence, "fixture", budget), \
+        "the two figures as the tree writes them today were refused"
+
+    smaller = dict(budget, lead=cut)
+    verdicts = _cost_verdicts(range_sentence, "fixture", smaller)
+    assert len(verdicts) == 1 and str(high) in verdicts[0], \
+        f"a lead cut from {budget['lead']} to {cut} left the range it no longer covers: " \
+        f"{verdicts}"
+
+    moved = dict(budget, browse=budget["browse"] + 2)
+    stale = browse.replace(word, _spelled_out(budget["browse"])) + "ly)"
+    verdicts = _cost_verdicts(stale, "fixture", moved)
+    assert len(verdicts) == 1 and str(_figure(word, "fixture")) in verdicts[0], \
+        f"a browse of {budget['browse']} s reads as true next to a first look of " \
+        f"{moved['browse']} s: {verdicts}"
+
+
+def test_the_hand_off_pairing_moves_with_the_lead_it_is_paired_to():
+    """A pairing, not a ban on the number twelve. The same two sentences are handed a
+    budget and a first look the code does not have today, and each one is accepted - and
+    refused again the moment the figure is measured off today's code.
+
+    The range case is the honest one to carry through, and it only runs one way: the guard
+    asks that a measurement fit inside the lead, so a longer measurement is accepted the
+    moment the lead grows with it, and a shorter lead never needs the sentence rewritten to
+    be true. What moved below is the hand-off the LAN reports and the budget that pays for
+    it, together, and nothing else."""
+    today = _cost_budget()
+    reached = today["lead"] + 4           # a slower LAN than the one measured
+    wider = dict(today, lead=today["lead"] + 6)
+    range_sentence = ("Measured on a warm LAN that is two to " + _spelled_out(reached)
+                      + " seconds on a LAN with more rooms in it")
+    assert not _cost_verdicts(range_sentence, "fixture", wider), \
+        "a longer head start was refused for a range it now covers"
+    assert _cost_verdicts(range_sentence, "fixture", today), \
+        "the moved range reads as today's budget, so this fixture proves nothing"
+
+    later = dict(today, browse=today["browse"] + 3)
+    browse = ("a browse of the network for its name (" + _spelled_out(later["browse"])
+              + " seconds if it answers slow" + "ly)")
+    assert not _cost_verdicts(browse, "fixture", later), \
+        "a first look of three more seconds refused the sentence written for it"
+    assert _cost_verdicts(browse, "fixture", today), \
+        "the moved browse figure reads as today's first look"
