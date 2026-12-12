@@ -709,3 +709,57 @@ def test_the_page_port_guard_follows_a_moved_port():
     assert set(map(int, re.findall(r"the page on :(\d+)", behind))) != {8123}, \
         "the old address still read as current after the port moved"
 
+
+def test_the_port_a_box_answers_on_is_the_port_the_daemon_dials():
+    """A speaker on another machine is one number spoken in four places: the box program's
+    own default, the parser's fallback for `box --port`, and two copies inside the daemon of
+    "assume this port when the output's `port:` is empty" - one on the way to play a file,
+    one on the way to stop one. Nothing read them back against each other, so a default
+    moved on one side leaves the box listening on one port while the daemon POSTs to another:
+    the ad says the speaker is there, every adhan fails, and the error names a connection
+    nobody can see the reason for.
+
+    A device entry that names its own port outranks all of this and is tested elsewhere;
+    what is pinned here is the fallback the three pieces share when it does not."""
+    import inspect
+    import re
+    from pathlib import Path
+
+    from muezzin import box as box_module
+
+    SRC = Path(__file__).resolve().parent.parent / "src" / "muezzin"
+    answers = inspect.signature(box_module.Box.__init__).parameters["port"].default
+
+    listening = (SRC / "box.py").read_text(encoding="utf-8")
+    declared = re.findall(r"def __init__\(self, name: str, port: int = (\d+)", listening)
+    assert declared == [str(answers)], (
+        f"box.py's signature no longer spells its own default port: {declared}")
+
+    dialling = re.findall(r"self\.cfg\.port or (\d+)",
+                          (SRC / "backends.py").read_text(encoding="utf-8"))
+    assert len(dialling) >= 2, (
+        f"only {len(dialling)} of the daemon's two places that assume a box port still "
+        "assume in a shape this test can read: the other half is now unpinned")
+    assert set(dialling) == {str(answers)}, (
+        f"the daemon dials {sorted(set(dialling))} when a device names no port, and a box "
+        f"answers on {answers}: one of the two is dialling a speaker nobody is listening on")
+
+    assert _ports_the_parser_stands_on()["box default"] == answers, (
+        f"`box --port` falls back to {_ports_the_parser_stands_on()['box default']} and the "
+        f"box itself stands on {answers}")
+
+
+def test_the_box_port_guard_follows_a_moved_port():
+    """The guard does not hold 8090 in place. A port moved in the box, the parser and both
+    daemon call sites reads as one number to it. Built from pieces so this file cannot match
+    its own patterns."""
+    import re
+
+    moved = "self.cfg.port or " + "8123"
+    assert re.findall(r"self\.cfg\.port or (\d+)", moved + "\n" + moved) == ["8123", "8123"]
+    assert set(re.findall(r"self\.cfg\.port or (\d+)", moved)) == {"8123"}, (
+        "a box port carried through every copy was refused")
+    behind = "self.cfg.port or " + "8090"
+    assert set(re.findall(r"self\.cfg\.port or (\d+)", behind)) != {"8123"}, (
+        "a daemon still dialling the old port read as moved")
+
