@@ -3084,3 +3084,112 @@ def test_the_folder_inventory_guard_follows_a_file_the_folder_added():
     left = agrees(shipped, {"wizard.iss", "make-mark.py", "gone" + ".ps1"})[1]
     assert left == ["gone.ps1"], \
         "a row left behind by a file that moved out of the folder has to read wrong"
+
+
+def _the_icon_colours_and_the_claims_their_comments_make():
+    """(the panel's palette as page.py spells it, and every colour make-icon.py sets next to
+    a comment naming a palette entry, with the relation that comment claims)."""
+
+    page = (HERE / "src" / "muezzin" / "page.py").read_text(encoding="utf-8")
+    palette = dict(re.findall(r"(--[a-z0-9]+)\s*:\s*(#[0-9a-f]{6})", page))
+    icon = (PACKAGING / "make-icon.py").read_text(encoding="utf-8")
+    claims = []
+    for line in icon.splitlines():
+        made = re.match(r'([A-Z_0-9]+) = "(#[0-9a-f]{6})"\s*#\s*(.*)$', line)
+        if not made:
+            continue
+        name, colour, note = made.groups()
+        named = re.findall(r"--[a-z0-9]+", note)
+        if not named:
+            continue
+        if re.fullmatch(r"--[a-z0-9]+", note.strip()):
+            kind = "exactly"
+        elif "lighter than" in note:
+            kind = "lighter"
+        elif "under" in note or "darker than" in note:
+            kind = "darker"
+        elif "between" in note:
+            kind = "between"
+        else:
+            kind = "says nothing"
+        claims.append((name, colour, note, kind, named))
+    return palette, claims
+
+
+def test_the_icon_says_what_it_took_from_the_panels_own_palette():
+    """`packaging/windows-service/make-icon.py:37` opens with "The panel's palette, spelled the
+    same way page.py spells it", and each colour below it names the entry it came from, in a
+    comment: `CREAM = "#ece7d9"  # --fg`, `RIM = ... # between --line and --turq`.
+
+    Measured on 2026-12-13 the relation one of those comments claims is false: `BG_BOT =
+    "#0a1310"` carries the bare note `--bg`, which reads as the same colour, while the panel's
+    `--bg` is `#0b1411` - one unit off on every channel. The icon is drawn, shipped and looked
+    at; the note is the only place that says where the colour came from, and a note that lies
+    about an exact match is how a palette moved in the panel quietly stops being the palette the
+    mark wears. So this reads the relation out of the comment and measures it: an exact note has
+    to match channel for channel, "lighter" and "under" have to move every channel the way they
+    say, "between" has to land between, and every entry named has to exist in page.py at all."""
+
+    palette, claims = _the_icon_colours_and_the_claims_their_comments_make()
+    assert len(palette) >= 8, f"page.py's palette came out as {len(palette)} entries: {palette}"
+    assert len(claims) >= 6, f"only {len(claims)} colour notes were read: {claims}"
+
+    def rgb(colour):
+        return tuple(int(colour[index:index + 2], 16) for index in (1, 3, 5))
+
+    wrong = []
+    for name, colour, note, kind, named in claims:
+        missing = [entry for entry in named if entry not in palette]
+        if missing:
+            wrong.append(f"{name} names {missing}, no such entry in page.py")
+            continue
+        if kind == "says nothing":
+            continue
+        mine = rgb(colour)
+        if kind == "exactly":
+            if mine != rgb(palette[named[0]]):
+                wrong.append(f"{name} = {colour} is noted as {named[0]}, which page.py spells "
+                             f"{palette[named[0]]}")
+        elif kind in ("lighter", "darker"):
+            other = rgb(palette[named[0]])
+            up = all(a >= b for a, b in zip(mine, other)) and mine != other
+            down = all(a <= b for a, b in zip(mine, other)) and mine != other
+            if (up, down) != ((True, False) if kind == "lighter" else (False, True)):
+                wrong.append(f"{name} = {colour} is noted as {kind} {named[0]} = "
+                             f"{palette[named[0]]}, which it is not channel by channel")
+        elif kind == "between":
+            low, high = (rgb(palette[named[0]]), rgb(palette[named[1]]))
+            if not all(min(a, b) < m < max(a, b) for a, b, m in zip(low, high, mine)):
+                wrong.append(f"{name} = {colour} is noted as between {named[0]} = "
+                             f"{palette[named[0]]} and {named[1]} = {palette[named[1]]}")
+    assert not wrong, ("the icon's own notes about the panel palette are wrong: "
+                       + "; ".join(wrong))
+
+
+def test_the_palette_note_guard_follows_a_colour_the_panel_moved():
+    """Pairing, not a frozen palette: a colour moved in the panel alone reads as a broken note,
+    and the same move carried through the icon - the colour, or the relation the note claims -
+    reads as a change. Built from literal values so this file never reads its own notes."""
+
+    def verdict(palette, colour, note_kind, panel_entry):
+        def rgb(value):
+            return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
+
+        mine, other = rgb(colour), rgb(palette[panel_entry])
+        if note_kind == "exactly":
+            return [] if mine == other else ["drifted"]
+        if note_kind == "under":
+            stays = all(a <= b for a, b in zip(mine, other)) and mine != other
+            return [] if stays else ["drifted"]
+        return []
+
+    dark = {"--bg": "#0b1411"}
+    assert verdict(dark, "#0a1310", "under", "--bg") == [], \
+        "a note that says a shade under, next to a colour that is one, was refused"
+    moved = {"--bg": "#0d1a16"}
+    assert verdict(moved, "#0a1310", "exactly", "--bg") == ["drifted"], \
+        "the panel's colour moved and the note still claims an exact match: has to read wrong"
+    assert verdict(moved, "#0d1a16", "exactly", "--bg") == [], \
+        "the same panel move carried into the icon's colour is a change, and has to pass"
+    assert verdict(moved, "#0a1310", "under", "--bg") == [], \
+        "the same panel move carried into what the note claims is a change, and has to pass"

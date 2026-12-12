@@ -36,7 +36,7 @@ from pathlib import Path
 
 # The panel's palette, spelled the same way page.py spells it.
 BG_TOP = "#132620"      # a touch lighter than --bg, so the tile reads as a tile
-BG_BOT = "#0a1310"      # --bg
+BG_BOT = "#0a1310"      # a shade under --bg, the far edge of the tile
 RIM = "#2c5145"         # between --line and --turq
 CREAM = "#ece7d9"       # --fg
 GOLD = "#d9ab4e"        # --gold
