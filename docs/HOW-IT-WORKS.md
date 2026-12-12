@@ -615,7 +615,7 @@ A test can draw from that pool too. Until 2026-12-02 the drawing was audible onl
 minute a prayer fired, and no test button could reach it - which is not a moment you can
 stand in front of a speaker for. The picker at the bottom of the Outputs card now offers
 **(one at random from the library)** above its recordings, and pressing **test** on a
-speaker's row with that choice sends the ask to `Panel.test_play` with `draw: 1`, which
+speaker's row with that choice sends the ask to `WebPanel.test_play` with `draw: 1`, which
 goes through the same `Profile.random_picks` the schedule uses: the same folder, the same
 `library: exclude:` list, and one recording, because how many drawings a moment wants is
 that prayer's own line in the profile while a test is one person by one speaker listening

@@ -2448,10 +2448,87 @@ def test_the_pointer_guard_follows_a_file_its_pointers_moved_past():
         "a pointer at a file that no longer has that name read as fine")
 
 
+# A name spelled with a capital and a dot - `Panel.test_play` - is the prose saying
+# "this is the code". The class half is what goes stale, because the file a person
+# opens is `web.py`, and the word in it is `WebPanel`.
+DOTTED = ("README.md", "SECURITY.md", "THIRD-PARTY.md", "docs/HOW-IT-WORKS.md",
+          "config/README.md", "media/README.md", "packaging/windows-service/README.md")
+
+
+def _the_dotted_claims_the_documents_make():
+    """Each `` `Class.method` `` the written documents name, with where it was said."""
+
+    claims = []
+    for name in DOTTED:
+        path = REPO / name
+        for line, text in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+            for match in re.finditer(r"`([A-Z][a-z][A-Za-z0-9]*)\.([a-z_][a-z0-9_]*)`", text):
+                claims.append((match.group(1), match.group(2), f"{name}:{line}"))
+    return claims
+
+
+def _the_names_the_program_answers_to():
+    """Each class and each `def` in `src/muezzin`, as one set of spellings."""
+
+    names: set = set()
+    for path in sorted((REPO / "src" / "muezzin").glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        names.update(re.findall(r"^class ([A-Z][\w]*)", text, re.M))
+        names.update(re.findall(r"^\s*def ([a-z_][\w]*)", text, re.M))
+    return names
+
+
+def test_a_document_that_names_a_method_names_one_the_program_has():
+    """HOW-IT-WORKS.md:618 sent a test press to `Panel.test_play`. The method is real
+    (`web.py:1067`); the class is not - the module spells itself `WebPanel`, at `web.py:563`,
+    and nothing in this repository has ever been called `Panel`.
+
+    That is the shape this is worth catching: the sentence reads as a pointer into the code,
+    and a reader who follows it searches `web.py` for a word that is not in it, at the moment
+    they are trying to find why a test press did what it did. A class renamed and the sentence
+    left behind is the same failure one edit later, and neither half announces itself: the
+    suite passes because the method still exists, and the document keeps pointing nowhere.
+
+    So the pair is the documents against the names the modules answer to, both halves read
+    live rather than written down here."""
+
+    claims = _the_dotted_claims_the_documents_make()
+    names = _the_names_the_program_answers_to()
+    assert claims, "no document spells a `Class.method` at all, so this guard reads nothing"
+    assert names, "no class and no def found under src/muezzin, so this guard has nothing " \
+                  "to compare against"
+    wrong = [f"{where} says {cls}.{method}" for cls, method, where in claims
+             if cls not in names or method not in names]
+    assert not wrong, "; ".join(wrong) + (
+        ": the program has no such name, so the sentence is not a pointer into this code")
+
+
+def test_the_dotted_name_guard_follows_a_method_the_project_renamed():
+    """Renaming the method and carrying the sentence along with it is one change, and the
+    guard takes it. It pairs the prose to the module; it does not freeze either word."""
+
+    def agrees(claims, names):
+        return [f"{cls}.{method}" for cls, method in claims
+                if cls not in names or method not in names]
+
+    panel = "Web" + "Panel"
+    play = "test_" + "play"
+    assert not agrees([(panel, play)], {panel, play}), (
+        "the document as it now stands was refused")
+    alone = agrees([(panel, "test_out")], {panel, play})
+    assert alone == [panel + ".test_out"], (
+        "a method renamed in the module while the sentence still names the old one read as "
+        "a pointer into this code")
+    assert not agrees([(panel, "test_out")], {panel, "test_out"}), (
+        "the rename carried through the module and the sentence has to read as fine")
+
+
 # The places a person, or a job, is told to install an extra. A group no sentence
 # names and no module imports is not an option on offer; it is a leftover.
 EXTRA_READERS = DOCS + [".github/workflows/ci.yml", ".github/workflows/image.yml",
                         "packaging/windows-service/README.md"]
+
+
 
 
 def _the_extras_pyproject_offers() -> dict:
