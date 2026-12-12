@@ -673,3 +673,69 @@ def test_the_published_address_guard_follows_a_repository_that_moved():
         "documents left naming the repository the build no longer pushes read as fine")
     assert current(moved, {moved}), (
         "an address rewritten with the repository has to read as fine")
+
+
+def _the_systems_the_matrix_runs_on():
+    """The runner images the pytest job builds on, as the workflow spells them."""
+
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    doc = yaml.safe_load(text)
+    return [str(entry) for entry in doc["jobs"]["pytest"]["strategy"]["matrix"]["os"]]
+
+
+def _the_systems_a_sentence_names(text, anchor):
+    """The operating systems written into a sentence, lowered and split on commas."""
+
+    flat = " ".join(text.split())
+    hit = re.search(anchor + r"([a-zA-Z, ]+?), on Python", flat)
+    assert hit, f"the document no longer says it where this test reads it: {anchor}"
+    words = re.split(r",|\band\b", hit.group(1))
+    return {word.strip().lower() for word in words if word.strip()}
+
+
+def test_the_systems_the_document_credits_ci_with_are_the_ones_the_matrix_names():
+    """docs/HOW-IT-WORKS.md:1253 promises three operating systems, and the matrix is the
+    only file that can keep that promise.
+
+    The sentence reads "CI runs the suite and the oracle on ubuntu, windows and macOS",
+    and the paragraph under it spends two measured readings on the differences between
+    them - a Windows `PermissionError` carrying a `winerror` no other system has, a mac
+    reaching a file through `afplay`. `ci.yml:48` is what decides whether any of that is
+    tested, and nothing in this suite had ever read it: cutting `macos-latest` to save
+    runner minutes is an ordinary edit, the job names stop mentioning a mac, every check
+    stays green, and the document goes on explaining what the mac job proved.
+
+    So the systems the document names have to be the systems the workflow names, with
+    only the `-latest` suffix between them. Versions are left to the guard above, which
+    already pairs those.
+    """
+
+    runs = _the_systems_the_matrix_runs_on()
+    assert len(runs) >= 2, f"the pytest matrix is not shaped as this test reads it: {runs}"
+    how = (ROOT / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    named = _the_systems_a_sentence_names(how, r"CI runs the suite and the oracle on ")
+    expected = {entry.split("-")[0].lower() for entry in runs}
+    assert named == expected, (
+        f"the document says CI runs on {' and '.join(sorted(named))} while the matrix runs "
+        f"{' and '.join(sorted(expected))}: the systems a reader is told a failure was "
+        "seen on are not the systems anything looks at")
+
+
+def test_the_system_guard_follows_a_runner_the_project_dropped():
+    """A runner cut from the matrix, with the sentence rewritten in the same edit, is a
+    decision rather than a stale claim."""
+
+    def current(matrix, sentence):
+        expected = {entry.split("-")[0].lower() for entry in matrix}
+        named = _the_systems_a_sentence_names(sentence, "CI runs the suite and the oracle on ")
+        return bool(expected) and named == expected
+
+    three = "CI runs the suite and the oracle on " + "ubuntu, windows and macOS, on Python"
+    assert current(["ubuntu-latest", "windows-latest", "macos-latest"], three) is True, (
+        "the sentence as written today was refused")
+    dropped = ["ubuntu-latest", "windows-latest"]
+    assert current(dropped, three) is False, (
+        "a mac cut from the matrix while the document still promises one reads as fine")
+    rewritten = "CI runs the suite and the oracle on " + "ubuntu and windows, on Python"
+    assert current(dropped, rewritten) is True, (
+        "a document rewritten in the same edit as the matrix has to read as fine")
