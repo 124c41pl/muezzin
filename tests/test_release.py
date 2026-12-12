@@ -2832,3 +2832,69 @@ def test_the_kind_count_guard_follows_a_kind_the_program_added():
     assert verdict(nine, names + [".aif" + "f"], 9) == [], (
         "the same suffix carried through the set, the list and both spelled counts is a "
         "change, and it has to read as fine")
+
+
+def _the_longest_line_in_the_package():
+    """(length, file) for the longest physical line in `src/muezzin`, the package the lint
+    configuration is written for."""
+
+    best = (0, "")
+    for module in sorted((HERE / "src" / "muezzin").glob("*.py")):
+        for line in module.read_text(encoding="utf-8").splitlines():
+            if len(line) > best[0]:
+                best = (len(line), module.name)
+    return best
+
+
+def test_the_line_length_the_lint_config_presents_is_the_real_one():
+    """pyproject.toml:88-89 is the sentence that explains why E501 is off: "The page module
+    carries whole rules of CSS and the table rows the page builds on one line each - the
+    longest line in the package is 1199 characters". That figure is the whole argument: a
+    reviewer deciding whether to switch width checking back on reads a number, not a
+    feeling, and `select = ["E4", "E7", "E9", "F"]` right above it is written to match.
+
+    Measured on 2026-12-12 the longest line in `src/muezzin` is 1199 characters, in
+    `page.py`, so the sentence is true today and nothing anywhere had checked it. The claim
+    sits in the one file a contributor opens to change lint rules, several folders away from
+    the page module that sets the record, and the page grows by design: a longer sentence
+    under a card, one more column in a table row, and the number is quietly wrong in both
+    directions - too small, and the comment justifies a width rule that would still fail;
+    too large, and it defends slack nobody has.
+
+    So the number the configuration states has to be the length of the longest line in the
+    package. Lengthening a page line and restating the figure in the same change is an
+    ordinary edit, which is what the companion test below says."""
+
+    pyproject = (HERE / "pyproject.toml").read_text(encoding="utf-8")
+    stated = re.findall(r"the longest line in the package is[\s#]*?(\d+)[\s#]*?characters",
+                        pyproject)
+    assert stated, (
+        "pyproject.toml no longer states how long the longest line in the package is, which "
+        "is the reason its `select` list leaves E501 out"
+    )
+    longest, holder = _the_longest_line_in_the_package()
+    assert longest > 200, (
+        f"the longest line in src/muezzin is {longest}, which is short enough that E501 "
+        "would not hurt: this pairing and the decision it records both need re-reading")
+    wrong = [value for value in stated if int(value) != longest]
+    assert not wrong, (
+        f"pyproject.toml says the longest line in the package is {' '.join(wrong)} "
+        f"characters while {holder} now carries {longest}: the sentence that justifies "
+        "leaving width checking off no longer describes this package")
+
+
+def test_the_longest_line_guard_follows_a_page_line_that_grew():
+    """Pairing, not a frozen 1199: a longer line in the package with the figure restated in
+    pyproject.toml reads as fine. Built from pieces so this file cannot match the pattern it
+    reads."""
+
+    def verdict(stated, longest):
+        return [value for value in stated if int(value) != longest]
+
+    assert verdict(["119" + "9"], 1199) == [], "a figure and a length that agree read as fine"
+    assert verdict(["119" + "9"], 1199 + 40) == ["1199"], (
+        "a line grew past the stated figure and the sentence kept the old number, which has "
+        "to read as out of step")
+    assert verdict(["123" + "4"], 1234) == [], (
+        "the same growth restated in the configuration is a change, and it has to read as "
+        "fine")
