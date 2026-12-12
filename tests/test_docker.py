@@ -810,3 +810,97 @@ def test_the_architecture_guard_follows_a_platform_the_build_dropped():
     rewritten = "builds `linux/amd64` when you push a tag"
     assert current(one, rewritten) is True, (
         "a sentence rewritten with the build has to read as fine")
+
+
+def _the_step_that_tries_to_refuse_a_version_mismatch(steps):
+    """The one step in the build that reads pyproject.toml, if there is one."""
+
+    reads = [i for i, step in enumerate(steps) if "pyproject.toml" in step.get("run", "")]
+    return reads
+
+
+def test_the_build_refuses_a_tag_and_a_version_that_disagree():
+    """docs/HOW-IT-WORKS.md:1187 tells the reader the workflow refuses; one shell step
+    decides whether it does.
+
+    The sentence is "`latest` is published too, and the workflow refuses to build if the
+    tag and the version in `pyproject.toml` disagree." The mechanism is `image.yml:72-81`:
+    the tag is stripped of its `v`, `grep -m1 '^version = ' pyproject.toml` reads what the
+    commit thinks it is, and a mismatch ends the run. Nothing in this suite had checked
+    that the mechanism is still there, still reaches pyproject.toml in the form that file
+    actually writes, and still sits where refusing can stop a publish.
+
+    Both ways this rots quietly. Soften the step - drop the exit, or let it only print -
+    and a release built from a commit whose version line was never bumped publishes an
+    image tagged one number ahead of its own code, under `latest`, which is what everybody
+    who pulls without naming a version gets. Reformat the version line in pyproject.toml
+    and the grep finds nothing, so every release build refuses with an empty string while
+    the documents go on saying a release is what a `v*` push produces.
+
+    So: the step exists, its grep pattern is a pattern the real pyproject.toml answers to
+    exactly once, it exits nonzero rather than reporting, and it runs before anything
+    signs in to the registry.
+    """
+
+    text = (ROOT / ".github" / "workflows" / "image.yml").read_text(encoding="utf-8")
+    steps = yaml.safe_load(text)["jobs"]["build"]["steps"]
+    reads = _the_step_that_tries_to_refuse_a_version_mismatch(steps)
+    assert len(reads) == 1, (
+        f"{len(reads)} steps read pyproject.toml, where the documents promise one that "
+        "settles the version")
+    step = steps[reads[0]]
+    body = step["run"]
+    assert "exit 1" in body, (
+        "the version check only mentions the mismatch: a release whose tag and version "
+        "disagree still publishes, under latest, one number ahead of its own code")
+
+    pattern = re.search(r"grep -m1 '([^']+)' pyproject\.toml", body)
+    assert pattern, (
+        "the version is no longer read out of pyproject.toml in a form this can check")
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8").splitlines()
+    matched = [line for line in pyproject if re.match(pattern.group(1), line)]
+    assert len(matched) == 1, (
+        f"the build's grep for {pattern.group(1)!r} answers {len(matched)} lines in "
+        "pyproject.toml: an empty answer makes every release build refuse with a blank "
+        "version, and the documents still say a v* push publishes one")
+    quoted = matched[0].split('"')
+    assert len(quoted) >= 3 and re.fullmatch(r"\d+\.\d+\.\d+", quoted[1]), (
+        f"the line the build reads is {matched[0]!r}, and `cut -d'\"' -f2` on it hands the "
+        "comparison something that is not a version")
+
+    login_at = [i for i, step in enumerate(steps)
+                if "login" in str(step.get("name", "")).lower()
+                or "login" in str(step.get("uses", ""))]
+    assert login_at, "the build no longer signs in to a registry, so nothing publishes anyway"
+    assert reads[0] < login_at[0], (
+        "the version check runs after the registry sign-in, so a refused build has already "
+        "been offered to the registry")
+
+
+def test_the_refusal_guard_follows_a_version_line_rewritten_in_both_files():
+    """A version line reformatted, with the build's grep moved in the same edit, is a
+    change of style rather than a release that silently stops happening."""
+
+    def current(run_body, pyproject_lines):
+        if "exit 1" not in run_body:
+            return False
+        pattern = re.search(r"grep -m1 '([^']+)' pyproject\.toml", run_body)
+        if not pattern:
+            return False
+        matched = [line for line in pyproject_lines if re.match(pattern.group(1), line)]
+        if len(matched) != 1:
+            return False
+        quoted = matched[0].split('"')
+        return bool(len(quoted) >= 3 and re.fullmatch(r"\d+\.\d+\.\d+", quoted[1]))
+
+    body = "want=\"$(grep -m1 '^version = ' pyproject.toml | cut -d'\"' -f2)\"; exit 1"
+    spaced = ['[project]', 'version = "0.2.0"', '']
+    assert current(body, spaced) is True, "the arrangement the build ships today was refused"
+    assert current(body.replace("exit 1", "echo looked"), spaced) is False, (
+        "a check that only reports a mismatch reads as a refusal")
+    squashed = ['[project]', 'version="0.2.0"', '']
+    assert current(body, squashed) is False, (
+        "a version line the build can no longer read still looks like a release")
+    moved = body.replace("'^version = '", "'^version='")
+    assert current(moved, squashed) is True, (
+        "a grep moved along with the reformatted line has to read as fine")
