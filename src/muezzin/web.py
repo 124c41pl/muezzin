@@ -853,7 +853,7 @@ class WebPanel:
                        # reads "solar midnight" or "jafari midnight" and says which
                        # night the file is using without a sentence about it.
                        "midnight": "jafari" if p.params.midnight_from_fajr else "solar",
-                       "asr": "hanafi" if p.asr_shadow == 2.0 else "standard"},
+                       "asr": "hanafi" if p.asr_shadow == calc.ASR_SHADOW_HANAFI else "standard"},
             # what the file pins that a preset name would otherwise decide, so the
             # panel can say so instead of implying a dropdown did something it did not.
             "overridden": [f for f in yamledit.block_fields(text, "method")
@@ -1294,7 +1294,7 @@ class WebPanel:
 
         params = self.runner.profile.params
         saved["method"] = params.label
-        saved["asr"] = "hanafi" if self.runner.profile.asr_shadow == 2.0 else "standard"
+        saved["asr"] = "hanafi" if self.runner.profile.asr_shadow == calc.ASR_SHADOW_HANAFI else "standard"
         if still:
             saved["still_overridden"] = still
         return saved

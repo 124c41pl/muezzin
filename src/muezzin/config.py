@@ -17,8 +17,8 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from .calc import (ASR_SHADOW_HANAFI, ASR_SHADOW_STANDARD, Adjustments, Location,
-                   MethodParams, method_from_config)
+from . import calc
+from .calc import Adjustments, Location, MethodParams, method_from_config
 
 # A `host:` ends up inside a URL the daemon builds when it talks to a LAN box, so
 # keep it to what a hostname or an IP literal is actually allowed to contain.
@@ -337,7 +337,8 @@ def load_profile(path) -> Profile:
     margin = mraw.pop("adjustments", None) or {}
     params = method_from_config({"method": preset, **mraw})
 
-    shadow = ASR_SHADOW_HANAFI if str(shadow_raw).lower().startswith("hana") else ASR_SHADOW_STANDARD
+    shadow = (calc.ASR_SHADOW_HANAFI if str(shadow_raw).lower().startswith("hana")
+              else calc.ASR_SHADOW_STANDARD)
 
     araw = raw.get("adjustments") or {}
     for label, table in (("method.adjustments", margin), ("adjustments", araw)):

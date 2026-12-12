@@ -717,7 +717,7 @@ class Runner:
         # told to read is the one this goes to.
         log.info("muezzin %s daemon: %s / %s / asr=%s", release_version(),
                  self.profile.location, self.profile.params.label,
-                 "hanafi" if self.profile.asr_shadow == 2.0 else "standard")
+                 "hanafi" if self.profile.asr_shadow == calc.ASR_SHADOW_HANAFI else "standard")
         while not self._stop.is_set():
             # one pass per generation: a config edit bumps the counter and this
             # loop recomputes the whole queue instead of waiting on the old one

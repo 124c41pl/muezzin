@@ -1189,6 +1189,34 @@ def test_the_asr_rides_with_the_method_and_an_override_survives_it(tmp_path):
         runner.shutdown()
 
 
+def test_both_panel_doors_say_hanafi_of_the_ratio_the_file_means(tmp_path, monkeypatch):
+    """The panel names the asr choice twice: in the state the cards are painted from, and in
+    the reply when a method is changed. Both compare the profile against calc.ASR_SHADOW_HANAFI,
+    the same constant config.py maps the word `hanafi` in the file onto. Spelling the ratio out
+    instead leaves one door answering a Hanafi profile with `standard` once the ratio moves, and
+    the card disagreeing with the file the person just edited."""
+    monkeypatch.setattr(webmod.calc, "ASR_SHADOW_HANAFI", 7.5)
+    text = BASE.replace("method: {preset: isna, adjustments: {dhuhr: 0}}",
+                        "method: {preset: isna, asr_shadow: hanafi, adjustments: {dhuhr: 0}}")
+    assert "asr_shadow: hanafi" in text, "the test profile no longer asks for a Hanafi asr"
+    web, _, runner = _serve(tmp_path, text)
+    try:
+        assert runner.profile.asr_shadow == 7.5, (
+            "config no longer reads the word hanafi as the constant the doors ask")
+        _, st = call(web.port, "/api/state")
+        assert st["method"]["asr"] == "hanafi", (
+            f"the file says hanafi and the panel's state says {st['method']['asr']!r}: the "
+            "state spelled the ratio instead of asking the constant the file is read through")
+        status, reply = call(web.port, "/api/method", {"preset": "isna", "asr_shadow": "hanafi"})
+        assert status == 200, reply
+        assert reply["asr"] == "hanafi", (
+            "the reply to a method change calls a Hanafi profile by the wrong name for the "
+            "same reason")
+    finally:
+        web.stop()
+        runner.shutdown()
+
+
 def test_the_page_is_told_what_the_file_overrides(tmp_path):
     # the panel reads this from state, not only from the reply to its own write:
     # a preset name that does not decide everything has to be visible before

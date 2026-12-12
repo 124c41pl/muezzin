@@ -209,7 +209,8 @@ def _fmt(h):
 
 def cmd_times(profile: Profile, date, days: int) -> int:
     keys = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight", "true_night"]
-    print(f"# {profile.params.label}  asr={'hanafi' if profile.asr_shadow == 2.0 else 'standard'}")
+    print(f"# {profile.params.label}  "
+          f"asr={'hanafi' if profile.asr_shadow == calc.ASR_SHADOW_HANAFI else 'standard'}")
     print(f"# {profile.location.latitude}, {profile.location.longitude} {profile.location.timezone}"
           f"  (hl rule: {profile.params.high_latitude_rule})")
     # stderr, so a table that is piped somewhere stays a table

@@ -763,3 +763,45 @@ def test_the_box_port_guard_follows_a_moved_port():
     assert set(re.findall(r"self\.cfg\.port or (\d+)", behind)) != {"8123"}, (
         "a daemon still dialling the old port read as moved")
 
+
+def test_the_times_header_says_hanafi_of_the_ratio_the_file_means(tmp_path, capsys, monkeypatch):
+    """Four places tell a person which asr a profile is using: the header of `muezzin
+    times`, the line the daemon logs at start, the panel's state, and the reply to a method
+    change. config.py turns the word `hanafi` in the file into calc.ASR_SHADOW_HANAFI, and
+    those four doors decide the word by comparing the profile against that same constant.
+    Each of them used to compare against the number 2.0 spelled out instead, so a ratio
+    moved in one place left three doors calling a Hanafi profile standard, the page
+    disagreeing with the file it just read. So move the ratio once and every door follows."""
+    import re
+    from pathlib import Path
+
+    from muezzin import calc
+
+    monkeypatch.setattr(calc, "ASR_SHADOW_HANAFI", 7.5)
+    root = Path(__file__).resolve().parents[1]
+    example = (root / "config" / "example.yaml").read_text(encoding="utf-8")
+    text = re.sub(r"(?m)^( *asr_shadow:\s*)\w+", r"\g<1>hanafi", example, count=1)
+    assert text != example, "config/example.yaml no longer carries an asr_shadow line"
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(text, encoding="utf-8")
+    assert main(["times", "-c", str(path), "--date", "2027-01-01"]) == 0
+    printed = capsys.readouterr().out
+    assert "asr=hanafi" in printed, (
+        "the file says hanafi, the ratio the parser answers with is 7.5, and the header of "
+        "the table still calls it standard: the door spelled the old number instead of "
+        "asking the constant that file is read through")
+
+
+def test_the_asr_word_guard_follows_a_moved_shadow_ratio():
+    """The guard above does not hold 2.0 in place. A ratio moved once, with every door that
+    prints the word reading it from the same constant, reads as one number to it. Built from
+    pieces so this file cannot match its own patterns."""
+    import re
+
+    moved = 'asr = "hanafi" if profile.asr_shadow == ' + "7.5" + ' else "standard"'
+    assert set(re.findall(r"asr_shadow == ([\d.]+)", moved + "\n" + moved)) == {"7.5"}, (
+        "an asr label carried through every door was refused")
+    behind = 'asr = "hanafi" if profile.asr_shadow == ' + "2.0" + ' else "standard"'
+    assert set(re.findall(r"asr_shadow == ([\d.]+)", behind)) != {"7.5"}, (
+        "a door still spelling the old ratio read as moved")
+
