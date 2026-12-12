@@ -2300,6 +2300,80 @@ def test_the_profile_the_service_reads_is_the_one_the_installer_writes():
         "and take the one the household actually has")
 
 
+HOUSEHOLD_FOLDER = re.compile(r"(?i)(?:%ProgramData%|C:\\+ProgramData|\$env:ProgramData)"
+                             r"[\\/]+([A-Za-z0-9_-]+)")
+
+
+def _household_names(page: str, folder: str):
+    """Every folder a packaging page says a person's files live in, and whether the
+    installer actually fills that one. The page is read, not the machine: everything here
+    is written down by whoever assembled the build."""
+    return [(page.count("\n", 0, m.start()) + 1, m.group(1))
+            for m in HOUSEHOLD_FOLDER.finditer(page) if m.group(1) != folder]
+
+
+def test_the_packaging_page_names_the_folder_the_installer_fills():
+    r"""The packaging page tells a person two things about the folder under ProgramData:
+    what an install left in it (README:99, right after the run that installed it), and
+    which folder to delete once they are sure nothing in it is theirs (README:243-249,
+    quoting the `usDone` message the setup prints - muezzin-setup.iss:1460-1461 builds that
+    sentence out of `ExpandConstant('{commonappdata}\muezzin')`, which is why the quote on
+    the page reads `C:\ProgramData\muezzin` rather than in the installer's own dialect).
+
+    Measured on 2026-12-11, the two page spellings and the four places in the code agree on
+    one folder called `muezzin`, and the four places in the code are pinned to each other by
+    the test above. The page is the only one of the six that nothing reads back: a folder
+    renamed in the installer leaves the page pointing a person at a folder that was never
+    made, and the sentence that does it is in the uninstall section, which is exactly where
+    somebody looks when they want their files back.
+
+    So the folder is taken out of the shipped definition rather than written in here, and
+    every folder the page names under ProgramData has to be that one. The checklist rows and
+    the two long documents are left alone on purpose, for the reason the test above gives:
+    those quote what a machine printed during a run, and this page's two sentences are what
+    the installer does, which changes when the installer changes."""
+    definition = ET.fromstring((PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8"))
+    opening = re.compile(r'-c "%ProgramData%\\([^"\\]+)\\')
+    started = opening.search(definition.findtext("startarguments"))
+    assert started, "the definition no longer names a household folder in its start arguments"
+    folder = started.group(1)
+
+    page = (PACKAGING / "README.md").read_text(encoding="utf-8")
+    named = HOUSEHOLD_FOLDER.findall(page)
+    assert len(named) >= 2, (
+        f"the packaging page names the household folder {len(named)} time(s), and its two "
+        "sentences about what an install leaves and what to delete are the reason this "
+        "comparison exists")
+    wrong = _household_names(page, folder)
+    assert not wrong, (
+        f"the packaging page names {wrong} under ProgramData while the service definition "
+        f"opens its profile from {folder}\\muezzin.yaml and the setup fills {folder}: a "
+        "person following the page would search a folder nothing wrote, and the folder they "
+        "were warned about would be the one still holding their profile")
+
+
+def test_the_folder_the_packaging_page_promises_moves_with_the_installer():
+    """Rebuilt from pieces so this file's own prose cannot be read as the page's: the
+    uninstall sentence, with the folder the installer puts in it.
+
+    A page that says `muezzin` while the definition opens `azansp` is refused, because that
+    is the rename nobody carried through. And the same page rewritten to `azansp` is
+    accepted against that definition, which is what makes this a pairing rather than a rule
+    about the word muezzin: renaming the folder is allowed, silently is not."""
+    bs = chr(92)
+    page = ("None of that is muezzin, and none of it is your profile, which is in C:" + bs
+            + "ProgramData" + bs + "muezzin. Look inside, and delete the folder once you are "
+            "sure nothing in it is yours.")
+    assert not _household_names(page, "muezzin"), "the page as shipped was refused"
+    moved = _household_names(page, "azansp")
+    assert moved and moved[0][1] == "muezzin", (
+        f"a page still promising muezzin was accepted for a definition that opens azansp: "
+        f"{moved}")
+    carried = page.replace("ProgramData" + bs + "muezzin", "ProgramData" + bs + "azansp")
+    assert not _household_names(carried, "azansp"), (
+        "the page carried through to the renamed folder was still refused")
+
+
 def test_the_install_script_tells_you_where_the_logs_landed():
     r"""`install.ps1` ends by telling a person what to dial and where to look if the page
     never answers, and the second half of that sentence used to read "the log lives in this
