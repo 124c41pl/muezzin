@@ -1269,3 +1269,94 @@ def test_a_shown_command_only_has_to_be_one_the_parser_builds():
     quote = "```\nmuezzin " + "could not" + " save the profile\n```\n"
     assert not _commands_a_fenced_block_shows(quote), \
         "an untagged block quoting what the program printed read as a typed command"
+
+
+def _flags_the_parser_declares() -> dict:
+    """Which flags each subcommand answers to, read off cli.py.
+
+    The flags a block adds are the ones it declares itself plus the ones a shared
+    helper adds on its behalf: times, next, where, daemon, web and play-now all
+    ask for the profile through one helper rather than repeating the option."""
+    source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8")
+    FLAG = r'add_argument\(\s*"(-{1,2}[a-z][a-z-]*)"'
+    helpers = {}
+    for hit in re.finditer(r"(?m)^(\s*)def (add_\w+)\((\w+)\):", source):
+        indent, name = hit.group(1), hit.group(2)
+        body = []
+        for line in source[hit.end():].splitlines():
+            if line.strip() and not line.startswith(indent + " "):
+                break
+            body.append(line)
+        helpers[name] = set(re.findall(FLAG, "\n".join(body)))
+    blocks = {}
+    starts = [(hit.group(1), hit.start())
+              for hit in re.finditer(r'sub\.add_parser\(\s*"([a-z][a-z-]*)"', source)]
+    for index, (command, start) in enumerate(starts):
+        part = source[start:starts[index + 1][1] if index + 1 < len(starts) else len(source)]
+        flags = set(re.findall(FLAG, part))
+        for name, shared in helpers.items():
+            if re.search(rf"\b{name}\(\w+\)", part):
+                flags |= shared
+        blocks[command] = flags
+    return blocks
+
+
+def test_the_flags_the_documents_type_belong_to_the_command_they_are_typed_with():
+    """A flag is not a global: `--write` belongs to `where`, `--days` to `times` and
+    `next`, and argparse refuses a flag it has not attached to the command typed. So a
+    document that types `muezzin times --write rome` prints a usage error at a reader
+    who copied the line exactly, and the sentence next to it still reads correctly.
+
+    Both sides are read from their sources: the flags from the subparser blocks as
+    cli.py builds them, including what a shared helper attaches, and the typed lines
+    from the bash fences."""
+    declared = _flags_the_parser_declares()
+    assert len(declared) >= 8, f"cli.py now builds {len(declared)} subparser blocks"
+    checked = 0
+    for rel in ("README.md", "docs/HOW-IT-WORKS.md"):
+        for line in _lines_typed_in_bash((REPO / rel).read_text(encoding="utf-8")):
+            hit = re.match(r"(?:\$ |PS> )?muezzin ([a-z][a-z-]*)(.*)", line)
+            if not hit:
+                continue        # a fence also holds the cp and mkdir that set the house up
+            command, rest = hit.group(1), hit.group(2)
+            typed = set(re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", rest))
+            assert command in declared, (
+                f"{rel} shows {command}, which the parser has no block for")
+            stray = sorted(typed - declared[command])
+            assert not stray, (
+                f"{rel} types {' and '.join(stray)} with `muezzin {command}`, which answers "
+                f"to {', '.join(sorted(declared[command])) or 'no flags at all'}: the copied "
+                "line would stop with a usage error")
+            checked += len(typed)
+    assert checked >= 6, f"only {checked} typed flags were checked, so this guard is hollow"
+
+
+def _lines_typed_in_bash(text: str) -> list:
+    """Every line a reader could copy, in a bash-tagged fence."""
+    lines, inside = [], False
+    for line in text.splitlines():
+        if re.match(r"^```bash\s*$", line.strip()):
+            inside = True
+            continue
+        if re.match(r"^```\s*$", line.strip()):
+            inside = False
+            continue
+        if inside and line.strip():
+            lines.append(line.strip())
+    return lines
+
+
+def test_the_flag_guard_follows_a_renamed_flag():
+    """Renaming a flag is allowed; what is not allowed is a document left typing the
+    old one. Built from pieces so this file cannot match its own patterns."""
+    where = "where", {"-c", "--" + "write"}
+    doc = "```bash\nmuezzin " + "where --write rome\n```\n"
+    typed = re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", doc.splitlines()[1])
+    assert typed == ["--write"]
+    assert not set(typed) - where[1], "a flag the command answers to was refused"
+    moved = "muezzin " + "where --save rome"
+    assert set(re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", moved)) - where[1], \
+        "the old flag was still accepted after the command stopped answering to it"
+    wrong = "muezzin " + "times --write rome"
+    assert set(re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", wrong)) - {"-d", "--days"}, \
+        "a flag typed with the wrong command went unnoticed"
