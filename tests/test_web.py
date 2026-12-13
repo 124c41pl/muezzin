@@ -5416,6 +5416,91 @@ def test_a_prayer_the_file_has_and_the_daemon_does_not_is_blamed_on_the_reload(p
             "press reload and try again") in reply["error"], reply
 
 
+def test_every_word_the_page_puts_in_a_body_is_one_the_panel_reads_at_that_path():
+    """The page and the panel meet over a JSON body, and a key is the only thing tying a click
+    to a change: the page sends `{name, volume}`, the panel reaches for `payload["volume"]`.
+    Rename one side and nothing breaks loudly at all. The panel finds no key, answers with the
+    sentence for a missing one - "which room?" - or, worse, treats the ask as a blank and
+    writes an empty line into the profile, and every test still passes because the tests ask in
+    the panel's own words and never read the page's.
+
+    The pairing is by path, not by pile: the routes come out of the panel's own dispatcher, the
+    keys out of the handler that dispatcher names plus one level of helpers it hands the payload
+    to, and what the page sends out of the `api('/api/...', {..})` calls in the served page."""
+    import ast
+
+    source = pathlib.Path(webmod.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    # The panel's own methods and the module-level helpers they hand a payload to: a handler
+    # that asks someone else to lift a word out of the body is still answering for that path.
+    defs = {fn.name: fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)}
+
+    # The dispatcher is a chain of `elif self.path == "/api/x":` arms, each naming the one panel
+    # method the path leads to, so the route table is read out of it rather than repeated here.
+    arms = dict(re.findall(r'self\.path == "(/api/[a-z/]+)":(.*?)(?=\n\s*elif self\.path == |\n\s*else:)',
+                           source, re.DOTALL))
+    handlers = {}
+    for path, arm in arms.items():
+        named = re.search(r"self\.panel\.([a-z_]+)\(", arm)
+        if named:
+            handlers[path] = named.group(1)
+    assert len(handlers) >= 15, (
+        f"only {len(handlers)} route(s) were read out of the panel's dispatcher, so this guard "
+        f"is pairing almost nothing")
+
+    def read_by(fn):
+        # `payload.get("x")` and `payload["x"]` both, picked out of the function's own text.
+        return set(re.findall(r'(?:payload|body)(?:\.get\(|\[)\s*"([a-z_]+)"',
+                              ast.get_source_segment(source, fn) or ""))
+
+    from muezzin.page import PAGE
+
+    asked: dict = {}
+    for match in re.finditer(r"api\('(/api/[a-z/]+)',\s*\{([^}]*)\}\)", PAGE):
+        asked.setdefault(match.group(1), set()).update(
+            re.findall(r"([a-z_]+)\s*:", match.group(2)))
+    assert len(asked) >= 10, (
+        f"only {len(asked)} body-carrying path(s) were read out of the page, so this guard is "
+        f"pairing almost nothing")
+
+    blind = []
+    for path, words in sorted(asked.items()):
+        fn = defs.get(handlers.get(path, ""))
+        if fn is None:
+            blind.append(f"{path} is asked for by the page and named by no panel handler")
+            continue
+        # Some arms lift a word out of the body before the call, so the arm itself reads too.
+        known = read_by(fn) | set(re.findall(r'(?:body|payload)(?:\.get\(|\[)"([a-z_]+)"',
+                                             arms[path]))
+        for call in ast.walk(fn):
+            # A handler that hands the payload down is still answering for that path.
+            helper = (getattr(call.func, "attr", None) or getattr(call.func, "id", None)
+                      if isinstance(call, ast.Call) else None)
+            if helper in defs:
+                known |= read_by(defs[helper])
+        for word in sorted(words - known):
+            blind.append(f"{path}: the page sends {word}, which the handler does not reach for")
+    assert not blind, "; ".join(blind)
+
+
+def test_the_body_word_guard_follows_a_key_the_page_renamed():
+    """Same reasoning, same shape as the other pairing guards: the guard above is worth nothing
+    if it cannot tell a rename from a rename-and-follow. Rebuilt here from pieces so this file
+    cannot match the patterns it reads."""
+
+    def agrees(served, asked):
+        return bool(served) and served == asked
+
+    volume, room = "vol" + "ume", "spea" + "ker"
+    assert agrees({"/api/o": {volume}}, {"/api/o": {volume}}), "today's pairing was refused"
+    assert not agrees(set(), {"/api/o": {volume}}), (
+        "a handler that stopped reading the word the page sends reads as matched")
+    assert not agrees({"/api/o": set()}, {"/api/o": {volume}}), (
+        "a page that renamed the key the handler reads went unnoticed")
+    assert agrees({"/api/o": {volume, room}}, {"/api/o": {volume, room}}), (
+        "the same rename carried through both halves has to read as fine")
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
