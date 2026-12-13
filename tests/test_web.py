@@ -7091,3 +7091,63 @@ def test_the_speaker_row_guard_follows_a_name_moved_on_one_side():
         "the same rename carried into the card has to read as fine")
     assert not drift({"name"}, group_rows - {"model"}), (
         "a name the scan builds that the card never prints is not drift")
+
+
+def _the_words_the_dispatcher_reaches_for_out_of_a_body() -> set:
+    """Every word the write dispatcher itself lifts out of the JSON body, read out of its arms -
+    `body.get("text", "")`, `body["name"]` - rather than repeated here. Those are the words the
+    dispatcher spends before a handler is even called: which recording to test, how many draws,
+    which text to save, how many days to move the Hijri date."""
+    import inspect as look
+
+    arms = look.getsource(webmod._Handler.do_POST)
+    return set(re.findall(r'body\.get\(\s*"([a-z_]+)"', arms)) | set(
+        re.findall(r'body\[\s*"([a-z_]+)"', arms))
+
+
+def test_every_word_the_dispatcher_reaches_for_is_one_something_sends():
+    """The other half of the body-word guard. That one checks the page sends words the panel
+    reads; this one checks the dispatcher does not read words nobody sends. A second name for the
+    same ask is what it catches: `/api/hijri` answered for both `days` and `offset`, and only
+    `days` is ever sent - by the page's `+1` and `-1` buttons, and by every press test. The spare
+    word explains nothing, and worse, it answers: a body that sends `offset` moves the date, so a
+    future page that reaches for the wrong word gets a real change instead of the refusal for a
+    missing one, and no test would ever have said so.
+
+    Words are allowed from either sender, page or press tests, because most write routes are
+    pressed by tests alone."""
+    from muezzin import page as page_mod
+
+    sent: set = set()
+    for match in re.finditer(r"api\('(/api/[a-z/]+)',\s*\{([^}]*)\}\)", page_mod.PAGE):
+        sent.update(re.findall(r"([a-z_]+)\s*:", match.group(2)))
+    assert len(sent) >= 15, (
+        f"only {sorted(sent)} body words were read out of the page, so this guard is blind")
+    pressed = pathlib.Path(__file__).read_text(encoding="utf-8")
+    for match in re.finditer(r'"/api/[a-z_/]+", *(\{[^}]*\})', pressed):
+        sent.update(re.findall(r'"([a-z_]+)":', match.group(1)))
+
+    wanted = _the_words_the_dispatcher_reaches_for_out_of_a_body()
+    assert len(wanted) >= 6, (
+        f"only {sorted(wanted)} words were read out of the dispatcher arms, so this guard is blind")
+    spare = sorted(wanted - sent)
+    assert not spare, (
+        f"the dispatcher reads {spare} out of a body and neither the page nor a press test ever "
+        "sends it, so that ask answers for a word nothing asks with")
+
+
+def test_the_dispatcher_word_guard_follows_a_word_nobody_sends():
+    """The self-proof: today's words read as fine, a word the dispatcher reads that no sender
+    names is the drift, and a word carried at both ends is fine again."""
+
+    def spare(wanted, sent):
+        return bool(wanted - sent)
+
+    days, text = "days", "text"
+    assert not spare({days, text}, {days, text}), "today's dispatcher words were refused"
+    assert spare({days, text, "offset"}, {days, text}), (
+        "the dispatcher reached for a second word for the Hijri ask and nothing sends it")
+    assert not spare({days, text, "offset"}, {days, text, "offset"}), (
+        "the same word carried by a sender has to read as fine")
+    assert not spare({days}, {days, text}), (
+        "a word something sends that the dispatcher does not read is not drift")

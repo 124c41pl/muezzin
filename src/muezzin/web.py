@@ -2814,7 +2814,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/location":
                 self._json(self.panel.set_location(body))
             elif self.path == "/api/hijri":
-                self._json(self.panel.set_hijri_offset(body.get("days", body.get("offset"))))
+                self._json(self.panel.set_hijri_offset(body.get("days")))
             elif self.path == "/api/audio":
                 self._json(self.panel.set_audio(body))
             elif self.path == "/api/speaker/add":
