@@ -674,6 +674,22 @@ def test_a_comment_on_a_line_of_its_own_survives_the_field_it_sits_under():
     assert "Kitchen speaker: 0.4" in new, "and nothing above or below shifted"
 
 
+def test_a_note_indented_under_a_field_does_not_end_its_block():
+    """The note sits at the same depth as the names, so it is inside the block and not
+    at its edge. Whoever removes the field has to step over the note, keep going to the
+    names on the far side of it, and still leave the note itself alone - a comment on a
+    line of its own is the person's, but it is not where the block stops."""
+    text = ('events:\n  - name: maghrib-dua\n    at: maghrib\n'
+            '    levels:\n      Kitchen speaker: 0.4\n'
+            '      # the kids asked for this one\n      Ilya office: 0.6\n'
+            '    media: [dua.mp3]\n')
+    new = ye.drop_field(text, "events", 0, "levels")
+    assert "Kitchen speaker" not in new, "the line before the note goes"
+    assert "Ilya office" not in new, "and so does the one after it"
+    assert "# the kids asked for this one" in new, "the note outlives the field around it"
+    assert "media: [dua.mp3]" in new, "and the next field down is untouched"
+
+
 def test_dropping_a_field_that_is_not_there_changes_nothing():
     """The web layer calls this after an edit that may or may not have just written the
     field; a second pass over a file that no longer holds it must be a no-op."""

@@ -707,23 +707,15 @@ def edit_entry_map(text, key, index, field, name, value):
                              f"underneath it to change a level here")
     # The block under the field: names at one column deeper, and nothing else.
     deeper, mine, last = None, [], hit
-    j = (hit + 1) if hit is not None else 0
-    while hit is not None and j < len(out):
-        body = out[j].strip()
-        if not body or body.startswith("#"):
-            j += 1
-            continue
-        col = len(out[j]) - len(out[j].lstrip(" \t"))
-        if col <= column:
-            break
-        if deeper is None:
-            deeper = col
-        if col == deeper:
-            last = j
-            pair = _split_pair(body)
-            if pair and pair[0] == name:
-                mine.append(j)
-        j += 1
+    if hit is not None:
+        for j, body, col in _indented_under(out, hit + 1, column):
+            if deeper is None:
+                deeper = col
+            if col == deeper:
+                last = j
+                pair = _split_pair(body)
+                if pair and pair[0] == name:
+                    mine.append(j)
     if mine and value is None:
         # Take the name's line out, and the field's own line as well if nothing is
         # left under it. A comment on a line of its own stays: it is the person's, not
@@ -827,7 +819,22 @@ def drop_field(text, key, index, field):
     if hit is None:
         return text
     gone = {hit}
-    j = hit + 1
+    for j, _body, _col in _indented_under(out, hit + 1, column):
+        gone.add(j)
+    out = [line for i, line in enumerate(out) if i not in gone]
+    return _splice(text, row, out)
+
+
+def _indented_under(out: list[str], start: int, column: int):
+    """The lines that belong to the field sitting at `column`.
+
+    Everything deeper than that column, from `start` down, and the first line that is
+    not deeper ends the block: that line is the next field along. Blank lines and a
+    comment on a line of its own are stepped over without ending the block and without
+    being counted - the comment is the person's, and a blank line between two names
+    under `members:` says nothing about where the block stops.
+    """
+    j = start
     while j < len(out):
         body = out[j].strip()
         if not body or body.startswith("#"):
@@ -836,10 +843,8 @@ def drop_field(text, key, index, field):
         col = len(out[j]) - len(out[j].lstrip(" \t"))
         if col <= column:
             break
-        gone.add(j)
+        yield j, body, col
         j += 1
-    out = [line for i, line in enumerate(out) if i not in gone]
-    return _splice(text, row, out)
 
 
 def _at(line, field, column):
