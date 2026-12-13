@@ -7295,3 +7295,93 @@ def test_the_level_book_guard_follows_the_book_being_moved_onto_an_output():
         "the manual started naming the output as the owner of a book the code keeps per process"
     assert not verdict(("out" + "put", "ev" + "ent"), ["out" + "put"]), \
         "the sentence and the code moved the book onto the output together, which reads as fine"
+
+
+def _the_two_roles_the_manual_gives_the_borrowers():
+    """Which borrower the manual says keeps the number, and which one writes it back.
+    Returns None when the manual stops making that rule."""
+
+    text = re.sub(r"\s+", " ", (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    noted = re.search(r"the number to go back to belongs to whoever picked the speaker up (\w+)",
+                      text)
+    written = re.search(r"whoever is (\w+) done with it is the one that writes that number back",
+                        text)
+    if not noted or not written:
+        return None
+    return noted.group(1), written.group(1)
+
+
+def _the_two_roles_the_book_actually_gives_them():
+    """The same rule as the book holds it, read out of the book rather than out of this
+    file: one speaker picked up by two outputs, and the two questions are which of those
+    borrowers' readings is the number it goes back to, and which of them writes it."""
+
+    from muezzin import backends
+
+    book = backends._LevelLedger()
+    where = ["f" + "irst", "l" + "ast"]
+    readings = [0.1, 0.6]
+    # The first output finds the kitchen at 10% and asks for 60%; the second arrives while
+    # it is still held, reads the 60% the first one put there, and asks for 40%.
+    claims = [book.claim("k", f"out-{i}", f"group {i}", ask, read)
+              for i, (ask, read) in enumerate(zip([0.6, 0.4], readings))]
+    assert claims[0][0] is not None, "the first borrower read where the speaker lived"
+    releases = [book.release("k", f"out-{i}", 0.4) for i in range(2)]
+    written, number = next(((position, answer[1])
+                            for position, answer in zip(where, releases)
+                            if answer[0] == "restore"), (None, None))
+    noted = next((position for position, read in zip(where, readings)
+                  if number == read), None)
+    return noted, written
+
+
+def test_the_borrower_the_manual_says_keeps_the_number_is_the_one_the_book_keeps_it_for():
+    """The manual's rule about a speaker two outputs both reach is a rule about order: "the
+    number to go back to belongs to whoever picked the speaker up first, and whoever is last
+    done with it is the one that writes that number back". The class docstring over the book
+    says the same thing in its own words, and the two agree today.
+
+    Nothing made them agree. Change `claim` to take the newest reading off the speaker, which
+    reads as a harmless simplification while the book is only consulted by one output in a
+    test, and the kitchen goes back to the level the first borrower left there - the exact
+    loss the class docstring says left a room at a mystery level "for the rest of the day".
+    Change `release` to write the number back as soon as any holder puts its claim down, and
+    the second borrower is still playing through the room over a level somebody already
+    moved.
+
+    So the rule is asked of the book itself - a fresh `_LevelLedger`, one speaker, two
+    outputs - and the two ordinals the book answers with are compared with the two the
+    manual prints."""
+
+    promised = _the_two_roles_the_manual_gives_the_borrowers()
+    assert promised, (
+        "the manual no longer says which borrower keeps the number and which writes it back, "
+        "so the sentence that explains the two-outputs-one-speaker rule has left the document")
+
+    kept = _the_two_roles_the_book_actually_gives_them()
+    assert all(kept), (
+        f"the book answers the two questions with {kept}, which is not a pair of borrowers at "
+        "all - the class docstring and the manual both say one notes and the last one writes")
+
+    assert kept == promised, (
+        f"the manual says the number is kept by whoever picked the speaker up {promised[0]} "
+        f"and written by whoever is {promised[1]} done with it, while the book keeps it for "
+        f"the {kept[0]} and hands it to the {kept[1]}")
+
+
+def test_the_borrower_order_guard_follows_the_book_being_resequenced():
+    """Moving the sentence and the book together reads as one change; moving one half does
+    not. Built from pieces so this file cannot agree with either file by accident."""
+
+    def verdict(promised, kept):
+        return kept != promised
+
+    sentence = ("f" + "irst", "l" + "ast")
+    assert not verdict(sentence, ("f" + "irst", "l" + "ast")), "the repo as shipped was refused"
+    assert verdict(sentence, ("sec" + "ond", "l" + "ast")), \
+        "claim started taking the newest reading and the manual still credits the first hand"
+    assert verdict(sentence, ("f" + "irst", "n" + "ot the last one")), \
+        "release started writing the number back on the first claim let go, over a room that " \
+        "is still playing"
+    assert not verdict(("sec" + "ond", "l" + "ast"), ("sec" + "ond", "l" + "ast")), \
+        "the sentence and the book moved to last-writer-notes together, which reads as fine"
