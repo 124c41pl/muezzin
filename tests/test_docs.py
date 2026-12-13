@@ -5037,3 +5037,86 @@ def test_the_scan_button_guard_follows_the_button_being_relabelled():
     assert verdict("**rescan** scans with mDNS", "<button id=" + '"scan"' + ">rescan</button>",
                    "press rescan to see what is on the LAN"), \
         "the button, the manual and the empty table renamed together has to pass"
+
+
+def _the_moments_the_manual_says_times_prints():
+    """HOW-IT-WORKS.md:53-59 closes the Events-card section with a promise: a prayer the profile
+    makes no call for is gone from the page, but "`muezzin times` and the API still give every one
+    of them".
+
+    Returns the sentence the manual makes, flattened, or None when the promise is not there."""
+
+    text = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig").split())
+    promised = re.search(r"`muezzin times` and the API still give every one of them", text)
+    return promised.group(0) if promised else None
+
+
+def _the_moments_the_times_table_prints():
+    """cli.py:210-229 prints the table with a header row built from its own column list.
+
+    Returns the column names in the header, in order."""
+
+    from muezzin.cli import main  # noqa: PLC0415 - only this check runs the command
+    import contextlib  # noqa: PLC0415
+    import io  # noqa: PLC0415
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        main(["times", "-c", str(REPO / "config" / "example.yaml"), "--date", "2027-01-01"])
+    for line in out.getvalue().splitlines():
+        if line.split()[:1] == ["date"]:
+            return line.split()[1:]
+    return None
+
+
+def test_the_moments_the_manual_says_times_gives_are_the_ones_the_table_prints():
+    """docs/HOW-IT-WORKS.md:53-59 explains what the single Events card costs, and settles it with
+    a promise: the moments the page no longer prints are still there, because "`muezzin times` and
+    the API still give every one of them".
+
+    The API half was checked - test_web.py:142 asserts the day the daemon sends carries exactly
+    `PRAYER_KEYS`. The command half was not: cli.py:211 carried its own list of eight columns,
+    written before `shurf` and `sunset` joined PRAYER_KEYS and the page's own ORDER, and no test
+    read the header. `muezzin times` was printing eight of ten moments for a profile that can
+    schedule all ten with `at: shurf` (the manual itself lists all ten at :491), while the manual
+    promised ten - and someone reading the manual had no way to see a Shaf' time at all.
+
+    So the table's header is compared to the scheduler's list of moments, and both to the sentence
+    the manual makes. The column list is fixed to print every one of them.
+
+    Nothing is frozen: a new moment can arrive in PRAYER_KEYS and has to arrive in the table too,
+    which is the point."""
+
+    from muezzin.scheduler import PRAYER_KEYS  # noqa: PLC0415
+
+    promised = _the_moments_the_manual_says_times_prints()
+    printed = _the_moments_the_times_table_prints()
+    assert promised is not None, (
+        f"the table prints {' '.join(printed or [])} and the manual no longer promises what the "
+        "command gives, which is what this check is for")
+    assert printed is not None, (
+        "`muezzin times` no longer prints a header row that starts with date, so nothing here "
+        "can say which moments the table gives")
+    assert printed == [key[:8] for key in PRAYER_KEYS], (
+        f"the times table prints {' '.join(printed)} while the scheduler's moments are "
+        f"{' '.join(PRAYER_KEYS)}: a moment that exists and is not in the table cannot be read "
+        "from the command the manual says gives every one of them")
+
+
+def test_the_times_columns_guard_follows_a_moment_being_added():
+    """Pairing, not a frozen table: a moment the scheduler knows that the table never learned about
+    reads wrong, and a table that learns it reads right. Built from literal pieces so this file
+    cannot match the sentence it quotes."""
+
+    def verdict(moments, columns):
+        return columns == [moment[:8] for moment in moments]
+
+    shipped = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight", "true_night",
+               "shurf", "sunse" + "t"]
+    assert verdict(shipped, [moment[:8] for moment in shipped]), "the table as shipped was refused"
+    assert not verdict(shipped + ["eid"], [moment[:8] for moment in shipped]), \
+        "a moment the scheduler gained that the table never printed reads wrong"
+    assert not verdict(shipped, [moment[:8] for moment in shipped[:-1]]), \
+        "a column the table prints for a moment nobody has reads wrong"
+    assert verdict(shipped + ["eid"], [moment[:8] for moment in shipped + ["eid"]]), \
+        "a moment added to the scheduler and to the table in one change has to pass"
