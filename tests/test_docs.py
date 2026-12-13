@@ -5977,3 +5977,87 @@ def test_the_commented_service_guard_follows_that_service_being_renamed():
     second = verdict("muezzin-" + "lookup-only",
                      ["muezzin-" + "lookup-only", "muezzin-" + "tile-cache"], True)
     assert second, "a second commented service nobody explains reads wrong"
+
+
+def _the_kinds_the_manual_says_survive_a_container():
+    """What docs/HOW-IT-WORKS.md:1226-1227 promises about speaker kinds in a container.
+
+    Returns (the kind it says cannot work, the kinds it offers instead), or None when the
+    manual no longer draws that line in those words."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    match = re.search(
+        r"\*\*`kind: ([a-z_]+)` cannot work inside one\.\*\*.{0,160}?Use ((?:`[a-z_]+`"
+        r"(?:, | or ))+`[a-z_]+`)", text, re.DOTALL)
+    if not match:
+        return None
+    offered = re.findall(r"`([a-z_]+)`", match.group(2))
+    return match.group(1), offered
+
+
+def test_the_kinds_the_manual_says_work_in_a_container_are_the_kinds_there_are():
+    """docs/HOW-IT-WORKS.md:1226-1227 tells anyone running muezzin in Docker that
+    "`kind: pc_speakers` cannot work inside one" and to "Use `google_cast`, `lan_box` or
+    `file`". That is the whole answer to a reader's question, and it names four of the
+    program's speaker kinds while claiming to settle all of them.
+
+    Nothing held that list to the registry. A kind renamed in backends.py leaves the manual
+    recommending something the program refuses to build; a kind added there leaves the
+    manual silently wrong about the one thing a container user has to choose. The first is
+    a config error someone hits at start; the second is a document that reads fine.
+
+    So the kind the manual excludes plus the kinds it offers have to be exactly the kinds
+    the program registers, with no name in the sentence missing from the registry and no
+    registered kind left unmentioned. A pairing, not a frozen four: kinds can be renamed
+    or added as long as the manual says which side of the container line they fall on."""
+
+    from muezzin import backends
+
+    claim = _the_kinds_the_manual_says_survive_a_container()
+    assert claim is not None, (
+        "HOW-IT-WORKS no longer names the kind that cannot work in a container and the "
+        "ones it offers instead, which is the claim this holds")
+    excluded, offered = claim
+    registered = set(backends.KINDS)
+
+    unknown = [kind for kind in [excluded] + offered if kind not in registered]
+    assert not unknown, (
+        f"the manual's container advice names {unknown}, and the program builds kinds "
+        f"{sorted(registered)}")
+    silent = sorted(registered - ({excluded} | set(offered)))
+    assert not silent, (
+        f"the program registers {silent}, and the manual settles every kind for a "
+        f"container without mentioning them: it excludes {excluded} and offers {offered}")
+    assert len(set(offered)) == len(offered), f"{offered} named twice"
+
+
+def test_the_container_kind_guard_follows_a_kind_being_renamed():
+    """Pairing, not a frozen registry. Driven from the registry read live but the manual's
+    words rebuilt from pieces, so the fixture cannot agree with the document or with a
+    mutated registry by accident."""
+
+    def verdict(excluded, offered, registered):
+        problems = []
+        problems += [f"{kind} is not a kind" for kind in [excluded] + offered
+                     if kind not in registered]
+        problems += [f"{kind} goes unmentioned" for kind in sorted(
+            registered - ({excluded} | set(offered)))]
+        return problems
+
+    registered = {"pc" + "_speakers", "file", "google" + "_cast", "lan" + "_box"}
+    today = verdict("pc" + "_speakers", ["google" + "_cast", "lan" + "_box", "file"],
+                    registered)
+    assert not today, f"the repo as shipped was refused: {today}"
+    renamed = verdict("pc" + "_audio", ["google" + "_cast", "lan" + "_box", "file"],
+                      registered)
+    assert renamed, "a kind renamed in the manual alone reads wrong"
+    assert verdict("pc" + "_speakers", ["google" + "_cast", "lan" + "_box"], registered), \
+        "an offered kind dropped from the manual alone reads wrong"
+    assert not verdict("pc" + "_speakers",
+                       ["google" + "_cast", "lan" + "_box", "audio" + "_file"],
+                       {"pc" + "_speakers", "google" + "_cast", "lan" + "_box",
+                        "audio" + "_file"}), \
+        "a kind renamed in the program and in the manual together has to pass"
+    assert verdict("pc" + "_speakers", ["google" + "_cast", "lan" + "_box", "file"],
+                   registered | {"wall" + "_display"}), \
+        "a new kind the manual never placed reads wrong"
