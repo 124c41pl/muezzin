@@ -520,7 +520,7 @@ media port only ever helps something on that same machine. So this shape is the
 timetable, the page and a `kind: file` output; driving a speaker is the
 host-networking shape above.
 
-One last thing worth the eight characters: the page has no login, so a bare
+One last thing worth the ten characters: the page has no login, so a bare
 `"8080:8020"` hands port 8080 on that machine's LAN address to everyone on the LAN,
 while `"127.0.0.1:8080:8020"` answers only on that machine.
 

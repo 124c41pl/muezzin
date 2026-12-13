@@ -5120,3 +5120,72 @@ def test_the_times_columns_guard_follows_a_moment_being_added():
         "a column the table prints for a moment nobody has reads wrong"
     assert verdict(shipped + ["eid"], [moment[:8] for moment in shipped + ["eid"]]), \
         "a moment added to the scheduler and to the table in one change has to pass"
+
+
+def _the_binding_the_readme_counts_characters_for():
+    """README.md:523-525 closes the Docker section with the one habit it asks for: the page has
+    no login, so publish it on the loopback address rather than the LAN address. The sentence
+    counts the cost of that habit - "worth the N characters" - and then prints both mappings, the
+    bare one and the one with an address in front of it.
+
+    Returns (the figure as written, the characters the two mappings differ by), or None when the
+    sentence does not print both mappings next to the figure it counts."""
+
+    text = " ".join((REPO / "README.md").read_text(encoding="utf-8-sig").split())
+    claim = re.search(r"worth the (\w+) characters", text)
+    if not claim:
+        return None
+    tail = text.find("answers only on that machine", claim.start())
+    if tail < 0:
+        return None
+    region = text[claim.start():tail + len("answers only on that machine")]
+    mappings = re.findall(r'"([^"]+)"', region)
+    if len(mappings) != 2:
+        return None
+    short, long = sorted(mappings, key=len)
+    if not long.endswith(short):
+        return None
+    return _figure(claim.group(1), "the README's character count"), long[: -len(short)]
+
+
+def test_the_characters_the_readme_says_a_loopback_binding_costs_are_the_ones_it_prints():
+    """README.md:523-525 asks for one habit and prices it: publishing the page as
+    `"127.0.0.1:8080:8020"` instead of `"8080:8020"` is "worth the N characters", and the two
+    mappings are printed in the same breath.
+
+    The price was wrong by two: the sentence said eight characters over, while the address it
+    prints in front of the bare mapping is `127.0.0.1:`, ten. A reader who counted them noticed
+    the README argues from numbers it did not check, about the one line that decides whether the
+    whole household's page is open to the LAN.
+
+    So the figure in words is compared to the characters the two printed mappings differ by.
+    Nothing is frozen: write a different address in front - `[::1]:`, `localhost:` - and the
+    figure has to move with it."""
+
+    counted = _the_binding_the_readme_counts_characters_for()
+    assert counted is not None, (
+        "the README no longer prices a loopback binding by counting the characters in front of "
+        "the mapping it prints, and that figure is what this check keeps honest")
+    figure, prefix = counted
+    assert figure == len(prefix), (
+        f"the README says a loopback binding is worth {figure} characters, but the address it "
+        f"prints in front of the bare mapping is {prefix!r}, which is {len(prefix)}")
+
+
+def test_the_binding_prefix_guard_follows_the_address_being_changed():
+    """Pairing, not a fixed ten: the README moving its figure while the address stays put reads
+    wrong, and the address moving with the figure reads right. Built from literal pieces so this
+    file cannot match the sentence it quotes."""
+
+    def verdict(figure, mapping, bare):
+        return figure == len(mapping) - len(bare) and mapping.endswith(bare)
+
+    shipped = '"127' + '.0.0.1:8080:8020"'
+    assert verdict(10, shipped.strip('"'), '"8080:8020"'.strip('"')), \
+        "the README as shipped was refused"
+    assert not verdict(8, shipped.strip('"'), '"8080:8020"'.strip('"')), \
+        "a figure that no longer matches the address printed next to it reads wrong"
+    assert not verdict(9, shipped.strip('"'), "8080:" + "8020"), \
+        "a figure counted off something other than the difference reads wrong"
+    assert verdict(6, "[::1]:" + "8080:8020", "8080:8020"), \
+        "a shorter address, priced at its own length, has to pass"
