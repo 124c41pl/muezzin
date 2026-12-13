@@ -6480,3 +6480,72 @@ def test_the_prayer_row_guard_follows_a_name_the_panel_renamed():
         "the same rename carried into the card has to read as fine")
     assert not disagrees({levels}, {levels, "tonight"}), (
         "a name the row carries and this card has no use for is not drift")
+
+
+def test_the_names_the_page_draws_the_hijri_line_from_are_the_names_that_line_is_answered_with():
+    """The Hijri date under the clock is one line the panel assembles in three places: `day_info`
+    in hijri.py answers with `hijri` and `hijri_ar` (and `marks`), `state` copies two of those
+    names into the reply it sends the page under `today`, and the page prints `st.today.hijri`
+    followed by `st.today.hijri_ar`.
+
+    All three agree today and nothing says they have to. The comment in `day_info` - "no year of
+    its own: the label already carries it" - is the same kind of claim the other row guards
+    price, and it only holds while nobody adds a name to one end: `day_info` grows a `year`, or
+    `state` starts picking a name `day_info` does not answer with, and the copy raises
+    `KeyError` inside `state` so the whole panel stops loading. And if the page renames what it
+    reads, the header shows "undefined AH" while every press test still passes, because the
+    press tests read the reply and never the printed line.
+
+    So the guard reads the names off all three ends and asks that the page's set and the panel's
+    pick are the same set, and that both are names `day_info` actually answers with.
+    """
+    import inspect as look
+
+    from muezzin import hijri as hijri_mod
+    from muezzin import page as page_mod
+
+    read = set(re.findall(r"st\.today\.([a-z_]\w*)", page_mod.PAGE))
+    assert len(read) >= 2, (
+        f"the page reads {sorted(read)} off the Hijri line, which is not the date and the "
+        "Arabic date that line prints")
+
+    body = look.getsource(webmod.WebPanel.state)
+    at = body.index('"today":')
+    line = body[at:body.index("\n", at)]
+    picked = set(re.findall(r'"([a-z_]+)"', line[line.index("for key in"):]))
+    assert len(picked) >= 2, f"state copies {sorted(picked)} into the reply, which is not a pair"
+
+    answered = set(re.findall(r'"([a-z_]+)":', look.getsource(hijri_mod.day_info)))
+    assert len(answered) >= 3, (
+        f"day_info answers with {sorted(answered)}, which is fewer names than the panel copies")
+
+    assert read == picked, (
+        f"the page reads {sorted(read)} off the Hijri line and the panel copies "
+        f"{sorted(picked)} into the reply for it: {sorted(read ^ picked)} is on one side only, "
+        "so that half the line prints nothing")
+    gone = picked - answered
+    assert not gone, (
+        f"the panel copies {sorted(gone)} out of day_info, which does not answer with those "
+        "names, and state raises while it builds the reply")
+
+
+def test_the_hijri_line_guard_follows_a_name_the_panel_renamed():
+    """The self-proof for a guard that runs in two steps: a name carried all the way through
+    reads as fine, and a name moved on one of the three ends is the drift."""
+
+    def disagrees(read, picked, answered):
+        return read != picked or bool(picked - answered)
+
+    label, arabic = "hijri", "hijri_ar"
+    assert not disagrees({label, arabic}, {label, arabic}, {label, arabic, "marks"}), (
+        "today's chain was refused")
+    assert disagrees({label, arabic}, {label, "hijri_spanish"}, {label, arabic, "marks"}), (
+        "the panel started copying a name day_info does not answer with")
+    assert disagrees({label, "hijri_spanish"}, {label, "hijri_spanish"},
+                         {label, arabic, "marks"}), (
+        "the panel copied a name and the page did not follow")
+    assert not disagrees({label, "hijri_spanish"}, {label, "hijri_spanish"},
+                             {label, "hijri_spanish", "marks"}), (
+        "the same rename carried into day_info has to read as fine")
+    assert not disagrees({label, arabic}, {label, arabic}, {label, arabic, "marks", "year"}), (
+        "a name day_info answers with that nobody copies is not drift")
