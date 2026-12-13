@@ -3823,3 +3823,86 @@ def test_the_default_set_figure_guard_follows_an_upgraded_ruff():
         "a figure priced against a ruff nobody runs reads wrong"
     assert verdict("0.18" + ".0", 246 + 12, "0.18" + ".0", 246 + 12), \
         "an upgrade and a recount in one change have to pass"
+
+
+def _the_version_words_the_build_demands():
+    """The two halves of one sentence, written in two files.
+
+    `build.ps1:87-89` asks the finished exe `--version` and refuses the build unless the
+    answer is exactly `muezzin $release`, because the name on disk proves nothing about the
+    bytes under it. `cli.py:862` is what answers, as argparse's `version=` string:
+    `f"muezzin {release_version()}"`. Both files write the words before the number by
+    hand.
+
+    Returns (the words the build script demands, the words the program prints), or None
+    when either half stopped being readable."""
+
+    build = (PACKAGING / "build.ps1").read_text(encoding="utf-8-sig")
+    demanded = re.search(r'\$says -ne "([^"]*)\$release"', build)
+    cli = (HERE / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8-sig")
+    printed = re.search(r'version=f"([^"]*)\{release_version\(\)\}"', cli)
+    if not demanded or not printed:
+        return None
+    return demanded.group(1), printed.group(1)
+
+
+def test_the_version_the_build_script_asks_for_is_the_version_the_program_gives():
+    """A build that cannot say which try it is gets thrown away by build.ps1:90, and that
+    refusal is only worth having if the string it compares against is the string the
+    program actually prints. Three places hold that sentence: the words before
+    `$release` in build.ps1:88, the words before `{release_version()}` in cli.py:862, and
+    the answer `--version` gives from this checkout. Nothing joined them, so a rewording
+    of the version line - the kind of thing that goes in while fixing how the panel's
+    bottom line reads - leaves every future Windows build dying on `refusing to build a
+    setup file that names it`, naming the exe as a liar when only the two spellings of the
+    prefix moved.
+
+    So the two literals are read back against each other, and against the live answer, and
+    the prefix has to be the whole line up to the version the stamp carries."""
+
+    from muezzin import release_version
+
+    words = _the_version_words_the_build_demands()
+    assert words is not None, (
+        "either build.ps1's `--version` self-check or cli.py's `version=` string stopped "
+        "being readable, and those two are what this compares")
+    demanded, printed = words
+    assert demanded == printed, (
+        f"build.ps1 refuses anything but {demanded!r}+the release, and the program calls "
+        f"itself {printed!r}+the release: the build would refuse its own output")
+
+    import subprocess
+    import sys
+
+    answer = subprocess.run([sys.executable, "-m", "muezzin", "--version"],
+                            capture_output=True, text=True, cwd=HERE, check=False)
+    assert answer.returncode == 0, f"`muezzin --version` failed: {answer.stderr.strip()}"
+    said = answer.stdout.strip()
+    assert said == demanded + release_version(), (
+        f"`muezzin --version` answers {said!r}, which is not what build.ps1 holds the exe "
+        f"to: {demanded!r} then {release_version()!r}")
+
+
+def test_the_version_line_guard_follows_the_words_being_reworded():
+    """Pairing, not a frozen prefix. Built from literal pieces so this file cannot match
+    the two strings it is comparing."""
+
+    def verdict(demanded, printed, answer):
+        problems = []
+        if demanded != printed:
+            problems.append(f"{demanded!r} against {printed!r}")
+        if answer != demanded + "0.2.0":
+            problems.append(f"the program answers {answer!r}")
+        return problems
+
+    today = ("muezzin ", "muezzin ", "muezzin " + "0.2.0")
+    assert not verdict(*today), f"the repo as shipped was refused: {verdict(*today)}"
+    assert verdict("muezzin ", "muezzin version ", "muezzin version 0.2.0"), \
+        "a version line reworded in the program alone reads wrong"
+    assert verdict("muezzin build ", "muezzin ", "muezzin 0.2.0"), \
+        "a self-check demanding more than the program says reads wrong"
+    assert verdict("muezzin ", "muezzin ", "muezzin 0.2.0-r9"), \
+        "the answer's own version moving away from what is stamped reads wrong"
+    together = ("muezzin version ", "muezzin version ", "muezzin version 0.2.0")
+    assert not verdict(*together), \
+        "the words reworded in the build script and in the program together has to pass"
