@@ -597,7 +597,7 @@ def test_the_scan_seconds_the_documents_state_are_the_ones_the_code_waits():
     hands it to both discovery helpers, one round of mDNS each, so a scan is two rounds of
     five before a single HTTPS round trip has started; `find_cast`, which is what a
     playback runs when it looks one name up, gives 4.0 s to its first look and 9.0 s to its
-    second. Those two figures are restated six times - HOW-IT-WORKS.md:40 and :816,
+    second. Those two figures are restated six times - HOW-IT-WORKS.md:40 and :823,
     web.py:1736 and :1781, page.py:1483 and the docstring of a scan test - and the 9 sat
     inside a conditional expression with nothing near it.
 
@@ -2210,7 +2210,7 @@ def test_the_oracle_release_the_documents_name_is_the_one_the_suite_installs():
     """Three files name the oracle's release; only two of them were tied together.
 
     `pyproject.toml` pins `adhan==0.1.1` as the oracle, THIRD-PARTY.md's licence
-    table names the same number, and docs/HOW-IT-WORKS.md:1291 and
+    table names the same number, and docs/HOW-IT-WORKS.md:1298 and
     tests/crosscheck.py:4 both explain a limitation of the check by that release.
     The table and the pin were already paired; the two sentences were not, so
     measured on 2026-12-12 a bump to the pin - the usual trigger being a security
@@ -2479,7 +2479,7 @@ def _the_names_the_program_answers_to():
 
 
 def test_a_document_that_names_a_method_names_one_the_program_has():
-    """HOW-IT-WORKS.md:618 sent a test press to `Panel.test_play`. The method is real
+    """HOW-IT-WORKS.md:625 sent a test press to `Panel.test_play`. The method is real
     (`web.py:1067`); the class is not - the module spells itself `WebPanel`, at `web.py:563`,
     and nothing in this repository has ever been called `Panel`.
 
@@ -3069,7 +3069,7 @@ def _the_crosscheck_coverage_the_page_describes(page: str):
 
 
 def test_the_crosscheck_page_describes_the_cases_crosscheck_runs():
-    """HOW-IT-WORKS.md:1287-1299 is the only description of what `python
+    """HOW-IT-WORKS.md:1294-1306 is the only description of what `python
     tests/crosscheck.py` covers, and it counts: "over four method / asr-shadow /
     date combinations", "The oracle runs at western longitudes only", "checked at
     Tehran, Qom, Makkah and Reykjavik", and "(NYC/ISNA, London/Egyptian, Qom/Tehran
@@ -3159,7 +3159,7 @@ def _the_solstice_spread_the_page_gives(page: str):
 
 
 def test_the_page_says_which_invariant_site_runs_in_which_solstice():
-    """HOW-IT-WORKS.md:1293-1297 tells a reader how the invariant checks are spread over
+    """HOW-IT-WORKS.md:1300-1304 tells a reader how the invariant checks are spread over
     the year: "Reykjavik in both solstices, Tehran at the summer one, Qom and Makkah in
     November". INVARIANT_CASES in tests/crosscheck.py is what decides that - each row
     carries its own dt.date(...).
@@ -3265,7 +3265,7 @@ def _the_hours(hour):
 
 
 def test_the_page_reproduces_the_qom_maghrib_it_describes():
-    """HOW-IT-WORKS.md:1299-1302 makes the most specific numeric promise in the document:
+    """HOW-IT-WORKS.md:1306-1309 makes the most specific numeric promise in the document:
     against the Qom timetable, "muezzin reproduces its Fajr 05:10 and Isha 18:12, and its
     maghrib 17:24 once you set `maghrib_angle_offset: 3.667`, because that source uses a
     4.5 deg depression rather than sunset". That is the worked example of the whole
@@ -3350,7 +3350,7 @@ def test_the_qom_maghrib_guard_follows_the_offset_being_changed():
 
 
 def _the_readme_pointer_the_engine_page_leaves(source: str):
-    """docs/HOW-IT-WORKS.md:1172-1173 sends the reader onward: "see "Ports" under
+    """docs/HOW-IT-WORKS.md:1179-1180 sends the reader onward: "see "Ports" under
     "Other machines" in the README for both shapes". Returns (label, section)."""
 
     pointed = re.search(r'see\s+"([A-Z][A-Za-z,\'\- ]{2,28})"\s+under\s+'
@@ -4436,7 +4436,7 @@ def test_the_piece_size_guard_follows_the_constant_being_raised():
 
 
 def _the_caps_the_box_document_states():
-    """The sentence at docs/HOW-IT-WORKS.md:1055-1056 about what a request to the box is capped
+    """The sentence at docs/HOW-IT-WORKS.md:1062-1063 about what a request to the box is capped
     by. Returns the number of files per play and the size of one file, as the document words
     them, or None if the sentence no longer reads that way.
 
@@ -4462,7 +4462,7 @@ WORD_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, 
 
 
 def test_the_caps_the_box_document_states_are_the_caps_the_box_code_holds():
-    """docs/HOW-IT-WORKS.md:1055-1056 tells a person running the box on a Pi that "a request is
+    """docs/HOW-IT-WORKS.md:1062-1063 tells a person running the box on a Pi that "a request is
     also capped by size and by count (a couple of dozen files per play, a file under 64 MB)".
 
     Measured against box.py on 2026-12-12, the size half was right - MAX_FILE_BYTES is
@@ -4511,7 +4511,7 @@ def test_the_box_cap_guard_follows_the_count_being_raised():
 
 
 def _the_linux_players_the_document_lists():
-    """The Linux row of the table at docs/HOW-IT-WORKS.md:834-839, in the order the row lists
+    """The Linux row of the table at docs/HOW-IT-WORKS.md:841-846, in the order the row lists
     them. Returns the names, or None if the row no longer lists an ordered set."""
 
     doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
@@ -4533,7 +4533,7 @@ def _the_linux_players_the_code_tries():
 
 
 def test_the_player_order_the_document_tables_is_the_order_the_code_walks():
-    """docs/HOW-IT-WORKS.md:838 promises that on Linux what plays a recording is "the first of
+    """docs/HOW-IT-WORKS.md:845 promises that on Linux what plays a recording is "the first of
     `mpg123`, `ffplay`, `cvlc`, `paplay`, `aplay` that is on PATH".
 
     The word doing the work is "first", and it is a claim about an order. localplay.candidate
@@ -4581,7 +4581,7 @@ def test_the_player_order_guard_follows_a_player_being_moved():
 
 
 def _the_wire_protocol_the_document_prints():
-    """The curl block at docs/HOW-IT-WORKS.md:1008-1014. Returns, for every endpoint the block
+    """The curl block at docs/HOW-IT-WORKS.md:1015-1021. Returns, for every endpoint the block
     names, the JSON keys the block shows for it - in the block a POST's JSON is what you send and
     a GET's JSON is what comes back, and both are the box's contract for that path.
 
@@ -4625,7 +4625,7 @@ def _the_wire_protocol_the_box_answers():
 
 
 def test_the_wire_protocol_the_document_prints_is_the_one_the_box_answers():
-    """docs/HOW-IT-WORKS.md:1006-1014 hands a person the box's wire protocol as something to try
+    """docs/HOW-IT-WORKS.md:1013-1021 hands a person the box's wire protocol as something to try
     with curl: GET /ping, GET /status with its name/player/last keys, POST /play with a body of
     urls and files, POST /stop with its stopped count.
 
@@ -4854,7 +4854,7 @@ def _the_adjacent_literals(chunk):
 
 
 def _the_double_adjustment_refusal_the_manual_quotes():
-    """HOW-IT-WORKS.md:448-449 quotes the loader's refusal word for word: *"isha is adjusted
+    """HOW-IT-WORKS.md:455-456 quotes the loader's refusal word for word: *"isha is adjusted
     twice, once under method: and once at the top level; keep the one you mean"*.
 
     Returns the quoted sentence from "is adjusted twice" onward; the prayer name in front of it is
@@ -4890,7 +4890,7 @@ def _the_double_adjustment_refusal_the_loader_raises():
 
 def test_the_double_adjustment_refusal_the_manual_quotes_is_the_one_the_loader_raises():
     """The manual does not describe the double-adjustment refusal, it prints it:
-    docs/HOW-IT-WORKS.md:448-449 puts *"isha is adjusted twice, once under method: and once at the
+    docs/HOW-IT-WORKS.md:455-456 puts *"isha is adjusted twice, once under method: and once at the
     top level; keep the one you mean"* in quotation marks, and config.py:350-351 is the sentence
     that quotation comes from.
 
@@ -5265,7 +5265,7 @@ def test_the_view_shape_guard_follows_a_view_being_resized():
 
 
 def _the_device_tables_the_manual_prints():
-    """HOW-IT-WORKS.md:758-774 shows what `muezzin devices --timeout 8` answers: one fenced block
+    """HOW-IT-WORKS.md:765-781 shows what `muezzin devices --timeout 8` answers: one fenced block
     with two tables, the speaker table whose header is "speaker / group  model  group  address"
     and the box table whose header is "box  protocol  player  address", two box rows both
     reporting the protocol as `muezzin_box`.
@@ -5317,7 +5317,7 @@ def _the_device_tables_the_command_prints():
 
 
 def test_the_device_tables_the_manual_prints_are_the_ones_the_command_prints():
-    """docs/HOW-IT-WORKS.md:758-774 is a screenshot in text: what `muezzin devices` answers on a
+    """docs/HOW-IT-WORKS.md:765-781 is a screenshot in text: what `muezzin devices` answers on a
     LAN with two groups, four speakers and two boxes. Its two headers name the columns a reader
     will look at, and the `protocol` column of both box rows says `muezzin_box` - the word the
     daemon stamps on a box it found over mDNS, and the word a reader would grep for in a bug
@@ -5377,7 +5377,7 @@ def test_the_device_table_guard_follows_a_column_being_renamed():
 
 
 def _the_group_column_the_manual_prints():
-    """HOW-IT-WORKS.md:762-770 prints the speaker half of the `muezzin devices` answer with a
+    """HOW-IT-WORKS.md:769-777 prints the speaker half of the `muezzin devices` answer with a
     `group` column: the two groups read `yes` and each is followed by an indented line beginning
     `members: `, the two speakers read `-` and neither has such a line.
 
@@ -5428,7 +5428,7 @@ def _the_group_column_the_command_prints():
 
 
 def test_the_group_column_the_manual_prints_is_the_one_the_command_prints():
-    """docs/HOW-IT-WORKS.md:762-770 is the part of the `muezzin devices` screenshot that tells a
+    """docs/HOW-IT-WORKS.md:769-777 is the part of the `muezzin devices` screenshot that tells a
     reader how to read it: a group says `yes` under `group` and lists its speakers on an indented
     line below, a speaker says `-` and has no such line. Both spellings and the indentation come
     out of cli.py:561 and :574, which pick the word from a conditional and pad the members line by
@@ -5762,7 +5762,7 @@ def test_the_recordings_card_guard_follows_a_column_being_renamed():
 
 
 def _the_servers_the_manual_says_open_on_every_address():
-    """What docs/HOW-IT-WORKS.md:1026-1035 promises about the listening servers.
+    """What docs/HOW-IT-WORKS.md:1033-1042 promises about the listening servers.
 
     Returns (the servers the manual lists as listening on 0.0.0.0, the number word it
     counts the shared bind class with, and that class's name), or None if the manual no
@@ -5799,7 +5799,7 @@ _THE_JOB_EACH_SERVER_IS_CALLED = {"web.py": "panel", "media.py": "media", "box.p
 
 
 def test_the_servers_the_manual_says_bind_as_one_class_are_the_ones_that_do():
-    """docs/HOW-IT-WORKS.md:1026-1035 says the panel, the media server and a box's own
+    """docs/HOW-IT-WORKS.md:1033-1042 says the panel, the media server and a box's own
     server all listen on `0.0.0.0`, and that "all three servers bind through one class of
     muezzin's own, `net.LANServer`", because the standard library's class pauses on
     getfqdn() while it binds - 35.0 s on a Pi-shaped machine with no DNS entry.
@@ -5902,7 +5902,7 @@ def _the_commented_services_the_compose_file_holds():
 
 
 def _the_compose_service_the_manual_names():
-    """The service docs/HOW-IT-WORKS.md:1160-1165 offers as the alternative to host
+    """The service docs/HOW-IT-WORKS.md:1167-1172 offers as the alternative to host
     networking: "a commented `muezzin-lookup-only` service with a `ports:` mapping".
 
     Returns the name it cites, or None when the manual stopped naming a service."""
@@ -5913,7 +5913,7 @@ def _the_compose_service_the_manual_names():
 
 
 def test_the_commented_service_the_manual_points_at_is_in_the_compose_file():
-    """docs/HOW-IT-WORKS.md:1160-1165 sends a reader who only wants the timetable to
+    """docs/HOW-IT-WORKS.md:1167-1172 sends a reader who only wants the timetable to
     "the alternative in the checked-in file - a commented `muezzin-lookup-only` service
     with a `ports:` mapping". The reader is told to uncomment something by name, and
     nothing tied that name to docker-compose.yml.
@@ -5980,7 +5980,7 @@ def test_the_commented_service_guard_follows_that_service_being_renamed():
 
 
 def _the_kinds_the_manual_says_survive_a_container():
-    """What docs/HOW-IT-WORKS.md:1226-1227 promises about speaker kinds in a container.
+    """What docs/HOW-IT-WORKS.md:1233-1234 promises about speaker kinds in a container.
 
     Returns (the kind it says cannot work, the kinds it offers instead), or None when the
     manual no longer draws that line in those words."""
@@ -5996,7 +5996,7 @@ def _the_kinds_the_manual_says_survive_a_container():
 
 
 def test_the_kinds_the_manual_says_work_in_a_container_are_the_kinds_there_are():
-    """docs/HOW-IT-WORKS.md:1226-1227 tells anyone running muezzin in Docker that
+    """docs/HOW-IT-WORKS.md:1233-1234 tells anyone running muezzin in Docker that
     "`kind: pc_speakers` cannot work inside one" and to "Use `google_cast`, `lan_box` or
     `file`". That is the whole answer to a reader's question, and it names four of the
     program's speaker kinds while claiming to settle all of them.
@@ -6176,7 +6176,7 @@ def test_the_environment_variable_guard_follows_a_variable_being_renamed():
 
 
 def _the_output_the_manual_writes_out():
-    """The keys of every `lan_box` output the manual writes out (docs/HOW-IT-WORKS.md:998-1004).
+    """The keys of every `lan_box` output the manual writes out (docs/HOW-IT-WORKS.md:1005-1011).
 
     Returns one list of keys per output, or None when the manual no longer shows an output
     in that shape."""
@@ -6202,7 +6202,7 @@ def _the_keys_an_output_may_carry():
 
 
 def test_the_manuals_output_example_uses_the_keys_an_output_accepts():
-    """docs/HOW-IT-WORKS.md:998-1004 is the shape a reader types into their own profile:
+    """docs/HOW-IT-WORKS.md:1005-1011 is the shape a reader types into their own profile:
 
         outputs:
           - name: attic-pi
@@ -6274,7 +6274,7 @@ def test_the_output_key_guard_follows_a_key_being_renamed():
 
 
 def _the_events_the_manual_writes_out():
-    """The keys of every event the manual writes out under `events:` (docs/HOW-IT-WORKS.md:489-514).
+    """The keys of every event the manual writes out under `events:` (docs/HOW-IT-WORKS.md:496-521).
 
     Returns one list of keys per event, or None when the manual no longer shows events in
     that shape."""
@@ -6303,7 +6303,7 @@ def _the_keys_an_event_may_carry():
 
 
 def test_the_manuals_event_example_uses_the_keys_an_event_accepts():
-    """docs/HOW-IT-WORKS.md:489-514 writes out four events, and that block is the one place
+    """docs/HOW-IT-WORKS.md:496-521 writes out four events, and that block is the one place
     a reader meets the whole shape of an appointment:
 
         events:
@@ -6377,3 +6377,111 @@ def test_the_event_key_guard_follows_a_key_being_renamed():
         "a key renamed in the program and in the manual together has to pass"
     assert verdict(shown, fields | {"mute" + "_until"}, prose), \
         "a key the program reads and nobody documents reads wrong"
+
+
+def _the_method_keys_the_documents_write_out():
+    """The keys of every `method:` block the README and the manual write out.
+
+    Returns one list of keys per block, or None when no document shows a method block."""
+
+    import yaml
+
+    blocks = []
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
+        text = (REPO / doc).read_text(encoding="utf-8")
+        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
+            try:
+                parsed = yaml.safe_load(fence)
+            except yaml.YAMLError:
+                continue
+            if isinstance(parsed, dict) and isinstance(parsed.get("method"), dict):
+                blocks.append([str(key) for key in parsed["method"]])
+    return blocks or None
+
+
+def _the_keys_a_method_block_accepts():
+    """The keys one `method:` block may carry: the numbers MethodParams holds, plus the
+    names the loader and the resolver take off the block before any of them."""
+
+    import dataclasses
+
+    from muezzin import calc
+
+    return ({field.name for field in dataclasses.fields(calc.MethodParams)}
+            | {"pre" + "set", "asr" + "_shadow", "adjus" + "tments"})
+
+
+def test_the_method_blocks_the_documents_write_use_the_keys_a_method_takes():
+    """Three documents write out a `method:` block: the README's one-number override, the
+    manual's same block with the Asr rule, and the manual's block of nothing but numbers.
+    Those are how a person learns they can type their own authority's angles in, which is
+    the point of the whole project.
+
+    Nothing tied those keys to the code. `calc.method_from_config` walks one written tuple
+    of override names and ignores a key that is not in it, so a document teaching
+    `isha_minutes:` or a renamed `fajr_angle:` shows a line that loads clean and changes
+    nothing - a wrong prayer time that reads like a right one. The other direction: a
+    number the engine does take staying out of every document is a number nobody uses.
+    `label:` was in that position until 2026-12-13 - MethodParams carries it, the resolver
+    reads it, and it is the word the page's top line and `muezzin next` print for a method
+    built from its own numbers, which meant every household running its own angles saw
+    `custom` where their own authority's name should stand.
+
+    So every key a document writes inside `method:` has to be a key the program takes
+    there, and every number MethodParams holds has to be named in the README or the
+    manual. A pairing, not a frozen list: names can move as long as the prose moves."""
+
+    shown = _the_method_keys_the_documents_write_out()
+    assert shown, (
+        "no document writes out a method block this can read, which is the shape this holds")
+    taken = _the_keys_a_method_block_accepts()
+
+    for keys in shown:
+        invented = [key for key in keys if key not in taken]
+        assert not invented, (
+            f"a document writes {invented} under `method:`, and a method takes "
+            f"{sorted(taken)}")
+        assert len(set(keys)) == len(keys), f"{keys} written twice in one block"
+
+    import dataclasses
+
+    from muezzin import calc
+
+    prose = ((REPO / "README.md").read_text(encoding="utf-8")
+             + (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    untaught = sorted(field.name for field in dataclasses.fields(calc.MethodParams)
+                      if f"`{field.name}`" not in prose and f"`{field.name}:" not in prose
+                      and f"{field.name}:" not in prose)
+    assert not untaught, (
+        f"the engine takes {untaught} and neither the README nor the manual names it")
+
+
+def test_the_method_key_guard_follows_a_key_being_renamed():
+    """Pairing, not a frozen shape. The key names on both sides are rebuilt from pieces so
+    the fixture cannot agree with the live files by accident."""
+
+    def verdict(written, taken, fields, prose):
+        problems = [f"{key} is not a key a method takes" for key in written
+                    if key not in taken]
+        problems += [f"{key} goes undocumented" for key in sorted(fields)
+                     if f"`{key}`" not in prose and f"{key}:" not in prose]
+        return problems
+
+    fields = {"fajr" + "_angle", "isha" + "_angle", "lab" + "el"}
+    taken = fields | {"pre" + "set", "asr" + "_shadow"}
+    written = ["pre" + "set", "isha" + "_angle", "asr" + "_shadow"]
+    prose = " ".join(f"`{key}`" for key in fields)
+    today = verdict(written, taken, fields, prose)
+    assert not today, f"the repo as shipped was refused: {today}"
+    assert verdict(["pre" + "set", "ish" + "a_minutes"], taken, fields, prose), \
+        "a key the resolver never walks reads wrong"
+    assert verdict(written, taken - {"asr" + "_shadow"}, fields, prose), \
+        "a documented key nothing reads reads wrong"
+    assert not verdict(["pre" + "set", "dawn" + "_angle"],
+                       taken - {"fajr" + "_angle"} | {"dawn" + "_angle"},
+                       fields - {"fajr" + "_angle"} | {"dawn" + "_angle"},
+                       prose.replace("`fajr" + "_angle`", "`dawn" + "_angle`")), \
+        "a key renamed in the engine and in the documents together has to pass"
+    assert verdict(written, taken | {"twi" + "light_angle"},
+                   fields | {"twi" + "light_angle"}, prose), \
+        "a number the engine takes and nobody documents reads wrong"

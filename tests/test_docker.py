@@ -616,7 +616,7 @@ def test_what_a_person_mounts_is_what_the_container_reads():
     r"""Two documents tell a person to type a docker run, and nothing joined its mounts to
     the folders the image actually reads.
 
-    README.md:388-390 and docs/HOW-IT-WORKS.md:1093-1096 both mount the profile folder and
+    README.md:388-390 and docs/HOW-IT-WORKS.md:1100-1103 both mount the profile folder and
     the audio folder, docker-compose.yml:27-29 mounts the same two plus the output folder,
     and the names on the container side are not decoration: docker-entrypoint.sh:17 writes
     the starter profile at `$CONFIG` (line 20 points its media at the audio mount) and
@@ -788,7 +788,7 @@ def _the_systems_a_sentence_names(text, anchor):
 
 
 def test_the_systems_the_document_credits_ci_with_are_the_ones_the_matrix_names():
-    """docs/HOW-IT-WORKS.md:1253 promises three operating systems, and the matrix is the
+    """docs/HOW-IT-WORKS.md:1260 promises three operating systems, and the matrix is the
     only file that can keep that promise.
 
     The sentence reads "CI runs the suite and the oracle on ubuntu, windows and macOS",
@@ -848,7 +848,7 @@ def _the_platforms_the_build_makes():
 
 
 def test_the_architectures_the_document_promises_are_the_ones_the_build_makes():
-    """docs/HOW-IT-WORKS.md:1172 promises a Pi owner an arm64 image; the publish step is
+    """docs/HOW-IT-WORKS.md:1179 promises a Pi owner an arm64 image; the publish step is
     the only thing that makes one.
 
     The sentence is "`image.yml` builds `linux/amd64` and `linux/arm64` when you push a
@@ -922,7 +922,7 @@ def _the_step_that_tries_to_refuse_a_version_mismatch(steps):
 
 
 def test_the_build_refuses_a_tag_and_a_version_that_disagree():
-    """docs/HOW-IT-WORKS.md:1187 tells the reader the workflow refuses; one shell step
+    """docs/HOW-IT-WORKS.md:1194 tells the reader the workflow refuses; one shell step
     decides whether it does.
 
     The sentence is "`latest` is published too, and the workflow refuses to build if the
@@ -1032,7 +1032,7 @@ def _the_tags_the_documents_tell_a_person_to_pull():
 def test_the_tag_a_person_is_told_to_pull_is_the_version_the_package_ships():
     """Fourteen places tell a reader which image to pull or run: README.md:386, :390, :454,
     :465 and :492, docker-compose.yml:24 and twice on :65, config/README.md:9, and
-    docs/HOW-IT-WORKS.md:1100, :1142, :1183, :1186 and :1189. Every one of them spells the
+    docs/HOW-IT-WORKS.md:1107, :1149, :1190, :1193 and :1196. Every one of them spells the
     number out - `muezzin:0.2.0` - and `image.yml:72-81` publishes whatever version
     `pyproject.toml` states under the tag that was pushed.
 
@@ -1086,7 +1086,7 @@ def _the_secrets_a_workflow_reaches_for(text):
 
 
 def test_the_image_build_signs_in_with_the_token_the_documents_say_it_uses():
-    """The workflow header and docs/HOW-IT-WORKS.md:1173 both say no personal token is
+    """The workflow header and docs/HOW-IT-WORKS.md:1180 both say no personal token is
     involved; one line decides whether that is still true.
 
     `image.yml:2-4` opens with "No personal token: the workflow signs in to the registry
@@ -1427,7 +1427,7 @@ def _the_commands_a_heading_tells_you_to_run(rel: str, heading: str) -> set[str]
 
 
 def test_every_check_the_workflow_runs_is_one_the_documents_tell_you_to_run():
-    """README.md:718 and docs/HOW-IT-WORKS.md:1241 are the "am I green?" list a
+    """README.md:725 and docs/HOW-IT-WORKS.md:1248 are the "am I green?" list a
     contributor works from; `.github/workflows/ci.yml` is what answers.
 
     The workflow checks six commands. The documents name two of them: `pytest` and
@@ -1691,7 +1691,7 @@ def _the_compose_file_and_the_copy_the_document_prints():
 
 
 def test_the_compose_file_the_document_prints_is_the_compose_file_that_is_checked_in():
-    """`docs/HOW-IT-WORKS.md:1136` is headed "The whole compose file, so you can copy it", and
+    """`docs/HOW-IT-WORKS.md:1143` is headed "The whole compose file, so you can copy it", and
     the block under it is the file with its prose trimmed off and short notes hung on the ends
     of the lines: `network_mode: host   # required for speaker discovery`.
 

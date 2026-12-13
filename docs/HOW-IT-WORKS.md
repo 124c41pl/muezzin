@@ -413,7 +413,14 @@ method:
   midnight_from_fajr: true      # Jafari / Kuwaiti night: sunset -> fajr midpoint
   shurf_angle: 17.0             # optional pre-dawn end time
   high_latitude_rule: one_seventh   # none | middle_of_the_night | one_seventh | angle_based
+  label: Qom, as our masjid prints it   # what the page and `muezzin next` call it
 ```
+
+Without `label:` a method built from its own numbers is called `custom`, and that word
+is what stands at the left of the page's top line, in the daemon's start-up banner, and
+in the header `muezzin next` prints — so a household running its own numbers sees
+`custom · 40.71, -74.00 · America/New_York` forever unless it names them. The name
+changes nothing about the times; it is only what the program calls them back to you.
 
 Things the engine gets right that a naive implementation does not:
 

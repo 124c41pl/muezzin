@@ -1680,7 +1680,7 @@ def local_ip(peer: str | None = None) -> str:
 
 # How long a look at the network is willing to wait, named here instead of written into
 # an expression, because six sentences restate these waits as prose for a reader: two in
-# docs/HOW-IT-WORKS.md (:40 and :816), two in web.py (:1736 and :1781), one in the page's
+# docs/HOW-IT-WORKS.md (:40 and :823), two in web.py (:1743 and :1788), one in the page's
 # own script at page.py:1483 and one in a scan test's docstring. Those sentences and these
 # numbers were written to mean the same thing and nothing joined them, so
 # tests/test_docs.py pairs each sentence with the wait it is describing, and a moved wait
