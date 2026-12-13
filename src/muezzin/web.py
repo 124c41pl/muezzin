@@ -116,6 +116,23 @@ def _slug(text: str) -> str:
     return out.strip("-").replace("--", "-") or "output"
 
 
+def _an_output_named(text: str, name: str) -> str:
+    """The one `outputs:` entry in this profile text that carries this name.
+
+    Asking by name is how the page reaches an output - a person types or clicks the name
+    they gave it, never a position in the file - so the answer when there is no such
+    entry has to be the sentence that says so. It is asked in three places (an output
+    being deleted, an output being renamed, and a level being asked for), and each of
+    them means the same sentence: the profile the page is holding has no output of that
+    name in it.
+    """
+    row = next((r for r in yamledit.entries(text, "outputs")
+                if yamledit.entry_scalar(r, "name") == name), None)
+    if row is None:
+        raise ValueError(f"no output called {name} in this profile")
+    return row
+
+
 def _fmt(hours) -> str:
     """Decimal local hours -> 'HH:MM', keeping the day marker on times past
     midnight, because an isha at 00:24 is tomorrow and the page should say so."""
@@ -2042,10 +2059,7 @@ class WebPanel:
         The reference is taken out in the same write, and the page reports it.
         """
         with self._editing() as text:
-            rows = yamledit.entries(text, "outputs")
-            row = next((r for r in rows if yamledit.entry_scalar(r, "name") == name), None)
-            if row is None:
-                raise ValueError(f"no output called {name} in this profile")
+            row = _an_output_named(text, name)
             orphaned = []
             for ev in yamledit.entries(text, "events"):
                 targets = yamledit.entry_list(ev, "targets") or []
@@ -2087,11 +2101,9 @@ class WebPanel:
             raise ValueError("what should it be called? one word, like kitchen-box")
         new = _slug(asked)
         with self._editing() as text:
-            rows = yamledit.entries(text, "outputs")
-            row = next((r for r in rows if yamledit.entry_scalar(r, "name") == old), None)
-            if row is None:
-                raise ValueError(f"no output called {old} in this profile")
-            taken = {(yamledit.entry_scalar(r, "name") or "").lower() for r in rows}
+            row = _an_output_named(text, old)
+            taken = {(yamledit.entry_scalar(r, "name") or "").lower()
+                     for r in yamledit.entries(text, "outputs")}
             if new.lower() in taken:
                 raise ValueError(f"there is already an output called {new}")
             moved = [ev["name"] for ev in yamledit.entries(text, "events")
@@ -2331,10 +2343,7 @@ class WebPanel:
         message a person needs is about the kind of thing the output is, not about which
         of the two sliders they reached for.
         """
-        rows = yamledit.entries(text, "outputs")
-        row = next((r for r in rows if yamledit.entry_scalar(r, "name") == name), None)
-        if row is None:
-            raise ValueError(f"no output called {name} in this profile")
+        row = _an_output_named(text, name)
         kind = (yamledit.entry_scalar(row, "kind") or "").strip().lower()
         cls = KINDS.get(kind)
         if cls is None:
