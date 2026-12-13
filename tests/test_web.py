@@ -5327,6 +5327,55 @@ def test_a_request_the_page_would_never_send_is_answered_with_the_sentence_that_
         assert complaint in answer["error"], (request, answer)
 
 
+def test_a_request_nobody_is_likely_to_write_is_answered_with_the_sentence_that_names_it(panel):
+    """The asks left are the odd ones: a coordinate off the planet, a recording that is not in
+    the folder, a profile written with YAML aliases, a file name with a path in front of it. A
+    person reaches them by accident rather than on purpose, which is exactly when the sentence
+    matters most - and each of these sits behind a check that a status-only test would walk
+    straight past."""
+    web, _, _ = panel
+    no_aliases = ("the page will not save YAML that uses aliases (*name); write the values out, "
+                  "or edit the file and press reload")
+
+    for path, body, complaint in (
+        ("/api/location", {"latitude": 200, "longitude": -74.0, "timezone": "America/New_York"},
+         "latitude runs -90 to 90 and longitude -180 to 180, north and east being positive"),
+        ("/api/test", {"output": web.runner.profile.outputs[0].name,
+                       "media": ["no-such-recording.mp3"]}, "media not found:"),
+        ("/api/config", {"text": "outputs: &shared []\nevents: *shared\n"}, no_aliases),
+    ):
+        status, answer = call(web.port, path, body)
+        assert status == 400, (path, body, status, answer)
+        assert complaint in answer["error"], (path, body, answer)
+
+    status, answer = post_raw(web.port, "/api/media/upload?name=../../etc/passwd", b"not audio")
+    assert status == 400, (status, answer)
+    assert "needs a plain file name, with no path in it" in answer["error"], answer
+
+
+def test_the_map_refuses_a_square_it_cannot_draw_with_the_sentence_that_says_why(tmp_path):
+    """Two ways a map request goes wrong, and the answer in both cases names what to do: the
+    profile that turned the pictures off, and the square whose numbers are not numbers. The
+    first is a line in a file a person edits by hand, so the sentence has to carry the line
+    they would have to write; the second arrives from a script poking at the query string."""
+    web, _, _ = _serve(tmp_path, UNMAPPED)
+    try:
+        status, body, _ = get_bytes(web.port, "/api/tile?z=12&x=1&y=1")
+        assert status == 403, (status, body)
+        assert (b"this profile keeps the map off: map_tiles: off. Put map_tiles: osm there and "
+                b"the daemon will fetch the squares itself, and say whose map they are") in body
+    finally:
+        web.runner.shutdown()
+
+    web, _, _ = _serve(tmp_path, MAPPED)
+    try:
+        status, body, _ = get_bytes(web.port, "/api/tile?z=wide&x=1&y=1")
+        assert status == 400, (status, body)
+        assert b"the map wants whole numbers for zoom and square" in body
+    finally:
+        web.runner.shutdown()
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
@@ -5336,9 +5385,9 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     only check the status.
 
     This reads the refusals out of the module and asks whether any test quotes them, and prices
-    what does not match: 10 today, read on 2026-12-13 - the asks in the three tests above took it
-    from 39 to 10 on the day the guard landed. The figure is a floor on the debt and only ever
-    goes down: a new refusal whose sentence no test reads pushes it to 11 and is refused here,
+    what does not match: 4 today, read on 2026-12-13 - the asks in the five tests above took it
+    from 39 to 4 on the day the guard landed. The figure is a floor on the debt and only ever
+    goes down: a new refusal whose sentence no test reads pushes it to 5 and is refused here,
     which is the point. It does not force anyone to assert an old sentence, and it does not let
     a new one through unobserved. The names in the failure message are the list, in order, so
     the next hand can pick one and press it."""
@@ -5357,9 +5406,9 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     heard = "\n".join(p.read_text(encoding="utf-8")
                       for p in sorted(pathlib.Path(__file__).parent.glob("test_*.py")))
     silent = sorted({sentence for sentence in said if sentence not in heard})
-    assert len(silent) <= 10, (
+    assert len(silent) <= 4, (
         f"{len(silent)} refusal(s) in web.py say something no test has ever read back, and the "
-        f"debt was priced at 10: {' | '.join(silent[:6])}")
+        f"debt was priced at 4: {' | '.join(silent[:6])}")
 
 
 def test_the_refusal_guard_follows_a_sentence_the_project_reworded():
