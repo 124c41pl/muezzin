@@ -5262,3 +5262,115 @@ def test_the_view_shape_guard_follows_a_view_being_resized():
     assert not verdict(12, 3, 4, 3), "a total that is not across times down reads wrong"
     assert not verdict(16, 4, 4, 3), "prose that resized while the page kept its number reads wrong"
     assert verdict(16, 4, 4, 4), "a view resized in the page and counted in the manual passes"
+
+
+def _the_device_tables_the_manual_prints():
+    """HOW-IT-WORKS.md:758-774 shows what `muezzin devices --timeout 8` answers: one fenced block
+    with two tables, the speaker table whose header is "speaker / group  model  group  address"
+    and the box table whose header is "box  protocol  player  address", two box rows both
+    reporting the protocol as `muezzin_box`.
+
+    Returns (speaker header cells, box header cells, protocol column values), or None when the
+    manual no longer prints both tables."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    at = text.find("speaker / group")
+    if at < 0:
+        return None
+    block = text[text.rindex("```", 0, at):text.index("```", at)]
+    lines = [line for line in block.splitlines()
+             if line.strip() and not line.strip().startswith("```")]
+    boxes = [i for i, line in enumerate(lines) if line.strip().startswith("box")]
+    if not boxes:
+        return None
+    speaker = re.split(r"\s{2,}", lines[0].strip())
+    box = re.split(r"\s{2,}", lines[boxes[0]].strip())
+    protocols = [re.split(r"\s{2,}", line.strip())[1] for line in lines[boxes[0] + 1:]]
+    return speaker, box, protocols
+
+
+def _the_device_tables_the_command_prints():
+    """cli.py:558-580 prints those two tables: the speaker header names its columns from
+    `{'speaker / group':<28} {'model':<26} {'group':<6}`, and the box header from
+    `{'box':<28} {'protocol':<16} {'player':<10}`, each followed by a plain `address`. The box
+    rows print `b["kind"]` under protocol, and backends.py:1774-1782 stamps that kind on every
+    box it reads back from mDNS.
+
+    Returns (speaker header cells, box header cells, protocol values the code can print), or None
+    when the command no longer builds its headers that way."""
+
+    source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8-sig")
+    headers = re.findall(r"print\(f\"\{'([^']+)':<\d+\} \{'([^']+)':<\d+\} \{'([^']+)':<\d+\} "
+                         r"address\"\)", source)
+    if len(headers) != 2:
+        return None
+    speaker_row, box_row = headers
+    backends = (REPO / "src" / "muezzin" / "backends.py").read_text(encoding="utf-8-sig")
+    at = backends.find('browse_service("_muezzin._tcp')
+    if at < 0:
+        return None
+    block = "\n".join(backends[at:].splitlines()[:14])
+    kinds = re.findall(r'"kind": "([a-z_-]+)"', block)
+    if not kinds:
+        return None
+    return ([*speaker_row, "address"], [*box_row, "address"], kinds)
+
+
+def test_the_device_tables_the_manual_prints_are_the_ones_the_command_prints():
+    """docs/HOW-IT-WORKS.md:758-774 is a screenshot in text: what `muezzin devices` answers on a
+    LAN with two groups, four speakers and two boxes. Its two headers name the columns a reader
+    will look at, and the `protocol` column of both box rows says `muezzin_box` - the word the
+    daemon stamps on a box it found over mDNS, and the word a reader would grep for in a bug
+    report.
+
+    Nothing compared them. The printed headers come from cli.py:559 and :577, which build each
+    column out of a literal label; the protocol value comes from backends.py:1777. Rename a
+    column, or call a box something else, and the manual keeps showing a table nobody can
+    reproduce - the same class of stale as the wire-protocol block, where a renamed route left
+    the reader curling a path the box had stopped answering.
+
+    So the manual's cells are compared with the labels the command prints and with the kind the
+    code stamps. Nothing is frozen: a column renamed in the code and in the manual in one change
+    reads fine."""
+
+    printed = _the_device_tables_the_manual_prints()
+    printed_by_code = _the_device_tables_the_command_prints()
+    assert printed is not None, (
+        "the manual no longer prints the two tables `muezzin devices` answers, and those tables "
+        "are what this check compares with the command")
+    assert printed_by_code is not None, (
+        "the device tables are no longer built from a printed header row and a kind stamped on "
+        "each box row, so nothing here says what the command prints")
+    speaker, box, protocols = printed
+    code_speaker, code_box, kinds = printed_by_code
+    assert speaker == code_speaker, (
+        f"the manual heads its speaker table {' '.join(speaker)} while the command prints "
+        f"{' '.join(code_speaker)}: the block is a report of what the command answers")
+    assert box == code_box, (
+        f"the manual heads its box table {' '.join(box)} while the command prints "
+        f"{' '.join(code_box)}")
+    assert set(protocols) == set(kinds), (
+        f"the manual's box rows report the protocol as {' '.join(sorted(set(protocols)))} while "
+        f"the daemon stamps a box as {' '.join(sorted(kinds))}: a reader looking for one of "
+        "those words in their own output finds neither")
+
+
+def test_the_device_table_guard_follows_a_column_being_renamed():
+    """Pairing, not a frozen table: a protocol renamed in the code and left alone in the manual
+    reads wrong, and one renamed in both reads right. Built from literal pieces so this file
+    cannot match the block it quotes."""
+
+    def verdict(doc_box, doc_protocols, code_box, kinds):
+        return doc_box == code_box and set(doc_protocols) == set(kinds)
+
+    box = ["box", "protocol", "player", "address"]
+    speaker_protocols = ["muezzin_box", "muezzin_box"]
+    assert verdict(box, speaker_protocols, box, ["muezzin_box"]), "the manual as shipped was refused"
+    assert not verdict(box, ["muezzin" + "_lan"], box, ["muezzin_box"]), \
+        "a protocol the code stamps that the manual never prints reads wrong"
+    assert not verdict(["box", "type" + "", "player", "address"], speaker_protocols, box,
+                       ["muezzin_box"]), \
+        "a column the manual heads differently than the command prints reads wrong"
+    assert verdict(["box", "type", "player", "address"], ["cast_box"], ["box", "type", "player",
+                                                                       "address"], ["cast_box"]), \
+        "a column and a protocol renamed together in code and manual have to pass"
