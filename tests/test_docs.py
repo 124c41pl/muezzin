@@ -4578,3 +4578,103 @@ def test_the_player_order_guard_follows_a_player_being_moved():
         "the table reordered on its own has to read wrong"
     assert verdict(moved, moved), \
         "the loop reordered and the table following it in one change has to pass"
+
+
+def _the_wire_protocol_the_document_prints():
+    """The curl block at docs/HOW-IT-WORKS.md:1008-1014. Returns, for every endpoint the block
+    names, the JSON keys the block shows for it - in the block a POST's JSON is what you send and
+    a GET's JSON is what comes back, and both are the box's contract for that path.
+
+    Returns None if the block no longer reads that way."""
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    block = re.search(r"```\n(GET {2}/ping.*?)\n```", doc, re.S)
+    if not block:
+        return None
+    endpoints = {}
+    for chunk in re.split(r"\n(?=(?:GET|POST) )", block.group(1)):
+        head = re.match(r"(GET|POST) +(/[\w/]+)", chunk)
+        if not head:
+            return None
+        endpoints[(head.group(1), head.group(2))] = set(re.findall(r'"(\w+)":', chunk))
+    return endpoints
+
+
+def _the_wire_protocol_the_box_answers():
+    """The same contract read off the handler: the paths it branches on, and the JSON keys it
+    reads or writes on each of them."""
+
+    source = (REPO / "src" / "muezzin" / "box.py").read_text(encoding="utf-8-sig")
+    body = re.search(r"def do_GET\(self\):(.*?)\n            def do_POST", source, re.S)
+    tail = re.search(r"def do_POST\(self\):(.*?)\n            def log_message", source, re.S)
+    assert body and tail, "the box handler no longer splits its paths the way this test reads"
+    whole = body.group(1) + tail.group(1)
+
+    paths = {head.group(1) for head in re.finditer(r'self\.path [!=]= "(/[\w/]+)"', whole)}
+    keys = {}
+    # Each path's contract is the code between its own branch and the next one, so a path can be
+    # renamed here without the reader having to know its old name.
+    heads = list(re.finditer(r'self\.path [!=]= "(/[\w/]+)"', whole))
+    for position, head in enumerate(heads):
+        stop = heads[position + 1].start() if position + 1 < len(heads) else len(whole)
+        segment = whole[head.end():stop]
+        found = set(re.findall(r'"(\w+)":', segment))
+        found |= set(re.findall(r'data\.get\("(\w+)"\)', segment))
+        keys.setdefault(head.group(1), set()).update(found)
+    return paths, keys
+
+
+def test_the_wire_protocol_the_document_prints_is_the_one_the_box_answers():
+    """docs/HOW-IT-WORKS.md:1006-1014 hands a person the box's wire protocol as something to try
+    with curl: GET /ping, GET /status with its name/player/last keys, POST /play with a body of
+    urls and files, POST /stop with its stopped count.
+
+    That block is the only place the contract is written down outside box.py's own docstring, and
+    the docstring and the block are two copies of a third thing: the handler, which branches on
+    /ping, /status, /stop and /play at box.py:192-217, writes name/player/last at box.py:195-196,
+    reads urls and files at box.py:237, and writes stopped at box.py:214. test_box.py drives the
+    handler through real requests, so it would notice a path that stopped working - and nothing at
+    all noticed a path or a key being renamed in the code and left in the document, which is the
+    failure mode that matters here: the document is what someone types into curl.
+
+    Both directions are checked, so adding an endpoint without writing it down reads red as firmly
+    as documenting an endpoint the box never answers."""
+
+    printed = _the_wire_protocol_the_document_prints()
+    paths, keys = _the_wire_protocol_the_box_answers()
+    assert printed is not None, (
+        f"the box answers on {' '.join(sorted(paths))} and the document no longer prints a "
+        "protocol block to compare with")
+    documented = {path for _, path in printed}
+    assert documented == paths, (
+        f"the document prints requests to {' '.join(sorted(documented))} while the handler "
+        f"branches on {' '.join(sorted(paths))}")
+    for (method, path), shown in printed.items():
+        held = keys.get(path, set())
+        assert shown == held, (
+            f"the block shows {method} {path} carrying {' '.join(sorted(shown))} while the "
+            f"handler uses {' '.join(sorted(held))}")
+
+
+def test_the_wire_guard_follows_a_path_being_renamed():
+    """Pairing, not a frozen protocol: the box answering on a path the block never mentions reads
+    wrong, and the block naming the new path with it reads right. Built from literal pieces so
+    this file cannot match its own block."""
+
+    def verdict(printed_paths, handler_paths, printed_keys, handler_keys):
+        return printed_paths == handler_paths and all(
+            printed_keys.get(path) == handler_keys.get(path) for path in printed_paths)
+
+    paths = {"/ping", "/status", "/play", "/stop"}
+    keys = {"/status": {"name", "player", "last"}, "/play": {"urls", "files"},
+            "/stop": {"stopped"}, "/ping": set()}
+    assert verdict(paths, paths, keys, keys), "the block and the handler as shipped were refused"
+    assert not verdict(paths, paths | {"/quiet"}, keys, keys | {"/quiet": {"quiet": True}}), \
+        "an endpoint the box answers on that the block never prints has to read wrong"
+    renamed = {"/status": {"name", "player", "playing"}}
+    assert not verdict(paths, paths, keys, renamed), \
+        "a key the handler writes that the block does not show has to read wrong"
+    followed = {"/state": {"name", "player", "last"}}
+    assert verdict({"/state"} | (paths - {"/status"}), {"/state"} | (paths - {"/status"}),
+                   followed, followed), \
+        "/status renamed to /state in the handler and the block in one change has to pass"
