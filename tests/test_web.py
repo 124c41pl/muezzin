@@ -5825,3 +5825,58 @@ def test_every_wash_the_page_paints_is_one_the_page_still_wears():
         f"the stylesheet still paints {' and '.join('.' + name for name in dead)} and nothing "
         "on the page wears that name, so the rule paints over nothing and the control it was "
         "written for loses its look quietly")
+
+
+def test_every_profile_word_the_panel_writes_is_one_the_profile_loader_reads():
+    """The panel changes the profile by writing words into it - `volume`, `members`, `targets`,
+    `random` - and the daemon reads those words back the next time it loads the file. The two
+    lists live in different files and nothing joined them, so a key renamed on the writing side
+    is the worst drift this project can carry: the save answers `saved`, the page says so, the
+    YAML holds a line that looks right, and the prayer is still at the old level at 5 am because
+    the loader never learned the new spelling. Nothing errors, and the person cannot see the
+    difference from the panel.
+
+    Only one direction is priced here. The loader reads more words than the panel ever writes -
+    `http_port`, `media_dir`, `map_tiles` come from a hand-edited file - and that is fine; the
+    direction that hurts is a word written that nobody reads."""
+    import pathlib
+
+    from muezzin import config as configmod
+
+    panel = pathlib.Path(webmod.__file__).read_text(encoding="utf-8")
+    loader = pathlib.Path(configmod.__file__).read_text(encoding="utf-8")
+
+    def one_call(source, open_at):
+        depth = 0
+        for here in range(open_at, len(source)):
+            if source[here] == "(":
+                depth += 1
+            elif source[here] == ")":
+                depth -= 1
+                if depth == 0:
+                    return source[open_at:here + 1]
+        return source[open_at:]
+
+    # The two ways the panel puts a word into the file: a whole entry as a dict, and one named
+    # field of an entry it already has. `row["index"]` is a position, not a word in the profile.
+    written = set()
+    asked = re.compile(
+        r"yamledit\.((?:edit_entry|append_entry|delete_entry|drop_field|drop_block_field"
+        r"|edit_entry_map|set_block|set_in_block|set_scalar)\()")
+    sections = "outputs", "events", "library", "method", "location"
+    for found in asked.finditer(panel):
+        call = re.sub(r'\[\s*"index"\s*\]', "", one_call(panel, found.end() - 1))
+        if found.group(1) in ("edit_entry", "append_entry"):
+            written.update(re.findall(r'"([a-z_]+)"\s*:', call))
+        else:
+            written.update(word for word in re.findall(r'"([a-z_]+)"', call)
+                           if word not in sections)
+    assert len(written) >= 14, f"only {sorted(written)} reached the profile"
+
+    read = set(re.findall(r'(?:\.get\(|\.pop\(|\[)\s*"([a-z_]+)"', loader))
+    assert len(read) >= 25, f"the loader appears to read only {sorted(read)}"
+
+    unread = sorted(written - read)
+    assert not unread, (
+        f"the panel writes {' and '.join(unread)} into the profile and the loader never reads "
+        "that word back, so the save says it worked and the profile says nothing")
