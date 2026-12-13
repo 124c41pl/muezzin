@@ -6666,3 +6666,84 @@ def test_the_nudge_guard_follows_a_prayer_being_renamed():
     assert not verdict(set(written) | {"twi" + "light"}, allowed | {"twi" + "light"},
                        prose + " `twi" + "light`"), \
         "a prayer added to the engine and to the documents together has to pass"
+
+
+def _the_rule_values_the_repo_spells_out():
+    """Every place the repo spells out what `high_latitude_rule:` may hold, as a
+    bar-separated list after the value. Returns one list of names per spelling."""
+
+    places = [REPO / "README.md", REPO / "docs" / "HOW-IT-WORKS.md"]
+    places += sorted((REPO / "src" / "muezzin").glob("*.py"))
+    spellings = []
+    for path in places:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        spellings += [block.split("|")
+                      for block in re.findall(
+                          r"high_latitude_rule:.*?#\s*([a-z_]+(?:\s*\|\s*[a-z_]+)+)", text)]
+    return [[name.strip() for name in names] for names in spellings] or None
+
+
+def _the_rules_the_engine_knows():
+    """The high-latitude rule names calc branches on: the values of its HIGH_LAT_* constants."""
+
+    from muezzin import calc
+
+    return {value for name, value in vars(calc).items()
+            if name.startswith("HIGH" + "_LAT") and isinstance(value, str)}
+
+
+def test_the_rule_list_the_manual_spells_out_is_the_list_the_engine_branches_on():
+    """docs/HOW-IT-WORKS.md:415 is the only place that tells a reader which
+    `high_latitude_rule:` they may write: `none | middle_of_the_night | one_seventh |
+    angle_based`. The authority is the block of HIGH_LAT_* constants in calc.py, which
+    `_portion_for_rule` branches on and - this is the sharp part - whose final `return
+    1.0 / 7.0` answers any name it does not recognise with one seventh of the night.
+
+    So a rule renamed in the engine and left in the manual is not an error message: it is
+    a profile that computes, prints a plausible Fajr, and quietly uses a different rule
+    than the one the person typed. Nothing joined the two lists.
+
+    Both directions are held, so a rule the engine stops branching on has to leave the
+    manual, and one it starts branching on has to arrive there."""
+
+    spellings = _the_rule_values_the_repo_spells_out()
+    assert spellings, (
+        "nothing in the repo spells out the `high_latitude_rule:` vocabulary any more, "
+        "which is the only thing this guard can read")
+
+    known = _the_rules_the_engine_knows()
+    assert len(known) >= 4, f"the engine now branches on {len(known)} rules, was four"
+
+    for names in spellings:
+        assert len(set(names)) == len(names), f"{names} written twice in one spelling"
+        unknown = [name for name in names if name not in known]
+        missing = [name for name in known if name not in names]
+        assert not unknown and not missing, (
+            f"the manual offers {unknown} and the engine branches on {sorted(known)}; "
+            f"that list leaves out {missing}. A name outside the branch answers with one "
+            "seventh of the night rather than an error")
+
+
+def test_the_rule_list_guard_follows_a_rule_being_added():
+    """A rule added to the engine and to the manual together reads as one change; added
+    to one side alone, it does not. Built from pieces so this file cannot agree with the
+    live files by accident."""
+
+    def verdict(spelling, known):
+        unknown = [name for name in spelling if name not in known]
+        missing = [name for name in known if name not in spelling]
+        return unknown + missing
+
+    known = {"no" + "ne", "middle_of_the_" + "night", "one_" + "seventh",
+             "angle_" + "based"}
+    spelling = sorted(known)
+    assert not verdict(spelling, known), f"the repo as shipped was refused: {verdict(spelling, known)}"
+    assert verdict(spelling[:-1], known), \
+        "a rule the engine branches on and the manual never offers reads wrong"
+    assert verdict(spelling + ["half_of_the_" + "night"], known), \
+        "a rule the manual offers and no branch answers reads wrong, which is the " \
+        "silent one: it computes at one seventh instead"
+    assert not verdict(spelling + ["half_of_the_" + "night"], known | {"half_of_the_" + "night"}), \
+        "a rule added to the engine and to the manual together has to pass"
