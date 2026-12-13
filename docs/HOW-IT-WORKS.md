@@ -1053,7 +1053,7 @@ name a leading-dot domain (`.media.home.local`) to cover that name and anything
 under it; the dot is what keeps a name from quietly becoming a wildcard. Nothing
 else changes about how the box works: it still has no schedule, no settings and no
 state beyond the last thing it played. A request is also capped by size and by
-count (a couple of dozen files per play, a file under 64 MB), a file that arrives
+count (twenty files per play, a file under 64 MB), a file that arrives
 is verified to be a file before a player is asked to open it, and chunked request
 bodies are refused rather than reassembled, because a Pi should not be holding an
 unbounded body in memory.

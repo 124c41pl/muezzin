@@ -4433,3 +4433,78 @@ def test_the_piece_size_guard_follows_the_constant_being_raised():
         "a document shrinking the figure on its own has to read wrong"
     assert verdict((256, "KB"), 256 * 1024), \
         "the constant raised and the document following it in one change has to pass"
+
+
+def _the_caps_the_box_document_states():
+    """The sentence at docs/HOW-IT-WORKS.md:1055-1056 about what a request to the box is capped
+    by. Returns the number of files per play and the size of one file, as the document words
+    them, or None if the sentence no longer reads that way.
+
+    A count can be written as digits or as words, and "a couple of dozen" is a count too, so
+    both spellings come back as a number."""
+
+    doc = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig").split())
+    claim = re.search(
+        r"capped by size and by count \((a couple of dozen|\d+|[a-z]+) files per play, "
+        r"a file under (\d+) MB\)", doc)
+    if not claim:
+        return None
+    written = claim.group(1)
+    if "dozen" in written:
+        count = 24
+    else:
+        count = int(written) if written.isdigit() else WORD_NUMBERS.get(written, 0)
+    return count, int(claim.group(2))
+
+
+WORD_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                "eight": 8, "nine": 9, "ten": 10, "twelve": 12, "twenty": 20, "thirty": 30}
+
+
+def test_the_caps_the_box_document_states_are_the_caps_the_box_code_holds():
+    """docs/HOW-IT-WORKS.md:1055-1056 tells a person running the box on a Pi that "a request is
+    also capped by size and by count (a couple of dozen files per play, a file under 64 MB)".
+
+    Measured against box.py on 2026-12-12, the size half was right - MAX_FILE_BYTES is
+    64 * 1024 * 1024, enforced at box.py:160 - and the count half was wrong: MAX_ITEMS_PER_PLAY
+    is 20, refused at box.py:90 with "too many files in one request (20 at most)". A couple of
+    dozen is 24, so the document promised four files more than a request may carry, and the
+    refusal a person actually gets names a different number than the document did.
+
+    test_box.py:218 monkeypatches MAX_FILE_BYTES down to 1024 bytes to prove the size cap
+    bites, which is why nobody noticed the published figures: the tests exercise the constants,
+    they never read the sentence. So both figures are paired here, in both directions: a figure
+    the document states that no constant holds, and a cap the code holds that the document has
+    stopped stating, are the same mistake in different directions.
+
+    Nothing is frozen: raise MAX_ITEMS_PER_PLAY and the sentence follows in the same commit,
+    however the count is spelled - digits, "twenty", or dozens."""
+
+    from muezzin import box
+
+    stated = _the_caps_the_box_document_states()
+    held = (box.MAX_ITEMS_PER_PLAY, box.MAX_FILE_BYTES // 1024 // 1024)
+    assert stated is not None, (
+        f"the box still refuses past {held[0]} files and over {held[1]} MB, and no document "
+        "states either figure in the sentence that used to promise them")
+    assert stated == held, (
+        f"the box document states {stated[0]} files per play and a file under {stated[1]} MB "
+        f"while box.py holds {held[0]} files (MAX_ITEMS_PER_PLAY) and {held[1]} MB "
+        "(MAX_FILE_BYTES): the refusal names one pair of numbers and the document another")
+
+
+def test_the_box_cap_guard_follows_the_count_being_raised():
+    """Pairing, not a frozen count: the code allowing more files than the document states reads
+    wrong, and the document's count following the constant reads right. Built from literal
+    pieces so this file cannot match its own pattern."""
+
+    def verdict(stated_count, stated_mb, cap, cap_mb):
+        return stated_count == cap and stated_mb == cap_mb
+
+    assert verdict(20, 64, 20, 64), "the figures and the constants as shipped were refused"
+    assert not verdict(24, 64, 20, 64), \
+        "a document promising a couple of dozen over a cap of twenty has to read wrong"
+    assert not verdict(20, 64, 30, 64), \
+        "the cap raised while the document still counts twenty has to read wrong"
+    assert verdict(30, 64, 30, 64), \
+        "the cap raised and the document's count following it in one change has to pass"
