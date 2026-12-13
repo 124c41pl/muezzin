@@ -5880,3 +5880,46 @@ def test_every_profile_word_the_panel_writes_is_one_the_profile_loader_reads():
     assert not unread, (
         f"the panel writes {' and '.join(unread)} into the profile and the loader never reads "
         "that word back, so the save says it worked and the profile says nothing")
+
+
+def test_the_page_asks_every_path_with_the_verb_the_panel_answers_it():
+    """Paths were paired; the verb they are asked with was not. The panel keeps its reads and
+    its writes in two branches, and a path the page asks with the other verb falls through to
+    the tail of the branch it landed in, which answers `no such path: /api/reload` - a 404 for a
+    route that exists, because the only thing wrong was the verb. The first run of this guard
+    found exactly that: the reload button asked GET and the panel only ever answered reload
+    under POST, and every test stayed green because the tests press it as POST.
+
+    The page picks the verb by one thing - whether the ask carries a body - so the reading here
+    is the same rule: an `api('/api/...` with a second argument is a write, one without is a
+    read, and the one ask that carries bytes instead of JSON says its verb out loud."""
+    import inspect
+
+    from muezzin.page import PAGE
+
+    source = inspect.getsource(webmod)
+    getter = source[source.index("def do_GET"):source.index("def do_POST")]
+    poster = source[source.index("def do_POST"):]
+
+    def arms(text):
+        found = set(re.findall(r'self\.path == "(/api/[a-z_/]+)"', text))
+        found |= set(re.findall(r'self\.path\.startswith\("(/api/[a-z_/]+)"', text))
+        return found
+
+    reads, writes = arms(getter), arms(poster)
+    assert reads and writes, "the panel no longer splits its routes by verb, so this is blind"
+
+    asked: dict[str, str] = {}
+    for found in re.finditer(r"\bapi\(\s*'(/api/[a-z_/]+)[^']*'(\s*,)?", PAGE):
+        asked[found.group(1)] = "POST" if found.group(2) else "GET"
+    for found in re.finditer(r"fetch\(\s*'(/api/[a-z_/]+)[^']*'.{0,80}?method:'([A-Z]+)'", PAGE,
+                             flags=re.DOTALL):
+        asked[found.group(1)] = found.group(2)
+    assert len(asked) >= 18, f"only {sorted(asked)} reads as an ask from the page"
+
+    misplaced = sorted(
+        f"{path} as {verb}" for path, verb in asked.items()
+        if (verb == "GET" and path not in reads) or (verb == "POST" and path not in writes))
+    assert not misplaced, (
+        f"the page asks {' and '.join(misplaced)}, and the panel answers that path under the "
+        "other verb, so the press is handed the 404 for a route that exists")

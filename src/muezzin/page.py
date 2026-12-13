@@ -1500,7 +1500,7 @@ $('#refresh').onclick=()=>act(()=>{ upday=null; });
 // muezzin noticed about it, in the server's own sentences.
 $('#save').onclick=()=>{ let r=null; act(async()=>{ r=await api('/api/config',{text:$('#yaml').value}); },
   ()=>{ $('#yaml').dataset.dirty=''; say(r&&r.overlaps&&r.overlaps.length ? 'saved and reloaded. muezzin noticed: '+r.overlaps.join(' ') : 'saved and reloaded','ok'); }); };
-$('#reload').onclick=()=>act(()=>api('/api/reload'),()=>{ $('#yaml').dataset.dirty=''; say('reloaded from disk','ok'); });
+$('#reload').onclick=()=>act(()=>api('/api/reload',{}),()=>{ $('#yaml').dataset.dirty=''; say('reloaded from disk','ok'); });
 $('#applymethod').onclick=()=>act(async()=>{ const j=await applyMethod(); note=j.still_overridden||[]; },
  ()=>say(note.length?'method written, and your own numbers are still in force: '+note.join(', ')
                    :'method written; the timetable on this page is the new one','ok'));
