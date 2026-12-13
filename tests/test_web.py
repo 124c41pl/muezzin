@@ -6094,3 +6094,67 @@ def test_the_state_word_guard_follows_a_word_the_panel_renamed():
         "the page reached for a word the reply does not carry")
     assert not disagrees({lock, "read_onlyy"}, {lock, "read_onlyy"}), (
         "the same rename carried into the panel has to read as fine")
+
+
+def test_the_level_sliders_offer_the_numbers_the_panel_says_a_level_is():
+    """A level is one number travelling through three places: the slider's `min`/`max` decide
+    what a person can drag to, `_asked_level` decides what the panel accepts, and its refusal
+    sentence tells the person what a level is supposed to be. Today all three say 0 to 1.
+
+    The existing test prices the slider's own attributes and other tests price the refusal, so
+    each half is checked against a number written down in the test - and none of them reads the
+    other half. Widen `_asked_level` to 0 to 100 - a sensible-looking change if a household
+    wants to think in per cent - and the sliders keep offering 0 to 1, so the panel now takes
+    only the bottom hundredth of what it asks for and the sentence says 0 and 1 while the code
+    means something else. Same for the slider moving on its own: the panel answers every press
+    above its bound with a refusal, and the drag looks like it worked.
+
+    So: read the bounds out of the page's level sliders, out of the comparison the panel makes,
+    and out of the sentence it refuses with, and ask that all three agree.
+    """
+    import inspect
+
+    from muezzin import page as page_mod
+
+    sliders = []
+    for at in re.finditer(r'type="range"', page_mod.PAGE):
+        # The seek bar is a position in a file, not a level: it starts at max="0" and takes its
+        # length from whatever is playing, and the test above already prices it.
+        if 'id="seek"' in page_mod.PAGE[max(0, at.start() - 30):at.start()]:
+            continue
+        sliders.append(page_mod.PAGE[at.start():at.start() + 300])
+    bounds = [re.search(r'min="([\d.]+)" max="([\d.]+)"', s) for s in sliders]
+    assert len(sliders) >= 2 and all(bounds), (
+        f"only {len(sliders)} level sliders were read, and not every one of them carried a "
+        "min and a max; the guard stopped finding them rather than the page stopping using them")
+    offered = {(float(m.group(1)), float(m.group(2))) for m in bounds}
+
+    check = re.search(r"if not ([\d.]+) <= level <= ([\d.]+):", inspect.getsource(webmod._asked_level))
+    assert check, "the panel no longer checks a level with one comparison this guard can read"
+    accepted = (float(check.group(1)), float(check.group(2)))
+
+    said = re.search(r"a speaker level is a number \"\s*\"between ([\d.]+) and ([\d.]+)",
+                     inspect.getsource(webmod._asked_level))
+    assert said, "the panel's refusal no longer names the bounds it checks, so it reads blind"
+    quoted = (float(said.group(1)), float(said.group(2)))
+
+    assert accepted == quoted, (
+        f"the panel checks a level against {accepted} and tells the person it is {quoted}")
+    assert offered == {accepted}, (
+        f"the page lets a person drag to {offered} while the panel accepts {accepted}, so the "
+        "drag answers with a refusal or the panel quietly takes more than the page offers")
+
+
+def test_the_level_bound_guard_follows_a_bound_the_panel_moved():
+    """Widening the accepted range in the code alone is the drift; widening the code and the
+    sentence together is a decision, and the guard has to follow it."""
+
+    def disagrees(offered, accepted, quoted):
+        return offered != {accepted} or accepted != quoted
+
+    assert not disagrees({(0.0, 1.0)}, (0.0, 1.0), (0.0, 1.0)), "today's three-way pair was refused"
+    assert disagrees({(0.0, 1.0)}, (0.0, 100.0), (0.0, 1.0)), (
+        "the panel widened what it takes and the slider still offers the old range")
+    assert not disagrees({(0.0, 1.0)}, (0.0, 1.0), (0.0, 1.0)), "unchanged read as drift"
+    assert not disagrees({(0.0, 100.0)}, (0.0, 100.0), (0.0, 100.0)), (
+        "the same widening carried into the slider and the sentence has to read as fine")
