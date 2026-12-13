@@ -117,6 +117,22 @@ def entries(text, key):
     return out
 
 
+def _entry_at(text, key, index):
+    """One entry of `key` by position, counted the way `entries` numbers them.
+
+    Every writer of one entry starts here, so the answer to an index that is not one of
+    them is one answer: `IndexError("no such entry")`. An index out of range means the
+    list the page was looking at is not the list in the file - somebody deleted an entry
+    in another window, or the row the person clicked has already been written out from
+    under them - and a writer that guessed on past the end would edit the entry beside
+    the one they meant.
+    """
+    rows = entries(text, key)
+    if not 0 <= index < len(rows):
+        raise IndexError("no such entry")
+    return rows[index]
+
+
 def _key_indent(entry_text):
     """A comment line inside an entry does not set the key column."""
     lines = entry_text.split("\n")
@@ -633,10 +649,7 @@ def flow(values: Iterable[str]) -> str:
 
 
 def edit_entry(text, key, index, edits, add_comment=None):
-    rows = entries(text, key)
-    if not 0 <= index < len(rows):
-        raise IndexError("no such entry")
-    row = rows[index]
+    row = _entry_at(text, key, index)
     indent = " " * _key_indent(row["text"])
     column = _key_indent(row["text"])
     out = row["text"].split("\n")
@@ -667,10 +680,7 @@ def edit_entry_map(text, key, index, field, name, value):
     of its own. If that was the only line, the now-empty `members:` goes too: an empty
     map is a sentence nobody wrote on purpose.
     """
-    rows = entries(text, key)
-    if not 0 <= index < len(rows):
-        raise IndexError("no such entry")
-    row = rows[index]
+    row = _entry_at(text, key, index)
     column = _key_indent(row["text"])
     indent = " " * column
     out = row["text"].split("\n")
@@ -778,10 +788,7 @@ def append_entry(text: str, key: str, fields: dict, comment: Optional[str] = Non
 
 
 def delete_entry(text, key, index):
-    rows = entries(text, key)
-    if not 0 <= index < len(rows):
-        raise IndexError("no such entry")
-    row = rows[index]
+    row = _entry_at(text, key, index)
     lines = _split(text)
     start, end = row["start"], row["end"]
     while end < len(lines) and not lines[end].strip():
@@ -801,10 +808,7 @@ def drop_field(text, key, index, field):
     it was written about; a comment on a line of its own belongs to the person who
     wrote it and stays where it was.
     """
-    rows = entries(text, key)
-    if not 0 <= index < len(rows):
-        raise IndexError("no such entry")
-    row = rows[index]
+    row = _entry_at(text, key, index)
     column = _key_indent(row["text"])
     out = row["text"].split("\n")
     hit = next((i for i, line in enumerate(out) if _at(line, field, column)), None)

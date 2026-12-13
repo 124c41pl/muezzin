@@ -285,6 +285,12 @@ def test_an_index_that_is_not_there_is_an_error_not_a_silent_no_op():
         ye.edit_entry(SAMPLE, "outputs", 9, {"volume": 1.0})
     with pytest.raises(IndexError):
         ye.delete_entry(SAMPLE, "outputs", 9)
+    # The other two writers of one entry answer the same way: an index off the end is the
+    # row the page stopped showing, and editing the entry beside it would be worse.
+    with pytest.raises(IndexError):
+        ye.edit_entry_map(SAMPLE, "outputs", 9, "members", "Kitchen speaker", 0.6)
+    with pytest.raises(IndexError):
+        ye.drop_field(SAMPLE, "outputs", 9, "volume")
 
 
 def test_only_the_fields_asked_for_are_written_into_a_section(tmp_path):
