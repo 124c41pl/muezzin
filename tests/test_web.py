@@ -5993,3 +5993,59 @@ def test_the_request_body_word_guard_follows_a_word_the_page_renamed():
         "the same rename carried into the panel has to read as fine")
     assert not disagrees({name}, {name, volume}), (
         "a word the panel reads that the page has no control for is not drift")
+
+
+def test_a_read_only_panel_refuses_every_write_it_answers(tmp_path, monkeypatch):
+    """`--read-only` is the shape a panel takes when it sits on a network it does not own, and
+    the manual sells it as stopping saving the profile, adding recordings and playing test files.
+    The gate is one check in front of the whole write branch, with one route deliberately let
+    past it - a lookup that writes nothing - so the drift is not the gate going away, it is a new
+    route being written *above* the gate, or the bypass growing a second path. Either one changes
+    a locked household's profile while the panel still says it is read-only, and the suite would
+    never notice: today exactly one write route is pressed against a locked panel at all.
+
+    So this reads the write routes out of the panel and presses every one of them at a panel
+    started with `allow_edit=False`. Each has to answer the 403 that names the flag, and the one
+    route the panel itself exempts - read out of the bypass condition, not named here - has to
+    answer something else."""
+    import inspect
+
+    source = inspect.getsource(webmod)
+    poster = source[source.index("def do_POST"):]
+    routes = set(re.findall(r'self\.path == "(/api/[a-z_/]+)"', poster))
+    routes |= set(re.findall(r'self\.path\.startswith\("(/api/[a-z_/]+)"', poster))
+    assert len(routes) >= 20, f"only {sorted(routes)} read as writes"
+
+    exempt = set(re.findall(r'self\.path == "(/api/[a-z_/]+)" and not self\.panel\.allow_edit',
+                            poster))
+    assert len(exempt) == 1, (
+        f"the panel now lets {sorted(exempt)} past the read-only gate, and this guard would "
+        "follow that growth instead of asking whether each of those writes the profile")
+
+    # The exempt route asks a question of a machine elsewhere, so the lookups are answered here;
+    # what matters to this guard is that the panel lets the ask through at all.
+    monkeypatch.setattr(geocode, "_open", lambda url, accept="application/json": WHERE_ANSWER)
+
+    profile, _ = profile_for(tmp_path)
+    runner = Runner(profile)
+    web = WebPanel(runner, port=0, allow_edit=False)
+    web.start()
+    try:
+        opened = []
+        for path in sorted(routes):
+            status, reply = call(web.port, path, {})
+            refused = status == 403 and "read-only" in str(reply)
+            if path in exempt:
+                if refused:
+                    opened.append(f"{path} answered {status} {reply}")
+            elif not refused:
+                opened.append(f"{path} answered {status} {reply}")
+        assert not opened, (
+            f"a locked panel let {'; '.join(opened)} through, so the flag no longer covers every "
+            "write the page can ask for")
+
+        status, _ = call(web.port, "/api/state")
+        assert status == 200, "a locked panel stopped being able to show the household its times"
+    finally:
+        web.stop()
+        runner.shutdown()
