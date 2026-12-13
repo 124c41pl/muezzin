@@ -7340,4 +7340,60 @@ def test_the_row_mark_guard_follows_a_mark_a_row_stops_carrying():
         "a mark the page puts on its own rows is not drift")
 
 
+def test_the_day_names_the_page_labels_rows_with_are_the_ones_the_daemon_counts():
+    """The page names a day three times over: `NAME` for the Latin label, `AR` for the Arabic
+    one, `ORDER` for the sequence the cards walk them in. The daemon keeps the same names in
+    `PRAYER_KEYS`, and nothing but habit keeps the four lists the same length. A day the daemon
+    can schedule and the page has never heard of is not an error anywhere: the row is built, the
+    label comes out `undefined`, and the Arabic cell is blank beside it - and a name the page
+    still carries after the daemon dropped it sits in the order list holding a row that no day
+    ever fills.
+
+    Compared as sets, because `ORDER` is display order and `PRAYER_KEYS` is not: the page is
+    allowed to walk the days in the order a person reads them."""
+    from muezzin import page as page_mod
+    from muezzin.scheduler import PRAYER_KEYS
+
+    page = page_mod.PAGE
+    tables = {}
+    for table, pattern, key in (("NAME", r"const NAME=\{([^}]*)\}", r"([a-z_]+)\s*:"),
+                                ("AR", r"const AR=\{([^}]*)\}", r"([a-z_]+)\s*:"),
+                                ("ORDER", r"const ORDER=\[([^\]]*)\]", r"'([a-z_]+)'")):
+        found = re.search(pattern, page)
+        assert found, f"the page no longer keeps its {table} table where this can read it"
+        tables[table] = set(re.findall(key, found.group(1)))
+        assert len(tables[table]) >= 9, (
+            f"{table} carries {len(tables[table])} day name(s), so this guard is pairing "
+            "almost nothing")
+
+    counted = set(PRAYER_KEYS)
+    assert len(counted) >= 9, (
+        f"the daemon counts {len(counted)} day name(s), so this guard is pairing almost nothing")
+    drift = []
+    for table, names in sorted(tables.items()):
+        for day in sorted(counted - names):
+            drift.append(f"{table} has no {day}, which the daemon can schedule")
+        for day in sorted(names - counted):
+            drift.append(f"{table} still names {day}, which the daemon no longer counts")
+    assert not drift, "; ".join(drift)
+
+
+def test_the_day_name_guard_follows_a_day_the_daemon_renamed():
+    """The self-proof: today's four lists agree, a day added on one side only is the drift, and
+    the same name carried into all three page tables is fine again."""
+    from muezzin.scheduler import PRAYER_KEYS
+
+    def drift(page_names, counted):
+        return sorted(set(counted) - set(page_names)) + sorted(set(page_names) - set(counted))
+
+    today = list(PRAYER_KEYS)
+    assert not drift(today, today), f"today's day names were refused: {drift(today, today)}"
+    assert drift([d for d in today if d != "sh" + "urf"], today) == ["shurf"], (
+        "the page lost a day the daemon schedules, and the guard let it through")
+    assert drift(today + ["th" + "ird"], today) == ["third"], (
+        "the page kept a day the daemon stopped counting, and the guard let it through")
+    assert not drift(list(reversed(today)), today), (
+        "a different reading order on the page is not drift")
+
+
 
