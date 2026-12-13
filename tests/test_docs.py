@@ -6850,3 +6850,86 @@ def test_the_event_entry_key_guard_follows_a_key_being_renamed():
     assert not verdict(written + ["on" + "ly_weeks"], taken | {"only" + "_weeks"},
                        prose + " only" + "_weeks"), \
         "a key added to the loader and to the documents together has to pass"
+
+
+def _the_numbers_the_documents_write_for_a_knob():
+    """Every number the README, the manual and the sample profile write beside a knob that
+    the loader measures - `lead_seconds:`, `offset_min:`, `random:`, `volume:` - including
+    the ones in commented-out lines, which a reader copies the same way.
+
+    Returns a mapping of knob to the list of (where, value) pairs written for it."""
+
+    found = {}
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md", "config/example.yaml"):
+        for number, line in enumerate(
+                (REPO / doc).read_text(encoding="utf-8").splitlines(), start=1):
+            bare = line.split("#", 1)[0] if line.lstrip().startswith("#") else line
+            for knob, value in re.findall(
+                    r"(?<![\w-])((?:lead_seconds|offset_min|random|volume):)\s*"
+                    r"(-?\d+(?:\.\d+)?)\b", bare):
+                name = knob.rstrip(":")
+                found.setdefault(name, []).append((f"{doc}:{number}", float(value)))
+    return found
+
+
+def test_the_levels_and_delays_the_documents_write_are_ones_the_program_takes():
+    """The documents do not only name knobs, they hand a reader numbers to copy: a speaker
+    asked for `volume: 0.4`, a Cast speaker that gets the recording `lead_seconds: 8` early,
+    a reminder `offset_min: -5` before Fajr, an event drawing `random: 2` recordings. The
+    loader refuses three of those four outside a range it sets in constants, and never looks
+    at the fourth at all.
+
+    The three it refuses are a page that teaches a line the program will not load: a reader
+    who types `offset_min: -2000`, meaning "the night before", gets a profile that stops on
+    the spot with a message about one day, and the adhan they set out to fix does not happen
+    that morning either. Nothing here makes anyone notice when the constant moves and the
+    sentence, and the example under it, stay where they were.
+
+    `volume:` is the quiet one. The loader takes any float, the page's own slider runs 0 to
+    1, and a Cast speaker asked for 40 is asked for something it decides the meaning of -
+    the level in the profile and the level in the room stop being the same number.
+
+    So every number the documents write is checked against the constant behind it, taken
+    from the code rather than retyped here: a knob whose range moves is a knob the examples
+    have to move with."""
+
+    from muezzin import config
+
+    written = _the_numbers_the_documents_write_for_a_knob()
+    assert set(written) >= {"volume", "offset_min", "random"}, (
+        f"the documents only write numbers for {sorted(written)}, and this guard is about "
+        "the four the program measures")
+
+    limits = {
+        "lead_seconds": (0.0, config.MAX_LEAD_SECONDS),
+        "offset_min": (-float(config.MAX_OFFSET_MIN), float(config.MAX_OFFSET_MIN)),
+        "random": (0, float(config.MAX_RANDOM_PICKS)),
+        "volume": (0.0, 1.0),
+    }
+    for knob, (low, high) in limits.items():
+        assert low < high, f"{knob} has no room between {low} and {high}"
+        for where, value in written.get(knob, []):
+            assert low <= value <= high, (
+                f"{where} writes {knob}: {value:g}, and the program takes "
+                f"{low:g} to {high:g}: the example reads as a knob setting and the profile "
+                "either refuses to load or means something else")
+
+
+def test_the_number_guard_follows_a_range_moving():
+    """A range widened in the code and a number the documents copy widened with it read as
+    one change; either side alone does not. Built from pieces so this file cannot agree
+    with the documents by accident."""
+
+    def verdict(written, low, high):
+        return [value for value in written if not low <= value <= high]
+
+    assert not verdict([-5.0, 0.0, 8.0], -1_440.0, 1_440.0), \
+        "an example inside the range was refused"
+    assert verdict([-2_000.0], -1_440.0, 1_440.0) == [-2_000.0], \
+        "an example the loader refuses reads fine"
+    assert not verdict([2_000.0], -1_440.0, 2_100.0), \
+        "a range widened in the code and followed in the documents has to pass"
+    assert verdict([2_000.0], -1_440.0, 1_440.0) == [2_000.0], \
+        "the range moved in the code and the example stayed behind"
+    assert verdict([0.0, 4.0], 0.0, 1.0) == [4.0], \
+        "a level above what the page can even ask for reads fine"
