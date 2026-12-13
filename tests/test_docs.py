@@ -7385,3 +7385,64 @@ def test_the_borrower_order_guard_follows_the_book_being_resequenced():
         "is still playing"
     assert not verdict(("sec" + "ond", "l" + "ast"), ("sec" + "ond", "l" + "ast")), \
         "the sentence and the book moved to last-writer-notes together, which reads as fine"
+
+
+def test_every_route_the_documents_call_by_verb_is_one_the_panel_answers_that_way():
+    """The manual and the acceptance checklist describe presses a person can make by hand, and
+    they name them the way a terminal would say them: `POST /api/audio`, `GET /api/clip?name=`.
+    The panel keeps its reads and its writes in two separate branches, so a route can move
+    between them, or be renamed, without any document being edited - and the document then
+    teaches a call that answers `no such path`, which is what happened to the reload button when
+    the page asked a write as a read. Nothing read the documents' own calls back against the
+    branch each route is answered in.
+
+    Both sides are read live: every `GET`/`POST /api/...` written in any markdown document, and
+    the route arms of the panel's two branches. The floor prices the eleven pairs written today
+    so a harvest that stops finding them cannot leave the pairing vacuously true."""
+
+    source = (REPO / "src/muezzin/web.py").read_text(encoding="utf-8")
+    getter = source[source.index("def do_GET"):source.index("def do_POST")]
+    poster = source[source.index("def do_POST"):]
+
+    def arms(text):
+        found = set(re.findall(r'self\.path == "(/api/[a-z_/]+)"', text))
+        found |= set(re.findall(r'self\.path\.startswith\("(/api/[a-z_/]+)"', text))
+        return found
+
+    reads, writes = arms(getter), arms(poster)
+    assert reads and writes, "the panel no longer splits its routes by verb, so this reads blind"
+
+    promised: set = set()
+    papers = sorted((REPO / "docs").glob("*.md")) + sorted(REPO.glob("*.md"))
+    for paper in papers:
+        promised |= set(
+            re.findall(r"\b(GET|POST)\s+`?(/api/[a-z_/]+)", paper.read_text(encoding="utf-8")))
+    assert len(promised) >= 10, f"the documents only call {sorted(promised)}"
+
+    unheard = sorted(f"{verb} {path}" for verb, path in promised
+                     if (verb == "GET" and path not in reads)
+                     or (verb == "POST" and path not in writes))
+    assert not unheard, (
+        f"the documents tell a person to press {' and '.join(unheard)}, and the panel answers "
+        "that path under the other verb or not at all, so the sentence is a call that fails")
+
+
+def test_the_documented_route_guard_follows_a_route_the_project_moved():
+    """Renaming a route in the panel and retyping it in the manual is one change; doing half of
+    it is a document that teaches a dead press. Built from pieces so this file cannot match the
+    patterns it reads."""
+
+    def agrees(served, promised):
+        return not [1 for verb, path in promised if path not in served]
+
+    clip, add = "/api/" + "clip", "/api/" + "speaker/add"
+    today = {clip, add}
+    promised = {("GET", clip), ("POST", add)}
+    assert agrees(today, promised), "today's pairing was refused"
+    moved = "/api/" + "sound"
+    assert not agrees({moved, add}, promised), (
+        "the panel renamed a documented route and the manual still tells a person to press it")
+    assert agrees({moved, add}, {("GET", moved), ("POST", add)}), (
+        "the same rename carried into the document has to read as fine")
+    assert agrees({clip, add, moved}, promised), (
+        "a route added to the panel with nothing said about it is still a documented press")
