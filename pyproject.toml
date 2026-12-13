@@ -78,9 +78,9 @@ src = ["src", "tests"]
 #   F   pyflakes: a name bound and never read, a name used before it exists,
 #       a name imported and then shadowed out of use
 # Written out rather than left to ruff's defaults, because the defaults are not
-# stable: ruff 0.17.6's own set reports 243 further findings here (import
+# stable: ruff 0.17.6's own set reports 242 further findings here (import
 # order, annotation style, regex and f-string rewrites). None of them are wrong, but a
-# job that reports 243 things nobody intends to fix reports nothing at all, and
+# job that reports 242 things nobody intends to fix reports nothing at all, and
 # an upgrade would turn this job red on code nobody touched.
 select = ["E4", "E7", "E9", "F"]
 

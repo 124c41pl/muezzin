@@ -220,6 +220,25 @@ def _zone(name: str):
     return ZoneInfo(name)
 
 
+def _let_the_retired_go(retired: list) -> None:
+    """Empty the list of things a reload took out of service.
+
+    A backend closes and a media server stops: both mean "let go of the socket", and a
+    reload can hand either one to this list, which is why the closer is looked for under
+    both names. One that will not close cleanly is named and passed over: the thing it
+    was holding is going away with it either way, and a reload that stopped halfway
+    through would leave the schedule in the state nobody is looking at.
+    """
+    while retired:
+        thing = retired.pop(0)
+        closer = getattr(thing, "close", None) or getattr(thing, "stop", None)
+        try:
+            if closer is not None:
+                closer()
+        except Exception as exc:
+            log.warning("a retired player did not close cleanly: %s", exc)
+
+
 class Runner:
     """Resolves backends once and fires events until stopped."""
 
@@ -363,16 +382,7 @@ class Runner:
         if not self._play_lock.acquire(blocking=False):
             return True          # someone is mid-note; try again when they are done
         try:
-            while self._retired:
-                thing = self._retired.pop(0)
-                # a backend closes and a media server stops: both mean "let go of
-                # the socket", and a reload can hand either one to this list
-                closer = getattr(thing, "close", None) or getattr(thing, "stop", None)
-                try:
-                    if closer is not None:
-                        closer()
-                except Exception as exc:
-                    log.warning("a retired player did not close cleanly: %s", exc)
+            _let_the_retired_go(self._retired)
         finally:
             self._play_lock.release()
         return bool(self._retired)
@@ -771,13 +781,6 @@ class Runner:
         self._pending.put(None)
         for b in list(self.backends.values()):
             b.close()
-        while self._retired:
-            thing = self._retired.pop(0)
-            closer = getattr(thing, "close", None) or getattr(thing, "stop", None)
-            try:
-                if closer is not None:
-                    closer()
-            except Exception as exc:
-                log.warning("a retired player did not close cleanly: %s", exc)
+        _let_the_retired_go(self._retired)
         if self.media:
             self.media.stop()
