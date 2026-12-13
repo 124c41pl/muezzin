@@ -3555,3 +3555,140 @@ def test_the_height_promises_guard_follows_the_heights_being_repicked():
     assert verdict(75, 12, 73.0, 11.6, 40, 4600) == [], \
         "the same paragraph quoting other heights and other numbers is one edit, and it has " \
         "to pass"
+
+
+def _the_sound_claim_the_readme_makes(readme: str):
+    """The first bullet under "Limits, honestly" (README.md:533-541): which player each
+    system uses, and what the `volume:` knob is allowed to touch. Returns (players named per
+    system in the order the sentence names them, whether it says muezzin never changes a
+    computer's volume, whether it says the knob is for cast speakers, whether it names the
+    machine itself and a box on the LAN)."""
+
+    bullet = re.search(r"(?m)^\* Sound from the machine.*?(?=^\*|\Z)", readme, re.S)
+    assert bullet, ("the README no longer carries the bullet that says where sound goes and "
+                    "what the volume knob reaches")
+    body = " ".join(bullet.group(0).split())
+    systems = re.findall(r"(winmm|afplay) on (\w+)", body)
+    return (systems, "never changes a computer" in body,
+            "`volume:` knob" in body and "speakers it casts to" in body,
+            "machine it runs on" in body, "box on the LAN" in body)
+
+
+def _the_players_and_the_level_the_code_actually_offers():
+    """The same two facts read out of the code: the per-system player `localplay.candidate()`
+    would use, and which output kinds are allowed to be asked for a level."""
+
+    src = REPO / "src" / "muezzin" / "localplay.py"
+    back = (REPO / "src" / "muezzin" / "backends.py").read_text(encoding="utf-8-sig")
+    local = src.read_text(encoding="utf-8-sig")
+
+    win = re.search(r'if sys\.platform == "win32":\s*\n\s*return (\w+), \[\]', local)
+    constant = re.search(r'^WINMM = "(\w+)"', local, re.M)
+    mac = re.findall(r'if shutil\.which\("(\w+)"\):\s*\n\s*return "\1", \["\1"\]', local)
+    offered = {}
+    if win and constant:
+        offered["Windows"] = constant.group(1)
+    for name in mac:
+        offered["macOS"] = name
+
+    mci = re.search(r'def _play_winmm.*?(?=\ndef |\Z)', local, re.S)
+    asked = [word for word in re.findall(r'run\(f?"([a-z]+)', mci.group(0)) if word != "open"]
+    sends_volume = "setvolume" in asked
+
+    base = re.search(r"class Backend\b.*?(?=\nclass )", back, re.S)
+    base_flag = re.search(r"takes_volume = (\w+)", base.group(0)) if base else None
+    casts = re.findall(r"class (\w+Backend)\b(.*?)(?=\nclass |\Z)", back, re.S)
+    loud = [name for name, body in casts if re.search(r"takes_volume = True", body)]
+    return offered, sends_volume, asked, (base_flag.group(1) if base_flag else None), loud
+
+
+def test_what_the_readme_says_about_sound_is_what_the_code_does():
+    """README.md:533-541 is where a reader learns the two facts that decide whether muezzin
+    fits their house: sound goes to "that machine's **default output device**, on all three
+    systems: winmm on Windows, afplay on macOS, whichever small player a Linux box has", and
+    "muezzin never changes a computer's volume: the `volume:` knob is for the speakers it
+    casts to, while the machine it runs on - and any box on the LAN - plays at whatever
+    level you set on that machine."
+
+    Measured on 2026-12-13 both halves are true in code: `localplay.candidate()` returns the
+    `WINMM` constant ("winmm") on win32 and `afplay` on darwin, `_play_winmm` sends open /
+    play / close and never `setvolume`, and in `backends.py` the base Backend carries
+    `takes_volume = False` with CastBackend the only kind that sets it True. Nothing joined
+    those to the sentence. Add a `setvolume` to the Windows path, or let the LAN box accept a
+    level, and the README keeps promising that nobody's computer gets touched - which is the
+    sentence a person uses to decide whether to point the daemon at the machine in their
+    study. Drop afplay from `candidate()` and the README names a player that no longer
+    exists on the machine they are reading about.
+
+    Nothing is frozen: both sides are read from the files rather than remembered, and the
+    volume checks only fire on the wording the README uses, so adding a player or naming a
+    second loud kind in the same edit as the sentence is one change that passes."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    systems, says_never, knob_for_casts, names_local, names_box = (
+        _the_sound_claim_the_readme_makes(readme))
+    offered, sends_volume, asked, base_flag, loud = (
+        _the_players_and_the_level_the_code_actually_offers())
+
+    assert offered.get("Windows") == "winmm", (
+        f"the code now reaches a Windows machine through {offered.get('Windows')!r} and this "
+        "test stopped reading candidate()")
+    named = {system: name for name, system in systems}
+    for system, player in offered.items():
+        assert named.get(system) == player, (
+            f"the README tells a {system} user the player is "
+            f"{named.get(system) or 'nothing in that sentence'}, while the code would use "
+            f"{player}")
+
+    if says_never:
+        assert not sends_volume, (
+            "the README says muezzin never changes a computer's volume while the built-in "
+            "Windows player now sends setvolume")
+        assert "setvolume" not in asked, (
+            "the README says muezzin never changes a computer's volume while the command "
+            f"lines it runs - {asked} - now include a level")
+    if knob_for_casts:
+        assert base_flag == "False", (
+            "the README says the `volume:` knob belongs to the speakers muezzin casts to, "
+            f"while the base output kind now defaults it to {base_flag}")
+        if names_local and names_box:
+            assert loud == ["CastBackend"], (
+                f"the README says a computer - the machine muezzin runs on and any box on "
+                f"the LAN - keeps its own level, while {loud} also takes a level")
+
+
+def test_the_sound_guard_follows_a_player_being_swapped():
+    """Pairing, not a frozen player list: macOS moving from afplay to another command reads
+    right when the sentence moves with it and wrong when it does not. Built from literal
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(named, offered, says_never, sends_volume, base_flag, loud, names_local,
+                names_box):
+        wrong = []
+        for system, player in offered.items():
+            if named.get(system) != player:
+                wrong.append(system)
+        if says_never and sends_volume:
+            wrong.append("volume")
+        if base_flag != "False":
+            wrong.append("default")
+        if names_local and names_box and loud != ["Cast" + "Backend"]:
+            wrong.append("loud")
+        return wrong
+
+    shipped = {"Windows": "winmm", "macOS": "af" + "play"}
+    assert verdict({"Windows": "winmm", "macOS": "af" + "play"}, shipped, True, False, "False",
+                   ["Cast" + "Backend"], True, True) == [], \
+        "the sentence and the code as shipped were refused"
+    assert verdict({"Windows": "winmm"}, shipped, True, False, "False",
+                   ["Cast" + "Backend"], True, True) == ["macOS"], \
+        "a macOS player swapped in the code while the sentence still promises the old one " \
+        "has to read wrong"
+    assert verdict({"Windows": "winmm", "macOS": "af" + "play"}, shipped, True, True, "False",
+                   ["Cast" + "Backend"], True, True) == ["volume"], \
+        "a Windows path that starts setting the machine's level under a sentence promising " \
+        "it never does has to read wrong"
+    moved = {"Windows": "winmm", "macOS": "af" + "convert"}
+    assert verdict({"Windows": "winmm", "macOS": "af" + "convert"}, moved, True, False, "False",
+                   ["Cast" + "Backend"], True, True) == [], \
+        "the player renamed in the code and in the sentence in one edit has to pass"
