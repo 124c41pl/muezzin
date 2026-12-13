@@ -6819,3 +6819,77 @@ def test_the_day_strip_guard_follows_a_name_moved_on_one_side():
         "the panel stopped answering with the class a mark wears")
     assert not mark_drift(marks | {"label"}, marks | {"label"}), (
         "the same rename carried into both ends has to read as fine")
+
+
+def test_the_found_places_and_the_towns_on_the_dial_are_the_rows_the_panel_builds_them():
+    """A place question is answered with two lists of rows, and each list is drawn twice over.
+    `ask about a place` answers with `hits`: rows built here with `label`, `latitude`,
+    `longitude`, `timezone` and `note`. The page prints each one with `f.label` for the words,
+    `f.latitude` and `f.longitude` for the numbers, `f.note` for where its clock comes from, and
+    `f.timezone` to decide whether the "use this" button appears at all or the line says there is
+    no time zone with it. Under the map is a dial of towns instead: `nearest_named` builds those
+    rows with `name`, `latitude`, `longitude`, `timezone`, `km` and `bearing`, and `showWhere`
+    draws a name, a distance and a direction.
+
+    The hit rows are the drift risk with teeth: `f.timezone` is not printed, it is the test that
+    chooses between a button and a warning, so renaming it on one end makes every found place read
+    "no time zone came with it" and a person can never write a geocoder answer into a profile -
+    while every panel test still passes, because the panel is answering with the new name happily.
+    The same rename carried into the page turns the warning off the other way: the button appears
+    for a row that has no zone, and the write goes out with `undefined` in it.
+
+    So the guard asks that the names the page draws hit rows from are exactly the names the panel
+    builds them with, and that the dial only ever reaches for names a nearest-town row carries.
+    """
+    import inspect as look
+
+    from muezzin import geocode
+    from muezzin import page as page_mod
+
+    at = page_mod.PAGE.index("FH.forEach((f,i)=>{")
+    hits_drawn = set(re.findall(r"\bf\.([a-z_]\w*)", page_mod.PAGE[at : page_mod.PAGE.index("});", at)]))
+    assert len(hits_drawn) >= 5, (
+        f"the page draws a found place from {sorted(hits_drawn)}, fewer names than it shows: the "
+        "words, the two numbers, the note, and the time zone that decides on the button")
+    body = look.getsource(webmod)
+    at = body.index('"hits": [') + len('"hits": [')
+    hits_built = set(re.findall(r'"([a-z_]+)":', body[at : body.index("for hit in hits]}", at)]))
+    assert len(hits_built) >= 5, f"a found place is built from {sorted(hits_built)}, which is not a row"
+    assert hits_drawn == hits_built, (
+        f"the page draws a found place from {sorted(hits_drawn)} and the panel builds one from "
+        f"{sorted(hits_built)}: {sorted(hits_drawn ^ hits_built)} is on one side only")
+
+    at = page_mod.PAGE.index("W.near.forEach(t=>{")
+    dial_drawn = set(re.findall(r"\bt\.([a-z_]\w*)", page_mod.PAGE[at : page_mod.PAGE.index(" });", at)]))
+    assert len(dial_drawn) >= 3, f"the dial is drawn from {sorted(dial_drawn)}, fewer than a town needs"
+    dial_built = set(re.findall(r'"([a-z_]+)":', look.getsource(geocode.nearest_named)))
+    assert len(dial_built) >= 6, f"a nearest town is built from {sorted(dial_built)}, which is not a row"
+    missing = dial_drawn - dial_built
+    assert not missing, (
+        f"the dial draws a town from {sorted(missing)} and nearest_named does not build one with "
+        "those names, so that part of the dial prints nothing")
+
+
+def test_the_found_places_guard_follows_a_name_moved_on_one_side():
+    """The self-proof for the guard above: a name moved at one end, the same name at both."""
+
+    def row_drift(drawn, built):
+        return drawn != built
+
+    hits = {"label", "latitude", "longitude", "timezone", "note"}
+    assert not row_drift(hits, set(hits)), "today's found places were refused"
+    assert row_drift(hits, hits - {"timezone"} | {"zone"}), (
+        "the panel renamed the time zone the button depends on")
+    assert not row_drift(hits - {"timezone"} | {"zone"}, hits - {"timezone"} | {"zone"}), (
+        "the same rename carried into the page has to read as fine")
+
+    def dial_drift(drawn, built):
+        return bool(drawn - built)
+
+    towns = {"name", "latitude", "longitude", "timezone", "km", "bearing"}
+    dial = {"name", "km", "bearing"}
+    assert not dial_drift(dial, towns), "today's dial was refused"
+    assert dial_drift(dial | {"distance"}, towns), (
+        "the dial reached for a name no nearest town carries")
+    assert not dial_drift(dial | {"distance"}, towns | {"distance"}), (
+        "the same name carried into the row has to read as fine")
