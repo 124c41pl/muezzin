@@ -3814,3 +3814,122 @@ def test_the_stop_paragraph_guard_follows_a_breath_being_retimer():
         "one of the two extra looks dropped while the sentence promises both has to read wrong"
     assert verdict(9, 3, 1, True, 9000, 3, 60_000, True) == [], \
         "the breath retimed and the sentence rewritten in one edit has to pass"
+
+
+def _the_day_walk_the_readme_describes(readme: str):
+    """The Events card bullet at README.md:289-294. Returns the two keyboard directions the
+    bullet says walk the day, whether it says the arrows walk the day before and after,
+    whether it says one press gives the whole list back, and whether it says a row names the
+    output its call resolves to."""
+
+    start = readme.find("* The **Events** card")
+    assert start >= 0, "the README no longer carries the bullet describing the Events card"
+    body = " ".join(readme[start:].split("\n\n")[0].split())
+    keys = re.search(r"so do the (\w+) and (\w+) keys of a keyboard", body)
+    return ((keys.group(1), keys.group(2)) if keys else None,
+            "the arrows beside it walk to the day before and the day after" in body,
+            "one press gives the whole list back" in body,
+            "which output that call resolves to" in body)
+
+
+def _the_day_walk_the_page_offers():
+    """The same four things read out of page.py: which keys the card's handler answers and in
+    which direction, which buttons the arrows are, whether one button switches the whole list
+    in and out, and whether a row carries the outputs it resolved to."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
+    keys = dict((key, int(step)) for key, step in
+                re.findall(r"k==='(\w+)'\)\s*(?:else if\(k===\w+\)\s*)?upGo\((-1|1)", page)
+                if True)
+    steps = dict(re.findall(r"\$\('#(upprev|upnext)'\)\.onclick=\(\)=>upGo\((-?1)\)", page))
+    steps = {name: int(step) for name, step in steps.items()}
+    labels = dict(re.findall(r'id="(upprev|upnext)" aria-label="([^"]+)"', page))
+    return keys, steps, labels, bool(re.search(r"\$\('#upalldays'\)\.onclick=\(\)=>\{ upall",
+                                               page)), "e.targets.join" in page
+
+
+def test_the_readme_describes_the_day_walk_the_page_offers():
+    """README.md:289-294 is how a reader learns to move the timetable: "The strip above the
+    list says which day is showing and carries that day's occasions. The arrows beside it walk
+    to the day before and the day after, and so do the left and right keys of a keyboard, and
+    one press gives the whole list back. Each row also says which output that call resolves
+    to."
+
+    Measured on 2026-12-13 all four parts are in the page: `$('#upprev').onclick=()=>upGo(-1)`
+    and `#upnext` at +1 with aria-labels "the day before"/"the day after", `if(k==='ArrowLeft')
+    upGo(-1); else if(k==='ArrowRight') upGo(1);`, `$('#upalldays').onclick=()=>{ upall=!upall;
+    ... }`, and the row cell built from `e.targets.join(', ')`. test_web.py pins those handlers
+    against the behaviour they exist to give, including that a key pressed inside a text box
+    belongs to the box, but the sentence a reader follows was compared to none of it.
+
+    Swap the two keys, move an arrow to the wrong side, or drop the all-days button and the
+    README still teaches a walk that the page no longer performs - which is how someone ends
+    up hunting through two days of calls on a phone with their thumb on the wrong key.
+
+    Nothing is remembered here: both sides are read from the files, the keyboard half is only
+    checked while the bullet still names keys, and the arrow directions are compared rather
+    than fixed, so flipping which side of the strip an arrow sits on is one edit that passes
+    as long as the sentence moves with it."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    said_keys, said_arrows, said_all, said_row = _the_day_walk_the_readme_describes(readme)
+    keys, steps, labels, has_all, row_names_output = _the_day_walk_the_page_offers()
+
+    assert steps.get("upprev") == -1 and steps.get("upnext") == 1, (
+        f"this test stopped reading the arrows in the page ({steps})")
+    if said_keys:
+        before, after = said_keys
+        want = {"left": "ArrowLeft", "right": "ArrowRight", "up": "ArrowUp",
+                "down": "ArrowDown"}
+        for word, step in ((before, -1), (after, 1)):
+            key = want.get(word)
+            assert key is not None, (
+                f"the README tells a reader to use the {word} key and this test has no idea "
+                "which key that is")
+            assert keys.get(key) == step, (
+                f"the README says the {word} key walks to the day "
+                f"{'before' if step < 0 else 'after'} while the page has {key} walking "
+                f"{keys.get(key, 'nothing')}")
+    if said_arrows:
+        assert labels.get("upprev") == "the day before" and (
+            labels.get("upnext") == "the day after"), (
+            f"the README walks the arrows to the day before and the day after while the page "
+            f"labels them {labels}")
+    if said_all:
+        assert has_all, (
+            "the README promises one press gives the whole list back while the page has no "
+            "button that switches the whole list")
+    if said_row:
+        assert row_names_output, (
+            "the README says each row names the output its call resolves to while the page "
+            "stopped writing that cell")
+
+
+def test_the_day_walk_guard_follows_the_keys_being_moved():
+    """Pairing, not a frozen key map: the page answering a different pair of keys reads wrong
+    while the sentence still names the old pair and right when the sentence names the new one.
+    Built from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(said_before, said_after, keys, has_all, said_all):
+        want = {"left": "Arrow" + "Left", "right": "Arrow" + "Right",
+                "up": "Arrow" + "Up", "down": "Arrow" + "Down"}
+        wrong = []
+        for word, step in ((said_before, -1), (said_after, 1)):
+            key = want.get(word)
+            if key is None or keys.get(key) != step:
+                wrong.append(word)
+        if said_all and not has_all:
+            wrong.append("whole list")
+        return wrong
+
+    shipped = {"Arrow" + "Left": -1, "Arrow" + "Right": 1}
+    assert verdict("left", "right", shipped, True, True) == [], \
+        "the bullet and the page as shipped were refused"
+    assert verdict("left", "right", {"Arrow" + "Up": -1, "Arrow" + "Down": 1}, True, True) \
+        == ["left", "right"], \
+        "the card answering different keys while the sentence still names left and right has " \
+        "to read wrong"
+    assert verdict("up", "down", {"Arrow" + "Up": -1, "Arrow" + "Down": 1}, True, True) == [], \
+        "the keys moved in the page and in the sentence in one edit has to pass"
+    assert verdict("left", "right", shipped, False, True) == ["whole list"], \
+        "the whole-list button gone under a sentence promising it has to read wrong"
