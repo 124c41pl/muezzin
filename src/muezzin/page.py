@@ -13,6 +13,7 @@ tests read the served HTML for the ids and rules they depend on instead of
 trusting a second copy of it.
 """
 
+from .backends import DEFAULT_CAST_VOLUME
 from .favicon import FAVICON_DATA_URL
 
 # The mark the browser tab wears. Same drawing as packaging/windows-service/muezzin.ico,
@@ -674,6 +675,11 @@ MQN.addEventListener('change',foldFines);
 // into the page - apostrophes included, because "Sara's Nest" is a perfectly
 // ordinary thing to call a speaker and a quote is exactly what closes an attribute.
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// What a speaker is asked for when the profile never said. The number is not the page's:
+// `backends.call_level` answers that question at 5 am, and a slider that settled on its own
+// number would be a second place to get it wrong - the figure beside the slider would stop
+// being the figure the speaker is handed.
+""" + 'const UNSET_LEVEL=' + repr(DEFAULT_CAST_VOLUME) + ';\n' + """
 // One way to say how big something is, for the two places that ask: the size on a
 // recording's row, and the limit the upload box states before anyone picks a file.
 // Rounded up at the kilobyte, because a recording that reads 0 KB is one nobody trusts.
@@ -827,7 +833,7 @@ function render(){
  // group's number, because that is what it will be asked for. What each room goes back to
  // is not shown, and not because it is secret: it is nowhere written, because the daemon
  // reads it off the speaker when the call starts and hands it back when the call ends.
- const roomrow=o=>(o.rooms||[]).map(r=>`<tr class="roomrow"><td class="roomname">${esc(r.name)}</td><td class="why">${r.seen?'':'<span class="unknown">no speaker by that name out there</span>'}</td><td></td><td></td><td><input type="range" min="0" max="1" step="0.05" data-room="${esc(o.name)}" data-room-name="${esc(r.name)}" value="${r.volume==null?(o.volume==null?0.5:o.volume):r.volume}" aria-label="how loud to ask ${esc(r.name)}, inside ${esc(o.name)}, to come out at"> <span class="tag">${r.volume==null?'same as the group':Math.round(r.volume*100)+'%'}</span></td><td>${r.volume==null?'':`<button data-room-clear="${esc(o.name)}" data-room-name="${esc(r.name)}">same as the group</button>`}</td></tr>`).join('');
+ const roomrow=o=>(o.rooms||[]).map(r=>`<tr class="roomrow"><td class="roomname">${esc(r.name)}</td><td class="why">${r.seen?'':'<span class="unknown">no speaker by that name out there</span>'}</td><td></td><td></td><td><input type="range" min="0" max="1" step="0.05" data-room="${esc(o.name)}" data-room-name="${esc(r.name)}" value="${r.volume==null?(o.volume==null?UNSET_LEVEL:o.volume):r.volume}" aria-label="how loud to ask ${esc(r.name)}, inside ${esc(o.name)}, to come out at"> <span class="tag">${r.volume==null?'same as the group':Math.round(r.volume*100)+'%'}</span></td><td>${r.volume==null?'':`<button data-room-clear="${esc(o.name)}" data-room-name="${esc(r.name)}">same as the group</button>`}</td></tr>`).join('');
   // A row's two buttons, built as one thing because the breath belongs to both of them.
   // While a row rests, stop stays exactly where it was and says `stopping` instead of
   // promising anything, and test cannot be pressed. The disabled button is left standing
@@ -839,7 +845,7 @@ function render(){
   // still winding down in four rooms.
   const outbtns=o=>{ const r=at_rest(o.name), busy=is_busy(o.name);
    return `<button data-test="${esc(o.name)}"${(r||busy)?' disabled':''}>test</button><button data-stop="${esc(o.name)}"${(r||busy)?'':' hidden'}${r?' disabled':''}>${r?'stopping':'stop'}</button>`; };
- const rows=st.outputs.map(o=>`<tr><td><input type="text" class="rename" data-was="${esc(o.name)}" value="${esc(o.name)}" aria-label="what this speaker is called by"></td><td>${esc(o.lead?o.kind+' ('+o.lead+'s early)':o.kind)}</td><td>${esc(o.target||o.host||'-')}</td><td><button class="switch" data-name="${esc(o.name)}" aria-checked="${o.enabled}"></button></td><td>${o.takes_volume?`<input type="range" min="0" max="1" step="0.05" data-level="${esc(o.name)}" value="${o.volume==null?0.5:o.volume}" aria-label="how loud to ask ${esc(o.name)} for"> <span class="tag">${o.volume==null?'not set':Math.round(o.volume*100)+'%'}</span>${o.target_kind=='group'?' <span class="unknown roomnote">every room inside, each back after</span>'+(o.rooms_known?'':' <span class="unknown why">no speaker would say which rooms are inside</span>'):''}`:'<span class="unknown why">not ours to ask</span>'}</td><td>${outbtns(o)}</td></tr>${o.target_kind=='group'?roomrow(o):''}`).join('');
+ const rows=st.outputs.map(o=>`<tr><td><input type="text" class="rename" data-was="${esc(o.name)}" value="${esc(o.name)}" aria-label="what this speaker is called by"></td><td>${esc(o.lead?o.kind+' ('+o.lead+'s early)':o.kind)}</td><td>${esc(o.target||o.host||'-')}</td><td><button class="switch" data-name="${esc(o.name)}" aria-checked="${o.enabled}"></button></td><td>${o.takes_volume?`<input type="range" min="0" max="1" step="0.05" data-level="${esc(o.name)}" value="${o.volume==null?UNSET_LEVEL:o.volume}" aria-label="how loud to ask ${esc(o.name)} for"> <span class="tag">${o.volume==null?'not set':Math.round(o.volume*100)+'%'}</span>${o.target_kind=='group'?' <span class="unknown roomnote">every room inside, each back after</span>'+(o.rooms_known?'':' <span class="unknown why">no speaker would say which rooms are inside</span>'):''}`:'<span class="unknown why">not ours to ask</span>'}</td><td>${outbtns(o)}</td></tr>${o.target_kind=='group'?roomrow(o):''}`).join('');
  // Only redraw the table when there is something new in it. Every ask on this page ends
  // with a fresh state, and the minute refresh arrives on its own, so most drawings of it
  // are the same rows again - and each one that is not needed costs the page a table it

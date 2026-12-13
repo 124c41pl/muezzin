@@ -19,6 +19,7 @@ import pytest
 
 import muezzin
 from muezzin import RELEASE_FILE, geocode
+from muezzin import backends as backendsmod
 from muezzin import cli as climod
 from muezzin import web as webmod
 from muezzin.cli import STARTER
@@ -5131,3 +5132,54 @@ def test_the_page_id_guard_follows_an_id_the_project_renamed():
         "an id renamed in the markup alone went unnoticed")
     assert agrees({output[:-1], dial, line}, {output[:-1], dial}, {line}, words), (
         "the rename carried through markup and script has to read as fine")
+
+
+def test_the_page_falls_back_to_the_level_the_daemon_would_have_asked_for():
+    """A speaker whose profile never said how loud gets a number from
+    `backends.call_level`, and the sliders on the page start from a number too. The two
+    used to be written down separately - `0.5` typed twice into the page - so retuning the
+    daemon's default left every slider offering the old figure beside a call the speaker
+    would have answered at the new one, and the number a person read as "what it does
+    today" was the number nothing asks for.
+
+    So the page names the daemon's constant instead of repeating it, and this reads both:
+    the number the page carries and the number the program returns when nothing is set.
+    The slider markup is checked to reach for that name rather than for a digit, which is
+    the half that would otherwise rot quietly: a fallback written as a number is a second
+    default, and the first sign of it is a page that disagrees with a speaker."""
+    from muezzin.page import PAGE
+
+    named = re.search(r"const UNSET_" + r"LEVEL=([0-9.]+);", PAGE)
+    assert named, (
+        "the page no longer names the level it falls back to, so the sliders are back to "
+        "carrying their own number")
+    assert float(named.group(1)) == backendsmod.DEFAULT_CAST_VOLUME, (
+        f"the page falls back to {named.group(1)} and the daemon asks for "
+        f"{backendsmod.DEFAULT_CAST_VOLUME}: the figure beside a slider is not the figure "
+        "a call is made at")
+
+    reaching = len(re.findall(r"volume==null\?" + "UNSET_" + r"LEVEL", PAGE))
+    typed = len(re.findall(r"volume==null\??[0-9.]", PAGE))
+    assert reaching == 2, (
+        f"only {reaching} of the two sliders reach for the daemon's number; the other one "
+        "has a fallback of its own again")
+    assert not typed, (
+        f"{typed} slider fallback(s) are written as a bare number, which is a second "
+        "default that nothing keeps in step with the first")
+
+
+def test_the_fallback_level_guard_follows_the_default_being_retuned():
+    """Retuning the level an unset speaker gets is one decision, and it belongs to the
+    daemon; the page follows it by reading the name. Built from pieces so this file cannot
+    agree with either side by accident."""
+
+    def agrees(the_page_says, the_program_asks):
+        return bool(the_page_says) and float(the_page_says) == the_program_asks
+
+    half = "0." + "5"
+    assert agrees(half, 0.5), "today's pairing was refused"
+    assert not agrees(half, 0.7), (
+        "the default moved and the page's number went with nobody")
+    moved = "0." + "7"
+    assert agrees(moved, 0.7), "the default and the page moved together and read as wrong"
+    assert not agrees("", 0.7), "a page that stopped naming its fallback read as fine"
