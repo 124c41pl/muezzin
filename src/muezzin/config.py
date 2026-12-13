@@ -114,7 +114,7 @@ class OutputConfig:
 class EventConfig:
     """What to play, when, and where."""
     name: str
-    at: str                                  # fajr|sunrise|dhuhr|asr|maghrib|isha|midnight|true_night|shurf
+    at: str                 # fajr|sunrise|dhuhr|asr|maghrib|isha|midnight|true_night|shurf|sunset
     offset_min: int = 0                      # play this many minutes after `at`
     media: list[str] = field(default_factory=list)
     random: int = 0                          # ask the library for this many, picked as it fires

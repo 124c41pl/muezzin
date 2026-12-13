@@ -6485,3 +6485,79 @@ def test_the_method_key_guard_follows_a_key_being_renamed():
     assert verdict(written, taken | {"twi" + "light_angle"},
                    fields | {"twi" + "light_angle"}, prose), \
         "a number the engine takes and nobody documents reads wrong"
+
+
+def _the_at_vocabularies_the_repo_writes():
+    """Every place the repo spells out what `at:` may name, as a bar-separated list.
+
+    Returns one list of moment names per spelling, or None when nothing spells it out."""
+
+    places = [REPO / "README.md", REPO / "docs" / "HOW-IT-WORKS.md"]
+    places += sorted((REPO / "src" / "muezzin").glob("*.py"))
+    spellings = []
+    for path in places:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        spellings += [block.split("|") for block in
+                      re.findall(r"#\s*(fajr(?:\|[a-z_]+)+)", text)]
+    return spellings or None
+
+
+def test_the_moment_lists_the_repo_spells_out_are_the_moments_the_daemon_keeps():
+    """Two places spell out what an event's `at:` may name, as a bar-separated list a
+    reader or an editor copies: docs/HOW-IT-WORKS.md:498, inside the events example, and
+    the comment beside EventConfig.at in config.py. The authority is
+    `scheduler.PRAYER_KEYS`, which the loader checks every event against and refuses
+    anything outside with a sentence naming the whole list.
+
+    Measured on 2026-12-13 the comment in config.py carried nine of the ten and was
+    missing `sunset` - written before `shurf` and `sunset` arrived in PRAYER_KEYS, and
+    left behind. That one is a reader editing code; the manual's copy is the one a person
+    typing a profile trusts, and either half drifting is a name that either refuses to
+    load or is never learned.
+
+    Both directions are held, so this is a pairing rather than a frozen list: a moment
+    the daemon stops keeping has to leave the spellings, and a moment it starts keeping
+    has to arrive in them."""
+
+    from muezzin.scheduler import PRAYER_KEYS
+
+    spellings = _the_at_vocabularies_the_repo_writes()
+    assert spellings, (
+        "nothing in the repo spells out the `at:` vocabulary any more, which is the only "
+        "thing this guard can read")
+    assert len(spellings) >= 2, (
+        f"only {len(spellings)} place spells the `at:` vocabulary out: the guard is "
+        "nearly blind")
+
+    for names in spellings:
+        assert len(set(names)) == len(names), f"{names} written twice in one spelling"
+        unknown = [name for name in names if name not in PRAYER_KEYS]
+        missing = [name for name in PRAYER_KEYS if name not in names]
+        assert not unknown and not missing, (
+            f"a spelling writes {unknown} and the daemon keeps {list(PRAYER_KEYS)}; "
+            f"that spelling leaves out {missing}")
+
+
+def test_the_moment_list_guard_follows_a_moment_being_added():
+    """A moment added to the daemon and to both spellings reads as one thing; added to the
+    daemon alone, or left in a spelling after the daemon dropped it, does not. Built from
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(spelling, kept):
+        unknown = [name for name in spelling if name not in kept]
+        missing = [name for name in kept if name not in spelling]
+        return unknown + missing
+
+    kept = ["faj" + "r", "sun" + "rise", "dh" + "uhr", "a" + "sr",
+            "mag" + "hrib", "ish" + "a", "mid" + "night", "true" + "_night",
+            "sh" + "urf", "sun" + "set"]
+    spelling = list(kept)
+    assert not verdict(spelling, kept), f"the repo as shipped was refused: {verdict(spelling, kept)}"
+    assert verdict(kept[:-1], kept), \
+        "a moment the daemon keeps and no spelling names reads wrong"
+    assert verdict(spelling + ["twi" + "light"], kept), \
+        "a moment no daemon keeps reads wrong in a spelling"
+    assert not verdict(spelling + ["twi" + "light"], kept + ["twi" + "light"]), \
+        "a moment added to the daemon and to the spelling together has to pass"
