@@ -300,8 +300,7 @@ class Box:
                 pass
             self._zeroconf = None
         if self._httpd is not None:
-            self._httpd.shutdown()
-            self._httpd.server_close()
+            self._httpd.stop_listening()
             self._httpd = None
 
 

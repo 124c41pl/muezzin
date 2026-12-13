@@ -94,3 +94,35 @@ def test_the_panel_media_server_and_box_all_bind_without_asking(tmp_path, monkey
         web.stop()
         runner.shutdown()
         media.stop()
+
+
+def test_every_listener_hands_its_listening_socket_back(tmp_path, monkeypatch):
+    """A reload stops the panel and starts it again on the same port, so stopping
+    has to give the socket back - and giving it back takes two calls, ending the
+    accept loop and closing the listening socket. All three listeners do it through
+    `LANServer.stop_listening`; one that goes back to calling only half of that keeps
+    the socket open. What is checked is the socket, not the port: these servers set
+    `SO_REUSEADDR`, so a second bind of the same port can succeed while the first
+    socket is still held, and that would let the missing call through."""
+    refuse_to_ask(monkeypatch)
+
+    media = MediaServer(tmp_path, port=0)
+    media.start()
+    profile, _ = profile_for(tmp_path)
+    runner = Runner(profile)
+    web = WebPanel(runner, port=0)
+    web.start()
+    box = Box("net-check", port=0)
+    box.start()
+
+    held = [(type(owner).__name__, owner._httpd)
+            for owner in (media, web, box)]
+    box.shutdown()
+    web.stop()
+    media.stop()
+    runner.shutdown()
+
+    for who, server in held:
+        socket_left = server.socket
+        assert socket_left is None or socket_left.fileno() == -1, \
+            f"{who} stopped without closing its listening socket"

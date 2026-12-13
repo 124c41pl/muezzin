@@ -140,6 +140,5 @@ class MediaServer:
 
     def stop(self) -> None:
         if self._httpd:
-            self._httpd.shutdown()
-            self._httpd.server_close()
+            self._httpd.stop_listening()
             self._httpd = None

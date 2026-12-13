@@ -44,3 +44,16 @@ class LANServer(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)
         self.server_name = self.server_address[0]
         self.server_port = self.server_address[1]
+
+    def stop_listening(self) -> None:
+        """Stop serving and hand the port back.
+
+        Two calls, and both are needed: `shutdown` ends the loop that is accepting
+        requests, and only `server_close` gives up the listening socket. A shutdown
+        that stops the loop but leaves the socket held keeps the port, so a restart -
+        which is what a reload does before it starts the panel again - finds the
+        address already taken. Every one of the three listeners closes this way; this
+        is the one place that says so.
+        """
+        self.shutdown()
+        self.server_close()
