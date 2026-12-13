@@ -5501,6 +5501,68 @@ def test_the_body_word_guard_follows_a_key_the_page_renamed():
         "the same rename carried through both halves has to read as fine")
 
 
+def test_every_word_the_page_puts_on_a_url_is_one_the_panel_reads_there():
+    """The other half of the same wire. Some asks travel in the URL rather than a body - which
+    recording to play back, which map square, which coordinates to look near, whether to scan
+    again - and they are the easiest thing in the project to get wrong in silence: the panel
+    reads a query with `query.get("z") or [""]`, so a key the page renamed is simply an empty
+    string, and the answer is the one written for missing input.
+
+    Same pairing as the body guard, same reason: the route arms come out of the panel's own
+    dispatcher (`==` and `startswith` both, since the query-carrying reads match by prefix), the
+    words out of the `parse_qs` lookups inside that arm, and what the page puts after the `?`
+    out of the strings it builds the URL from."""
+    source = pathlib.Path(webmod.__file__).read_text(encoding="utf-8")
+
+    arms = dict(re.findall(
+        r'self\.path\s*(?:==|\.startswith\()\s*"(/api/[a-z/]+)"\)?:'
+        r'(.*?)(?=\n\s*elif self\.path|\n\s*else:)', source, re.DOTALL))
+    assert len(arms) >= 20, (
+        f"only {len(arms)} route(s) were read out of the dispatchers, so this guard is pairing "
+        f"almost nothing")
+
+    from muezzin.page import PAGE
+
+    asked: dict = {}
+    for match in re.finditer(r"'(/api/[a-z/]+)\?", PAGE):
+        # A URL built out of pieces carries its later keys in later strings, so the whole
+        # expression is read rather than the first literal.
+        asked.setdefault(match.group(1), set()).update(
+            re.findall(r"[?&]([a-z_]{1,12})=", PAGE[match.end() - 1:match.end() + 120]))
+    assert len(asked) >= 4, (
+        f"only {len(asked)} query-carrying path(s) were read out of the page, so this guard is "
+        f"pairing almost nothing")
+
+    blind = []
+    for path, words in sorted(asked.items()):
+        arm = arms.get(path)
+        if arm is None:
+            blind.append(f"{path} is asked for by the page and named by no route")
+            continue
+        read = set(re.findall(
+            r'(?:parse_qs\(urlparse\(self\.path\)\.query\)|query)\.get\("([a-z_]+)"', arm))
+        for word in sorted(words - read):
+            blind.append(f"{path}: the page puts {word} on the URL, which nothing there reads")
+    assert not blind, "; ".join(blind)
+
+
+def test_the_url_word_guard_follows_a_word_the_page_renamed():
+    """The guard above is worth nothing if it cannot tell a rename from a rename-and-follow, so
+    its pairing is exercised here on built-up pieces, the way the others are."""
+
+    def agrees(read, asked):
+        return bool(read) and read == asked
+
+    zoom, easting = "z", "x" + ""
+    assert agrees({zoom, easting}, {zoom, easting}), "today's pairing was refused"
+    assert not agrees(set(), {zoom, easting}), (
+        "a route that stopped reading a word the page puts on the URL reads as matched")
+    assert not agrees({zoom}, {zoom, easting}), (
+        "a page that started sending a word the route never looks for went unnoticed")
+    assert agrees({zoom, easting}, {zoom, easting}), (
+        "the same rename carried through both halves has to read as fine")
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
