@@ -3222,3 +3222,128 @@ def test_the_solstice_spread_guard_follows_a_site_moved_into_winter():
     assert verdict("Reyk" + "javik", "Qom", ["Tehran", "Makkah"], moved) == [], \
         "the same two rows moved to the other dates, with the page describing them, is one " \
         "change, and it has to pass"
+
+
+def _the_tehran_maghrib_claim_the_page_makes(page: str):
+    """What HOW-IT-WORKS.md promises about the Qom row: (fajr, isha, maghrib, offset)."""
+
+    made = re.search(r"muezzin reproduces its Fajr\s+(\d\d:\d\d)\s+and Isha\s+(\d\d:\d\d), "
+                     r"and its maghrib\s+(\d\d:\d\d)\s+once you set\s+"
+                     r"`maghrib_angle_offset:\s*([-\d.]+)`", page)
+    assert made, ("HOW-IT-WORKS.md no longer spells which Qom times it reproduces, nor the "
+                  "maghrib_angle_offset that is supposed to produce its maghrib")
+    return made.group(1), made.group(2), made.group(3), float(made.group(4))
+
+
+def _the_qom_row_the_page_refers_to(source: str):
+    """The Qom entry of crosscheck's PUBLISHED_CASES: (lat, lng, tz, date, preset, expect)."""
+
+    body = re.search(r"(?ms)^PUBLISHED_CASES = \[.*?^\]", source)
+    assert body, "tests/crosscheck.py holds no readable PUBLISHED_CASES table"
+    rows = [row for row in re.split(r"\{\n", body.group(0)) if "Qom," in row]
+    assert len(rows) == 1, (
+        f"crosscheck's published table holds {len(rows)} Qom rows, and the page's sentence "
+        "needs exactly one to point at")
+    row = rows[0]
+    place = re.search(r'"lat": ([-\d.]+), "lng": ([-\d.]+), "tz": "([^"]+)"', row)
+    day = re.search(r"dt\.date\((\d+), (\d+), (\d+)\)", row)
+    preset = re.search(r'calc\.PRESETS\["(\w+)"\]', row)
+    expect = dict(re.findall(r'"(\w+)": "(\d\d:\d\d)"', row))
+    assert place and day and preset and expect, "the Qom row in crosscheck cannot be parsed"
+    return (float(place.group(1)), float(place.group(2)), place.group(3)), (
+        (int(day.group(1)), int(day.group(2)), int(day.group(3))),
+        preset.group(1), expect)
+
+
+def _the_hours(hour):
+    if hour is None:
+        return "--:--"
+    minute = int(round((hour % 1) * 60))
+    if minute == 60:
+        hour, minute = hour + 1, 0
+    return f"{int(hour) % 24:02d}:{minute:02d}"
+
+
+def test_the_page_reproduces_the_qom_maghrib_it_describes():
+    """HOW-IT-WORKS.md:1299-1302 makes the most specific numeric promise in the document:
+    against the Qom timetable, "muezzin reproduces its Fajr 05:10 and Isha 18:12, and its
+    maghrib 17:24 once you set `maghrib_angle_offset: 3.667`, because that source uses a
+    4.5 deg depression rather than sunset". That is the worked example of the whole
+    data-driven-method point, and until now nothing computed it. crosscheck.py prints the
+    Qom row with maghrib 17:05 - the offset not applied - and its comment mentions the 4.5
+    deg angle, but the page's 3.667 and its 17:24 were never run.
+
+    So the guard takes the offset off the page, applies it to the very row the page names
+    (its coordinates, date and preset read out of crosscheck.py), and checks the times the
+    page claims: Fajr and Isha from the unmodified preset, maghrib from the offset one. The
+    number is free to change - the pair is what is pinned - so a different depression
+    angle, or a preset whose angles move, and a page that follows, still pass."""
+
+    from muezzin import calc
+
+    fajr, isha, maghrib, offset = _the_tehran_maghrib_claim_the_page_makes(
+        (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    where, (day, preset, expect) = _the_qom_row_the_page_refers_to(
+        (REPO / "tests" / "crosscheck.py").read_text(encoding="utf-8"))
+
+    import dataclasses
+    import datetime
+
+    day = datetime.date(*day)
+    params = calc.PRESETS[preset]
+    plain = calc.compute_times(calc.Location(*where), day, params)
+    lifted = calc.compute_times(
+        calc.Location(*where), day, dataclasses.replace(params, maghrib_angle_offset=offset))
+
+    assert (_the_hours(plain.fajr), _the_hours(plain.isha)) == (fajr, isha), (
+        f"the page says the {preset} preset gives Fajr {fajr} and Isha {isha} at "
+        f"{where[2]} on {day} and it gives {_the_hours(plain.fajr)} / "
+        f"{_the_hours(plain.isha)}")
+    assert _the_hours(lifted.maghrib) == maghrib, (
+        f"the page says maghrib_angle_offset {offset} puts maghrib at {maghrib} there and "
+        f"it lands at {_the_hours(lifted.maghrib)}")
+    assert expect["fajr"] == fajr and expect["isha"] == isha, (
+        f"the page's Qom times ({fajr}, {isha}) no longer match the published row "
+        f"crosscheck compares against ({expect['fajr']}, {expect['isha']})")
+    assert _the_hours(plain.maghrib) == expect["maghrib"], (
+        f"the page calls {expect['maghrib']} the published sunset and the unmodified "
+        f"preset now gives {_the_hours(plain.maghrib)}")
+    assert _the_hours(lifted.maghrib) != expect["maghrib"], (
+        f"maghrib_angle_offset {offset} changed nothing at {where[2]}, so the page's "
+        "'once you set' sentence describes a knob that does not turn")
+
+
+def test_the_qom_maghrib_guard_follows_the_offset_being_changed():
+    """Pairing, not a frozen angle: the page quoting an offset that lands elsewhere reads
+    wrong, and the page quoting the time that offset really gives reads as one change.
+    Built from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(claim_fajr, claim_isha, claim_maghrib, offset, expect, plain, lifted):
+        problems = []
+        if (plain["fajr"], plain["isha"]) != (claim_fajr, claim_isha):
+            problems.append("fajr-isha")
+        if lifted["maghrib"] != claim_maghrib:
+            problems.append("maghrib")
+        if (expect["fajr"], expect["isha"]) != (claim_fajr, claim_isha):
+            problems.append("published")
+        if plain["maghrib"] != expect["maghrib"]:
+            problems.append("sunset")
+        if lifted["maghrib"] == expect["maghrib"]:
+            problems.append("knob")
+        return problems
+
+    row = {"fajr": "05:10", "maghrib": "17:05", "isha": "18:12"}
+    shipped = {"fajr": "05:10", "isha": "18:12", "maghrib": "17:05"}
+    lifted = {"maghrib": "17:24"}
+    assert verdict("05:10", "18:12", "17:24", 3.667, row, shipped, lifted) == [], \
+        "the page and the preset as shipped were refused"
+    assert verdict("05:10", "18:12", "17:24", 3.2, row, shipped,
+                   {"maghrib": "17:22"}) == ["maghrib"], \
+        "a page quoting an angle the preset answers at another minute has to read wrong"
+    assert verdict("05:10", "18:12", "17:22", 3.2, row, shipped,
+                   {"maghrib": "17:22"}) == [], \
+        "the same angle with the minute it really gives is one change, and it has to pass"
+    assert verdict("05:10", "18:12", "17:24", 3.667, row, dict(shipped, maghrib="17:03"),
+                   lifted) == ["sunset"], \
+        "a preset whose sunset moved while the page still calls the old time the published " \
+        "sunset has to read wrong"
