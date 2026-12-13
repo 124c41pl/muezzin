@@ -1796,3 +1796,32 @@ def test_the_scan_listener_guard_follows_a_hook_zeroconf_renamed():
     moved = {h.replace("add_", "announce_") for h in hooks_today}
     assert verdict([n.replace("add_", "announce_") for n in today], moved) == [], (
         "the same rename carried through the library and the listener has to read as fine")
+
+
+def test_a_speaker_that_refuses_to_be_shut_down_still_hands_its_levels_back(tmp_path, monkeypatch, caplog):
+    """The connection that carried the sound is closed after the call whether the play ran
+    to its end, failed half-way, or was stopped by a person at the page - and the rooms'
+    borrowed levels go back with it. A receiver that answers `quit_app` with an error is a
+    real thing Google Home does when it is mid-stutter, and it was the one thing in that
+    block that could skip the level hand-back: the exception left through the `finally`, so
+    the rooms stayed at the levels of an adhan that had already ended and the caller got a
+    connection error instead of the adhan result.
+
+    So the teardown is named and got on with it. The group's own number still moves back
+    over the connection that is still open, and the rooms still go home over theirs."""
+    class Sulky(GroupReceiver):
+        def quit_app(self):
+            raise RuntimeError("the receiver closed the door")
+
+    kitchen = Room("Kitchen speaker", KITCHEN_UUID, 0.1)
+    office = Room("Office speaker", OFFICE_UUID, 0.8)
+    group = Sulky()
+    b = cast_group(monkeypatch, [kitchen, office], group=group,
+                   members={"Kitchen speaker": 0.5})
+    with caplog.at_level("WARNING"):
+        b.play([clip(tmp_path)])
+    assert kitchen.levels == [0.5, 0.1], "the borrowed room went home despite the refusal"
+    assert office.levels == [0.4, 0.8]
+    assert group.closed, "and the connection that carried the sound was closed anyway"
+    assert "would not be shut down after the call" in caplog.text
+    assert backends.LEVELS.owed() == {}, "nothing was left owing on any speaker"

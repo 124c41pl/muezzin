@@ -1423,15 +1423,23 @@ class CastBackend(Backend):
                 self._setting_up = False
             if cast is not None:
                 try:
-                    cast.quit_app()
-                finally:
-                    if group_held is not None:
-                        # While this connection is still open. A room has a connection of
-                        # its own to be paid back over, whenever the rooms' turn comes; a
-                        # group has only the one that carried the sound, and closing it
-                        # first would leave the number moved with nothing left to move it.
-                        self._return_one(group_held)
-                    cast.disconnect()
+                    try:
+                        cast.quit_app()
+                    finally:
+                        if group_held is not None:
+                            # While this connection is still open. A room has a connection of
+                            # its own to be paid back over, whenever the rooms' turn comes; a
+                            # group has only the one that carried the sound, and closing it
+                            # first would leave the number moved with nothing left to move it.
+                            self._return_one(group_held)
+                        cast.disconnect()
+                except Exception as exc:
+                    # Named here and got on with it. Whatever this connection did on the way
+                    # out, the call is over, and a speaker that is still showing the app or
+                    # still holding the socket open is not a reason to leave the rooms at the
+                    # levels of a call that has ended.
+                    log.warning("%s: %r would not be shut down after the call: %s",
+                                self.cfg.name, dev["name"], exc)
             # Last, and whatever happened above: the borrowed levels go back, whether the
             # play ran to its end, failed half-way, or was stopped by a person at the
             # page. The sound has already been stopped by here, so the numbers move with
