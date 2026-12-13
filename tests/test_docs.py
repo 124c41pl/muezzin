@@ -5884,3 +5884,96 @@ def test_the_shared_bind_guard_follows_a_server_being_moved():
     assert verdict(listed, "three", "LAN" + "Server",
                    trio + [("localplay.py", "LAN" + "Server")]), \
         "a shared server the manual never mentions reads wrong"
+
+
+def _the_commented_services_the_compose_file_holds():
+    """Service names docker-compose.yml carries as comments, in file order.
+
+    A commented service is a recipe the reader uncomments, so it has to be as real as the
+    ones that start: same shape (a name at the service indent, then indented keys), and
+    the manual points at it by name."""
+
+    names = []
+    for line in (REPO / "docker-compose.yml").read_text(encoding="utf-8").split("\n"):
+        match = re.match(r"^  # ([a-z][a-z0-9-]*):\s*$", line)
+        if match:
+            names.append(match.group(1))
+    return names
+
+
+def _the_compose_service_the_manual_names():
+    """The service docs/HOW-IT-WORKS.md:1160-1165 offers as the alternative to host
+    networking: "a commented `muezzin-lookup-only` service with a `ports:` mapping".
+
+    Returns the name it cites, or None when the manual stopped naming a service."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    match = re.search(r"a commented `([a-z][a-z0-9-]+)` service with a `ports:`", text)
+    return match.group(1) if match else None
+
+
+def test_the_commented_service_the_manual_points_at_is_in_the_compose_file():
+    """docs/HOW-IT-WORKS.md:1160-1165 sends a reader who only wants the timetable to
+    "the alternative in the checked-in file - a commented `muezzin-lookup-only` service
+    with a `ports:` mapping". The reader is told to uncomment something by name, and
+    nothing tied that name to docker-compose.yml.
+
+    Renaming the commented service, or deleting it, leaves the manual sending people to a
+    service that is not there; renaming what the manual cites leaves the file holding a
+    recipe no document explains. Both halves are prose-to-config, so no run of compose
+    notices: the commented block never starts, and the manual is prose.
+
+    So every commented service in the compose file has to be named by that sentence, and
+    the name the sentence cites has to be a commented service in the file. A pairing, not
+    a frozen name: the recipe can be renamed or a second one added as long as the manual
+    calls it by the new name."""
+
+    named = _the_compose_service_the_manual_names()
+    assert named is not None, (
+        "HOW-IT-WORKS no longer offers a commented service by name, which is the claim "
+        "this holds to the compose file")
+    commented = _the_commented_services_the_compose_file_holds()
+    assert commented, "docker-compose.yml holds no commented service at all"
+
+    missing = [name for name in commented if name != named]
+    assert not missing, (
+        f"docker-compose.yml carries {missing} commented out, and the manual only points "
+        f"the reader at {named}")
+    assert named in commented, (
+        f"the manual tells the reader to uncomment {named}, and the compose file's "
+        f"commented services are {commented}")
+
+    body = (REPO / "docker-compose.yml").read_text(encoding="utf-8")
+    block = body.split(f"  # {named}:", 1)[1].split("\n\n", 1)[0]
+    assert re.search(r"(?m)^  #\s+ports:\s*$", block), (
+        f"the manual calls {named} a service with a `ports:` mapping, and the commented "
+        "block no longer has one")
+
+
+def test_the_commented_service_guard_follows_that_service_being_renamed():
+    """Pairing, not a frozen service name. Built from literals so this cannot match the
+    manual's sentence by accident."""
+
+    def verdict(cited, commented, block_has_ports):
+        problems = []
+        if cited not in commented:
+            problems.append(f"the manual cites {cited}, not in {commented}")
+        problems += [f"{name} is commented out and uncited" for name in commented
+                     if name != cited]
+        if not block_has_ports:
+            problems.append(f"{cited} has no ports mapping")
+        return problems
+
+    today = verdict("muezzin-" + "lookup-only", ["muezzin-" + "lookup-only"], True)
+    assert not today, f"the repo as shipped was refused: {today}"
+    assert verdict("muezzin-" + "lookup-only", ["muezzin-" + "web-only"], True), \
+        "the recipe renamed on its own reads wrong"
+    assert verdict("muezzin-" + "web-only", ["muezzin-" + "lookup-only"], True), \
+        "the name changed in the manual alone reads wrong"
+    assert not verdict("muezzin-" + "web-only", ["muezzin-" + "web-only"], True), \
+        "the same recipe renamed in the file and in the manual together has to pass"
+    assert verdict("muezzin-" + "lookup-only", ["muezzin-" + "lookup-only"], False), \
+        "a commented service that lost its ports mapping reads wrong"
+    second = verdict("muezzin-" + "lookup-only",
+                     ["muezzin-" + "lookup-only", "muezzin-" + "tile-cache"], True)
+    assert second, "a second commented service nobody explains reads wrong"
