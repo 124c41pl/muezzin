@@ -6061,3 +6061,115 @@ def test_the_container_kind_guard_follows_a_kind_being_renamed():
     assert verdict("pc" + "_speakers", ["google" + "_cast", "lan" + "_box", "file"],
                    registered | {"wall" + "_display"}), \
         "a new kind the manual never placed reads wrong"
+
+
+def _the_environment_names_the_program_reads():
+    """Which environment names the program actually looks up, name -> where.
+
+    A name only counts when a line hands it to the environment: `os.environ.get(...)` or
+    the small `_env_port(...)` helper. The same string written in an error message or a
+    `--help` line is a description of the variable, not a read of it."""
+
+    found = {}
+    for path in sorted((REPO / "src" / "muezzin").glob("*.py")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+            if "os.environ.get(" not in line and "_env_port(" not in line:
+                continue
+            for name in re.findall(r'"(MUEZZIN_[A-Z][A-Z_]*)"', line):
+                found.setdefault(name, []).append(f"{path.name}:{number}")
+    return found
+
+
+def _the_environment_names_the_readme_names():
+    """The names in README.md:431-433, the paragraph that introduces the port variables.
+
+    Returns them, or None when the README no longer introduces them in those words."""
+
+    text = (REPO / "README.md").read_text(encoding="utf-8")
+    match = re.search(r"Neither number has to be written into the arguments at all\."
+                      r"(.*?)answers on\.", text, re.DOTALL)
+    if not match:
+        return None
+    return sorted(set(re.findall(r"MUEZZIN_[A-Z][A-Z_]*", match.group(1))))
+
+
+def test_the_ports_the_readme_says_can_be_environment_variables_are_the_ones_code_reads():
+    """README.md:431-433 promises that a port need never be written into the arguments:
+    `MUEZZIN_WEB_PORT` is the page, `MUEZZIN_HTTP_PORT` the media port, `MUEZZIN_BOX_PORT`
+    the port `muezzin box` answers on. The Dockerfile comment at :46 and the commented
+    lines at docker-compose.yml:41-42 lean on the same two names, and the README then
+    tells people to set them beside the image name.
+
+    Nothing held those names to the code. An environment variable that nothing reads is
+    accepted without complaint by every layer between the person and the program: compose
+    passes it, the process carries it, and muezzin starts on the default port. The
+    speaker is on the wrong port and the log says the port, not the variable, so the only
+    symptom is a machine that ignores what was set.
+
+    So the names the README paragraph lists have to be exactly the port variables the
+    program looks up, every name in the README, Dockerfile and compose file has to be a
+    name the program reads, and every variable the program reads has to be written down
+    somewhere a person would read it. A pairing, not a frozen list: variables can be
+    renamed or added as long as the prose follows."""
+
+    read = _the_environment_names_the_program_reads()
+    assert read, "the program reads no environment variables at all, so this guard is idle"
+    documented = _the_environment_names_the_readme_names()
+    assert documented is not None, (
+        "the README no longer introduces the port variables in the sentence this holds, "
+        "which is the claim it carries")
+
+    ports = {name for name in read if name.endswith("_PORT")}
+    assert set(documented) == ports, (
+        f"the README's port paragraph names {sorted(documented)} and the program reads "
+        f"{sorted(ports)}")
+
+    for rel in ("README.md", "Dockerfile", "docker-compose.yml", "docs/HOW-IT-WORKS.md"):
+        named = set(re.findall(r"MUEZZIN_[A-Z][A-Z_]*",
+                               (REPO / rel).read_text(encoding="utf-8")))
+        invented = sorted(named - set(read))
+        assert not invented, (
+            f"{rel} tells someone to set {invented}; the program reads "
+            f"{sorted(read)}")
+
+    unwritten = sorted(set(read) - set(documented) - {
+        name for rel in ("docs/HOW-IT-WORKS.md",)
+        for name in re.findall(r"MUEZZIN_[A-Z][A-Z_]*",
+                               (REPO / rel).read_text(encoding="utf-8"))})
+    assert not unwritten, (
+        f"the program reads {unwritten} and nothing written down names it")
+
+
+def test_the_environment_variable_guard_follows_a_variable_being_renamed():
+    """Pairing, not a frozen list of three. The names on both sides are rebuilt from
+    pieces so the fixture cannot agree with the live files by accident."""
+
+    def verdict(read, readme_names, docs_names):
+        problems = []
+        ports = {name for name in read if name.endswith("_PORT")}
+        if set(readme_names) != ports:
+            problems.append(f"README names {sorted(readme_names)}, code reads {sorted(ports)}")
+        problems += [f"{name} is not read" for name in sorted(docs_names - set(read))]
+        problems += [f"{name} is undocumented"
+                     for name in sorted(set(read) - set(readme_names) - docs_names)]
+        return problems
+
+    read = {"MUEZZIN_" + "WEB_PORT": [], "MUEZZIN_" + "HTTP_PORT": [],
+            "MUEZZIN_" + "BOX_PORT": [], "MUEZZIN_" + "GEOCODE": []}
+    readme = ["MUEZZIN_" + "BOX_PORT", "MUEZZIN_" + "HTTP_PORT", "MUEZZIN_" + "WEB_PORT"]
+    docs = {"MUEZZIN_" + "BOX_PORT", "MUEZZIN_" + "HTTP_PORT", "MUEZZIN_" + "WEB_PORT",
+            "MUEZZIN_" + "GEOCODE"}
+    today = verdict(read, readme, docs)
+    assert not today, f"the repo as shipped was refused: {today}"
+    moved = dict(read)
+    moved["MUEZZIN_" + "PANEL_PORT"] = moved.pop("MUEZZIN_" + "WEB_PORT")
+    assert verdict(moved, readme, docs), "a variable renamed in the code alone reads wrong"
+    assert verdict(read, ["MUEZZIN_" + "PANEL_PORT", "MUEZZIN_" + "HTTP_PORT",
+                          "MUEZZIN_" + "BOX_PORT"], docs), \
+        "a variable renamed in the README alone reads wrong"
+    assert not verdict(moved, ["MUEZZIN_" + "PANEL_PORT", "MUEZZIN_" + "HTTP_PORT",
+                               "MUEZZIN_" + "BOX_PORT"],
+                       docs - {"MUEZZIN_" + "WEB_PORT"} | {"MUEZZIN_" + "PANEL_PORT"}), \
+        "a variable renamed in the code and the prose together has to pass"
+    assert verdict(read, readme + ["MUEZZIN_" + "OUT_DIR"], docs), \
+        "a documented variable the program never reads reads wrong"
