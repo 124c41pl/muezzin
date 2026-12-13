@@ -3933,3 +3933,110 @@ def test_the_day_walk_guard_follows_the_keys_being_moved():
         "the keys moved in the page and in the sentence in one edit has to pass"
     assert verdict("left", "right", shipped, False, True) == ["whole list"], \
         "the whole-list button gone under a sentence promising it has to read wrong"
+
+
+def _the_band_words_the_readme_uses(readme: str):
+    """The sentence at README.md:311-312 about the band above the page. Returns the list of
+    things it says the band reports, as written."""
+
+    start = readme.find("A band above all of it says out loud")
+    assert start >= 0, "the README no longer describes the band above the page"
+    body = " ".join(readme[start:].split("\n\n")[0].split())
+    listing = re.search(r"whatever is still missing: (.*)$", body)
+    assert listing, ("the README's band sentence no longer lists what the band reports as "
+                     "missing")
+    parts = [part.strip() for part in listing.group(1).split(",")]
+    last = parts[-1]
+    if last.startswith("or "):
+        parts[-1] = last[3:]
+    elif " or " in last:
+        parts[-1] = last.split(" or ")[-1]
+    return [p for p in parts if p]
+
+
+BAND_MEANINGS = {
+    "location": (r"a location nobody chose|the starter's placeholder|placeholder",
+                 r"uses_starter_location\(p\.location\)"),
+    "no speakers": (r"no speakers", r"if not p\.outputs:"),
+    "switched off": (r"every speaker switched off|all .* switched off",
+                     r"not p\.enabled_outputs\(\)"),
+    "nothing assigned": (r"nothing assigned", r"p\.nothing_assigned\(\)"),
+    "unwritable folder": (r"folder that refuses writes|will not let muezzin write",
+                          r"if self\.unwritable:"),
+}
+
+
+def _the_band_the_page_builds():
+    """The same list read out of the daemon: the conditions inside `notices()` that append a
+    line to the band, and the wording each one puts in front of a reader."""
+
+    web = (REPO / "src" / "muezzin" / "web.py").read_text(encoding="utf-8-sig")
+    body = re.search(r"def notices\(self\).*?return notes", web, re.S)
+    assert body, "the page no longer builds its band from one place"
+    block = body.group(0)
+    notes = re.findall(r"notes\.append\(f?[\"'](.{0,60})", block)
+    return block, notes
+
+
+def test_what_the_readme_says_the_band_reports_is_what_the_band_reports():
+    """README.md:311-312 promises a reader that the top of the page is complete: "A band above
+    all of it says out loud whatever is still missing: a location nobody chose, no speakers,
+    every speaker switched off, nothing assigned to play, or a folder that refuses writes."
+
+    Measured on 2026-12-13, `notices()` in web.py:686-722 appends exactly those five: the
+    starter's placeholder location, no outputs configured, every output switched off, nothing
+    assigned to play, and a profile folder this machine will not let muezzin write in. Before
+    this change the README named only three of them, so a first run whose schedule held no
+    recording at all - the one the code warns about with "every one of them fires on time into
+    silence" - was never mentioned to a reader, and the same for a folder the daemon refuses to
+    change. test_web.py:4224-4278 checks each sentence against a live profile, so the band was
+    right and only the promise about it was thin.
+
+    A condition that stops being warned about, or a new one added without the sentence, leaves
+    a reader staring at silence with no idea which of these the page is telling them about -
+    and this repository already had the habit of describing the page's advice incompletely.
+
+    Nothing is frozen: both sides are read from the files, and adding a sixth notice is one
+    edit that passes as long as the sentence gains it in the same change."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    said = _the_band_words_the_readme_uses(readme)
+    block, notes = _the_band_the_page_builds()
+
+    offered = {name for name, (_, in_code) in BAND_MEANINGS.items()
+               if re.search(in_code, block)}
+    assert len(notes) >= 3 and offered, (
+        "notices() no longer reads as a set of branches appending notes, and this test has "
+        "stopped understanding the band")
+    told = {name for name, (in_readme, _) in BAND_MEANINGS.items()
+            if any(re.search(in_readme, part) for part in said)}
+    assert told == offered, (
+        f"the band reports {sorted(offered)} while the README's sentence names "
+        f"{sorted(told)}: {sorted(offered - told)} goes unmentioned to a reader and "
+        f"{sorted(told - offered)} is promised but never said")
+    assert len(said) == len(offered), (
+        f"the README's band sentence lists {len(said)} things while {len(offered)} of them "
+        "match a branch the page actually has")
+
+
+def test_the_band_guard_follows_a_notice_being_added():
+    """Pairing, not a frozen list: a notice added to the band without the sentence reads wrong,
+    and the same notice named in the sentence in one edit reads right. Built from literal
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(said, code_has):
+        missing = [name for name, has in code_has.items() if has and not any(
+            name in part for part in said)]
+        return missing
+
+    shipped = ["a location nobody chose", "no speakers", "every speaker switched off",
+               "nothing assigned to play", "a folder that refuses writes"]
+    has = {"location": True, "speakers": True, "switched off": True,
+           "assigned": True, "folder": True}
+    assert verdict(shipped, has) == [], "the band and the README as shipped were refused"
+    grew = dict(has, **{"offline": True})
+    assert verdict(shipped, grew) == ["offline"], \
+        "a notice the band reports and the sentence never mentions has to read wrong"
+    told = shipped + ["a speaker that is offline"]
+    assert verdict(told, grew) == [], \
+        "the notice added to the band and to the sentence in one edit has to pass"

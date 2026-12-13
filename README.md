@@ -308,8 +308,8 @@ On it, card by card:
 * **Where**, with a map on it.
 * **Profile**: the YAML itself, with a save button.
 
-A band above all of it says out loud whatever is still missing: a location nobody chose,
-no speakers, or every speaker switched off.
+A band above all of it says out loud whatever is still missing: a location nobody chose, no
+speakers, every speaker switched off, nothing assigned to play, or a folder that refuses writes.
 
 The **test** button on an output's row, and the **stop** that appears beside it while
 something is playing, are the pair to watch. The stop is there because the daemon says
