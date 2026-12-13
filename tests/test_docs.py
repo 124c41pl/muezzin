@@ -6175,104 +6175,6 @@ def test_the_environment_variable_guard_follows_a_variable_being_renamed():
         "a documented variable the program never reads reads wrong"
 
 
-def _the_output_the_manual_writes_out():
-    """The keys of every `lan_box` output the manual writes out (docs/HOW-IT-WORKS.md:1006-1012).
-
-    Returns one list of keys per output, or None when the manual no longer shows an output
-    in that shape."""
-
-    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
-    items = []
-    for block in re.findall(r"(?s)```yaml\n(.*?)```", text):
-        for item in re.split(r"(?m)^\s*- ", block)[1:]:
-            if "kind: lan_box" not in item:
-                continue
-            items.append(re.findall(r"(?m)^\s*(?:- )?([a-z_]+):", item))
-    return items or None
-
-
-def _the_keys_an_output_may_carry():
-    """The keys one output entry may carry, as the program defines them."""
-
-    import dataclasses
-
-    from muezzin.config import OutputConfig
-
-    return {field.name for field in dataclasses.fields(OutputConfig)}
-
-
-def test_the_manuals_output_example_uses_the_keys_an_output_accepts():
-    """docs/HOW-IT-WORKS.md:1006-1012 is the shape a reader types into their own profile:
-
-        outputs:
-          - name: attic-pi
-            kind: lan_box
-            host: 192.168.0.25      # or leave it out and let discovery find it
-            port: 8090
-
-    Two outputs are written out that way, four keys in the fuller one, and the manual is
-    the only place most people meet the shape. Nothing tied them to OutputConfig. A key
-    renamed in config.py leaves the manual showing a key the loader never hears about; a
-    key added there - like the ones for a group's rooms or a lead-in - stays invisible,
-    because no reader is told it exists and no test says a documented shape went stale.
-    One direction is a profile that does not do what it says; the other is a feature
-    nobody finds.
-
-    So every key the manual writes out has to be a key the program accepts, and every key
-    an output accepts has to be named somewhere in the README or the manual. A pairing,
-    not a frozen four: keys can be renamed or added as long as the prose moves with them."""
-
-    shown = _the_output_the_manual_writes_out()
-    assert shown, (
-        "the manual no longer writes out an output example this can read, which is the "
-        "shape this holds")
-    fields = _the_keys_an_output_may_carry()
-    assert fields, "an output accepts no keys at all, so this guard is idle"
-
-    for keys in shown:
-        invented = [key for key in keys if key not in fields]
-        assert not invented, (
-            f"the manual's output example writes {invented}, and an output carries "
-            f"{sorted(fields)}")
-        assert len(set(keys)) == len(keys), f"{keys} written twice in one example"
-
-    prose = ((REPO / "README.md").read_text(encoding="utf-8")
-             + (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
-    unwritten = sorted(key for key in fields if f"`{key}`" not in prose and
-                       f"`{key}:" not in prose and f"{key}:" not in prose)
-    assert not unwritten, (
-        f"an output accepts {unwritten} and neither the README nor the manual names it")
-
-
-def test_the_output_key_guard_follows_a_key_being_renamed():
-    """Pairing, not a frozen shape. The key names on both sides are rebuilt from pieces so
-    the fixture cannot agree with the live files by accident."""
-
-    def verdict(shown, fields, prose):
-        problems = [f"{key} is not a key an output takes" for key in shown
-                    if key not in fields]
-        problems += [f"{key} goes undocumented" for key in sorted(fields)
-                     if f"`{key}`" not in prose and f"{key}:" not in prose]
-        return problems
-
-    fields = {"name", "kind", "host", "port", "vol" + "ume", "tar" + "get",
-              "lead" + "_seconds", "mem" + "bers", "en" + "abled"}
-    shown = ["name", "kind", "host", "port"]
-    prose = " ".join(f"`{key}`" for key in fields)
-    today = verdict(shown, fields, prose)
-    assert not today, f"the repo as shipped was refused: {today}"
-    assert verdict(["name", "kind", "host", "audio" + "_port"], fields, prose), \
-        "a key the program does not take reads wrong"
-    assert verdict(shown, fields - {"port"}, prose), \
-        "a documented key nothing reads reads wrong"
-    assert not verdict(["name", "kind", "host", "audio" + "_port"],
-                       fields - {"port"} | {"audio" + "_port"},
-                       prose.replace("`port`", "`audio" + "_port`")), \
-        "a key renamed in the program and in the manual together has to pass"
-    assert verdict(shown, fields | {"wake" + "_at"}, prose), \
-        "a key the program takes and nobody documents reads wrong"
-
-
 def _the_events_the_manual_writes_out():
     """The keys of every event the manual writes out under `events:` (docs/HOW-IT-WORKS.md:497-522).
 
@@ -6840,4 +6742,112 @@ def test_the_location_key_guard_follows_a_key_being_renamed():
         "a key the loader reads and no document names reads wrong"
     assert not verdict(written + ["bearing" + "_deg"], read | {"bearing" + "_deg"},
                        prose + " bearing" + "_deg"), \
+        "a key added to the loader and to the documents together has to pass"
+
+
+def _the_output_keys_the_documents_write_out():
+    """The keys of every speaker entry the README, the manual and the sample profile write
+    under `outputs:`. Returns one list of keys per entry, or None when none is written."""
+
+    import yaml
+
+    entries = []
+
+    def harvest(parsed):
+        if not isinstance(parsed, dict):
+            return
+        for item in parsed.get("outputs") or []:
+            if isinstance(item, dict):
+                entries.append([str(key) for key in item])
+
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
+        text = (REPO / doc).read_text(encoding="utf-8")
+        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
+            try:
+                harvest(yaml.safe_load(fence))
+            except yaml.YAMLError:
+                continue
+    sample = REPO / "config" / "example.yaml"
+    if sample.is_file():
+        try:
+            harvest(yaml.safe_load(sample.read_text(encoding="utf-8")))
+        except yaml.YAMLError:
+            pass
+    return entries or None
+
+
+def test_the_speaker_entries_the_documents_write_use_the_keys_an_output_is_built_from():
+    """The README, the manual and the sample profile write out eight speaker entries under
+    `outputs:` for a reader to copy. The loader builds each one by naming the keys it
+    wants - `item["name"]`, `item["kind"]`, and `item.get(...)` for the rest - and never
+    looks at anything else in the entry. The profile-name guard can only see depth 0 and
+    1 as a flat set, so a key that belongs under one part of a profile passes when written
+    under another: this is the shape it cannot reach.
+
+    The version this replaces read the manual with a regular expression and kept only the
+    entries mentioning `kind: lan_box`, so four keys of one LAN box were held while the
+    Cast, PC and file entries beside it - the ones most households copy, group rooms and
+    all - were never parsed. These fences are read as the YAML they are, in both documents
+    and in the sample profile, and every entry is held.
+
+    The quiet half is the same as the location one above. An entry carrying `level:`
+    instead of `volume:`, or `device:` instead of `target:`, loads, and the speaker then
+    plays at whatever level it already had - a household that believes it turned the study
+    down hears the old level tomorrow morning, with the profile they just edited to show
+    them.
+
+    Both directions are held, so a key the loader stops taking has to leave the documents,
+    and one it starts taking has to be named in them."""
+
+    import dataclasses
+
+    from muezzin import config
+
+    entries = _the_output_keys_the_documents_write_out()
+    assert entries and len(entries) >= 4, (
+        f"only {len(entries or [])} speaker entry is written out, and eight are printed "
+        "across the README, the manual and the sample: this guard has nearly nothing to read")
+
+    taken = {field.name for field in dataclasses.fields(config.OutputConfig)}
+    assert len(taken) >= 9, f"an output now carries {len(taken)} keys, was nine"
+
+    for keys in entries:
+        assert len(set(keys)) == len(keys), f"{keys} written twice in one entry"
+        stray = sorted(key for key in keys if key not in taken)
+        assert not stray, (
+            f"a document writes {stray} under `outputs:`, and the loader takes "
+            f"{sorted(taken)}: the extra key loads and changes nothing about that speaker")
+
+    prose = "\n".join((REPO / doc).read_text(encoding="utf-8")
+                      for doc in ("README.md", "docs/HOW-IT-WORKS.md", "config/example.yaml"))
+    untaught = sorted(key for key in taken if f"`{key}`" not in prose and key not in prose)
+    assert not untaught, (
+        f"an output carries {untaught} and no document mentions it: a knob that exists and "
+        "is never named is a knob nobody uses")
+
+
+def test_the_output_key_guard_follows_a_key_being_renamed():
+    """A key renamed in the loader and in the documents together reads as one change;
+    renamed on one side only, or invented on either side, does not. Built from pieces so
+    this file cannot agree with the documents by accident."""
+
+    def verdict(written, taken, prose):
+        stray = sorted(key for key in written if key not in taken)
+        untaught = sorted(key for key in taken if key not in prose)
+        return stray + untaught
+
+    taken = {"na" + "me", "ki" + "nd", "tar" + "get", "ho" + "st", "po" + "rt",
+             "vol" + "ume", "memb" + "ers", "lead_" + "seconds", "en" + "abled"}
+    written = sorted(taken)
+    prose = " ".join(taken)
+    assert not verdict(written, taken, prose), \
+        f"the repo as shipped was refused: {verdict(written, taken, prose)}"
+    assert verdict(written + ["le" + "vel"], taken, prose), \
+        "a key the loader never looks at, written in a document, reads wrong"
+    assert verdict(written, taken - {"vol" + "ume"} | {"le" + "vel"}, prose), \
+        "a key renamed in the loader and left in the documents reads wrong"
+    assert verdict(written, taken | {"mute" + "_until"}, prose), \
+        "a key the loader takes and no document names reads wrong"
+    assert not verdict(written + ["mute" + "_until"], taken | {"mute" + "_until"},
+                       prose + " mute" + "_until"), \
         "a key added to the loader and to the documents together has to pass"
