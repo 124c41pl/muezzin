@@ -139,6 +139,4 @@ class MediaServer:
                  self.media_dir, self.port, self.host_ip)
 
     def stop(self) -> None:
-        if self._httpd:
-            self._httpd.stop_listening()
-            self._httpd = None
+        net.let_go_of_the_listener(self)

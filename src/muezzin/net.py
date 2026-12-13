@@ -57,3 +57,21 @@ class LANServer(ThreadingHTTPServer):
         """
         self.shutdown()
         self.server_close()
+
+
+def let_go_of_the_listener(holder) -> None:
+    """Stop the listener an owner keeps in `_httpd`, and forget that it had one.
+
+    The panel, the media server, and a box each hold their `LANServer` in `_httpd`, and
+    each is told to stop more than once in a normal run: a reload stops the panel before
+    starting it again, and a daemon that is shutting down is stopped while nothing is
+    running any more. Two things therefore have to happen together every time - close the
+    listener the way `LANServer.stop_listening` says, and drop the reference - because an
+    owner still holding a server whose socket is gone looks, to the next stop and to the
+    next start, exactly like one that is still listening.
+    """
+    listener = getattr(holder, "_httpd", None)
+    if listener is None:
+        return
+    listener.stop_listening()
+    holder._httpd = None

@@ -299,9 +299,7 @@ class Box:
             except Exception:
                 pass
             self._zeroconf = None
-        if self._httpd is not None:
-            self._httpd.stop_listening()
-            self._httpd = None
+        net.let_go_of_the_listener(self)
 
 
 def _aton(ip: str) -> bytes:
