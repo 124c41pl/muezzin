@@ -3490,3 +3490,107 @@ def test_the_entry_target_guard_follows_the_console_script_being_moved():
     assert verdict(moved, moved, moved) == [], (
         "the same move carried into the entry script and the page is one change, and it has "
         "to pass")
+
+
+def _the_log_sweep_the_packaging_page_describes(page: str):
+    """What packaging/windows-service/README.md:213-215 states about the uninstall sweep:
+    (spelled count, streams, highest rolled number, keepFiles it quotes)."""
+
+    made = re.search(r"It names up to (\w+) files\s*\(`(\w+)`/`(\w+)`/`(\w+)`, each with "
+                     r"`\.1` through `\.(\d+)`, which is the ceiling\s+"
+                     r"`keepFiles (\d+)`", page)
+    assert made, ("the packaging page no longer spells how many log names the uninstall "
+                  "sweep waits for, which streams it covers, how many rolled copies it "
+                  "reaches, or the roll policy it says that follows from")
+    return made.group(1), (made.group(2), made.group(3), made.group(4)), int(
+        made.group(5)), int(made.group(6))
+
+
+def _the_names_the_sweep_waits_for(setup: str):
+    """The log names ClearWrapperLogs writes out, split into (stem, stream, rolled index)."""
+
+    dest = re.search(r'DestName: "([^"]+)"', setup)
+    assert dest, "the wrapper has no name of its own, so its logs have no prefix"
+    stem = dest.group(1)[:-4] if dest.group(1).endswith(".exe") else dest.group(1)
+    listed = re.findall(r"(?m)^\s*names\[\d+\] := '([^']+)';", setup)
+    assert listed, "ClearWrapperLogs waits for no file at all, so it waits for nothing"
+    parsed = []
+    for name in listed:
+        assert name.startswith(stem + "."), f"{name} is not named after the installed wrapper"
+        middle = name[len(stem) + 1:-len(".log")]
+        stream, _, roll = middle.partition(".")
+        parsed.append((stream, int(roll) if roll.isdigit() else 0))
+    return parsed
+
+
+def test_the_packaging_page_describes_the_log_sweep_the_installer_carries():
+    """packaging/windows-service/README.md:213-215 tells whoever uninstalls muezzin what the
+    uninstaller does: "It names up to eighteen files (`wrapper`/`err`/`out`, each with `.1`
+    through `.5`, which is the ceiling `keepFiles 5` in the service definition allows)".
+    Every figure in that sentence is a fact about two other files - the eighteen names are
+    written out by hand in the installer's [Code], and the range of rolled copies is decided
+    by <keepFiles> in the service definition. test_release.py already compares those two
+    files to each other; nothing compared the sentence anyone reads.
+
+    So the page's count, its three stream names, its highest rolled number and the roll
+    policy it quotes are each checked against the installer list and the service definition.
+    None of the four is frozen: raise keepFiles to 7, write the extra names, and a page that
+    says twenty-four files and `.1` through `.7` passes, because the pairing holds."""
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
+    page = (PACKAGING / "README.md").read_text(encoding="utf-8")
+
+    said, streams, rolled, keep = _the_log_sweep_the_packaging_page_describes(page)
+    names = _the_names_the_sweep_waits_for(setup)
+    policy = re.search(r"<keepFiles>(\d+)</keepFiles>", xml)
+    assert policy, "the service definition sets no roll policy, so nothing bounds the sweep"
+
+    assert _spelled(said, "the packaging page") == len(names), (
+        f"the page says the sweep names up to {said} files and the installer names "
+        f"{len(names)}")
+    assert set(streams) == {stream for stream, _ in names}, (
+        f"the page says the sweep waits on {'/'.join(streams)} logs and the names in the "
+        f"installer cover {'/'.join(sorted({s for s, _ in names}))}")
+    assert max(roll for _, roll in names) == rolled, (
+        f"the page says the rolled copies run to .{rolled} and the highest one the sweep "
+        f"names is {max(roll for _, roll in names)}")
+    assert keep == int(policy.group(1)), (
+        f"the page quotes a ceiling of keepFiles {keep} and the service definition sets "
+        f"{policy.group(1)}")
+    assert rolled == int(policy.group(1)), (
+        f"the roll policy keeps {policy.group(1)} copies of each stream, the sweep reaches "
+        f"to .{rolled}, and the page says the two are the same number")
+
+
+def test_the_log_sweep_page_guard_follows_the_roll_policy_being_raised():
+    """Pairing, not a frozen eight: a page quoting a range that stops short of the policy
+    reads wrong, and the same page counting the names that policy now needs reads as one
+    change. Built from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(said, total, streams, rolled, keep, names, policy):
+        problems = []
+        if said != total:
+            problems.append("count")
+        if set(streams) != {stream for stream, _ in names}:
+            problems.append("streams")
+        if max(roll for _, roll in names) != rolled:
+            problems.append("range")
+        if keep != policy:
+            problems.append("policy")
+        return problems
+
+    shipped = [("wrapper", 0), ("wrapper", 5), ("err", 0), ("err", 5),
+               ("out", 0), ("out", 5)]
+    assert verdict(18, 18, ("wrapper", "err", "out"), 5, 5, shipped, 5) == [], \
+        "the page, the installer and the policy as shipped were refused"
+    assert verdict(18, 21, ("wrapper", "err", "out"), 6, 5, shipped, 5) == ["count", "range"], \
+        "a page reaching past the highest rolled name the sweep waits for, and counting the " \
+        "names that policy would need, has to read wrong"
+    raised = [("wrapper", 0), ("wrapper", 6), ("err", 0), ("err", 6),
+              ("out", 0), ("out", 6)]
+    assert verdict(21, 21, ("wrapper", "err", "out"), 6, 6, raised, 6) == [], \
+        "a policy raised to six, with the names written out and the page counting them, is " \
+        "one change, and it has to pass"
+    assert verdict(21, 21, ("wrapper", "err", "out"), 6, 5, raised, 6) == ["policy"], \
+        "a page that adds the names but still quotes the old roll policy has to read wrong"
