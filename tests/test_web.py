@@ -8,6 +8,7 @@ import math
 import os
 import pathlib
 import re
+import socket
 import sys
 import threading
 import time
@@ -5262,6 +5263,70 @@ def test_the_panel_refuses_a_bad_ask_with_the_sentence_that_says_what_is_wrong(p
         assert complaint in answer["error"], (path, body, answer)
 
 
+def send_rough(port, request: bytes):
+    """Send a request the browser would never write, and read the reply.
+
+    A normal client cannot ask for what these asks need - a `Content-Length` that is not a
+    number, a chunked body, a body shorter than the length it claims - so the bytes are
+    written by hand. Half-closing afterwards is what lets a cut-short body be seen as
+    cut-short rather than as a hung connection. The panel answers only to its own address,
+    so the request carries that Host like any request from this machine does."""
+    with socket.create_connection(("127.0.0.1", port), timeout=15) as sock:
+        sock.sendall(request)
+        sock.shutdown(socket.SHUT_WR)
+        chunks = []
+        while True:
+            part = sock.recv(65536)
+            if not part:
+                break
+            chunks.append(part)
+    head, _, rest = b"".join(chunks).partition(b"\r\n\r\n")
+    return int(head.split(b" ")[1]), json.loads(rest.decode("utf-8"))
+
+
+def test_a_request_the_page_would_never_send_is_answered_with_the_sentence_that_names_it(panel):
+    """The requests a browser cannot write are the ones a person reaches for with a script, and
+    each of these refusals says which part of the request was wrong: that this page reads a
+    stated length and not chunks, that the length was not a number, that the body was shorter
+    than the length promised, that the upload body was empty. They arrive through `_body` and
+    `_raw`, outside the JSON handlers, so nothing on the API path would ever notice if one of
+    them were reworded or replaced by a bare close."""
+    web, _, _ = panel
+    chunked_upload = ("an upload needs Content-Length; this page does not read chunked bodies")
+    # The part every one of these requests shares, written once: the panel answers only to its
+    # own address, so a request that leaves the Host out is refused before its body is read.
+    ask_config = b"POST /api/config HTTP/1.0\r\nHost: 127.0.0.1\r\n"
+    ask_upload = b"POST /api/media/upload HTTP/1.0\r\nHost: 127.0.0.1\r\n"
+    json_head = b"Content-Type: application/json\r\n"
+
+    for request, status, complaint in (
+        (ask_config + b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+         501, "this page speaks HTTP/1.0 with Content-Length only"),
+        (ask_config + json_head + b'Content-Length: banana\r\n\r\n{"text": "x"}',
+         400, "Content-Length has to be a number"),
+        (ask_config + json_head + b'Content-Length: -5\r\n\r\n{"text": "x"}',
+         400, "Content-Length cannot be negative"),
+        (ask_config + b'Content-Type: text/plain\r\nContent-Length: 12\r\n\r\n{"text": "x"}',
+         400, "expected Content-Type: application/json, got text/plain"),
+        (ask_config + json_head + b'Content-Length: 900\r\n\r\n{"text": "x"}',
+         400, "the request body was cut short"),
+        (ask_config + json_head + b"Content-Length: 8\r\n\r\nnot json",
+         400, "expected a JSON body:"),
+        (ask_config + json_head + b"Content-Length: 2\r\n\r\n[]",
+         400, "expected a JSON object, like"),
+        (ask_upload + b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+         501, chunked_upload),
+        (ask_upload + b"Content-Length: 0\r\n\r\n",
+         400, "an upload needs the file in the body"),
+        (ask_upload + b"Content-Type: application/octet-stream\r\n"
+         + b"Content-Length: 900\r\n\r\nfew bytes",
+         400, "the upload was cut short"),
+    ):
+        status_back, answer = send_rough(web.port, request)
+        assert status_back == status, (request, status_back, answer)
+        assert complaint in answer["error"], (request, answer)
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
@@ -5271,9 +5336,9 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     only check the status.
 
     This reads the refusals out of the module and asks whether any test quotes them, and prices
-    what does not match: 20 today, read on 2026-12-13 - the asks in the two tests above took it
-    from 39 to 20 on the day the guard landed. The figure is a floor on the debt and only ever
-    goes down: a new refusal whose sentence no test reads pushes it to 21 and is refused here,
+    what does not match: 10 today, read on 2026-12-13 - the asks in the three tests above took it
+    from 39 to 10 on the day the guard landed. The figure is a floor on the debt and only ever
+    goes down: a new refusal whose sentence no test reads pushes it to 11 and is refused here,
     which is the point. It does not force anyone to assert an old sentence, and it does not let
     a new one through unobserved. The names in the failure message are the list, in order, so
     the next hand can pick one and press it."""
@@ -5292,9 +5357,9 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     heard = "\n".join(p.read_text(encoding="utf-8")
                       for p in sorted(pathlib.Path(__file__).parent.glob("test_*.py")))
     silent = sorted({sentence for sentence in said if sentence not in heard})
-    assert len(silent) <= 20, (
+    assert len(silent) <= 10, (
         f"{len(silent)} refusal(s) in web.py say something no test has ever read back, and the "
-        f"debt was priced at 20: {' | '.join(silent[:6])}")
+        f"debt was priced at 10: {' | '.join(silent[:6])}")
 
 
 def test_the_refusal_guard_follows_a_sentence_the_project_reworded():

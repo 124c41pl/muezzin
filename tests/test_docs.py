@@ -3989,7 +3989,7 @@ def test_what_the_readme_says_the_band_reports_is_what_the_band_reports():
     this change the README named only three of them, so a first run whose schedule held no
     recording at all - the one the code warns about with "every one of them fires on time into
     silence" - was never mentioned to a reader, and the same for a folder the daemon refuses to
-    change. test_web.py:4224-4278 checks each sentence against a live profile, so the band was
+    change. test_web.py:4225-4279 checks each sentence against a live profile, so the band was
     right and only the promise about it was thin.
 
     A condition that stops being warned about, or a new one added without the sentence, leaves
@@ -4068,7 +4068,7 @@ def test_the_readme_walks_the_same_cards_the_page_builds():
     Where and Profile.
 
     Measured on 2026-12-13, page.py builds exactly those eight `<section>` headings. Nothing
-    joined the two lists: test_web.py:1243 checks three of the headings are on the page and
+    joined the two lists: test_web.py:1244 checks three of the headings are on the page and
     :3894 checks one bullet's text, so a ninth card added to the page - or a card renamed away
     from the word the README teaches - left the tour describing a page nobody is shown, and
     dropping a card left a reader hunting for a bullet that no longer matched anything.
@@ -4156,7 +4156,7 @@ def test_the_tour_describes_the_columns_the_tables_show():
     `<th>name</th><th>kind</th><th>target</th><th>on</th><th>level</th>` for outputs,
     `<th>time</th><th></th><th>every day</th><th>Friday</th>` for the sound card, and
     `<th>name</th><th>size</th><th>Random</th><th>Event</th><th>delete</th>` for the library.
-    test_web.py:3560 pins the library header row word for word and :1802 the stop controls, so
+    test_web.py:3561 pins the library header row word for word and :1803 the stop controls, so
     the tables were right and the tour was free to drift: a column renamed to `enabled`, or a
     Friday column dropped for a Friday row, left the README explaining controls nobody can see.
 
@@ -4246,7 +4246,7 @@ def test_the_readme_tells_the_truth_about_the_map_and_the_yaml_box():
 
     Measured on 2026-12-13 page.py backs all three: a `<div id="map"></div>` the tiles are drawn
     into, a `<textarea id="yaml">` holding the profile text, and `<button id="save">`. The page
-    side is well tested on behaviour - test_web.py:813 sends LF through that textarea, :437
+    side is well tested on behaviour - test_web.py:814 sends LF through that textarea, :439
     saves and reloads, and the tile tests fetch squares - but nothing tied those elements to the
     words in the tour. Swapping the map for a list of place names, or moving the profile onto a
     form of fields, left a reader looking for a map that was never drawn and a save button that
@@ -4322,7 +4322,7 @@ def test_the_readme_examples_fit_the_summary_the_page_writes():
 
     Those two examples are a threshold. Measured on 2026-12-13 page.py's lvSum spells out two
     rooms and counts from three - `if(moved.length>2) return moved.length+' rooms tuned'` -
-    which is exactly why the README names two rooms and counts four. test_web.py:3209 asserts
+    which is exactly why the README names two rooms and counts four. test_web.py:3210 asserts
     the words "rooms tuned" appear in live HTML, so the wording was covered and the number was
     not: raising the limit to three or four turns "`4 rooms tuned`" into an example of something
     the page would have spelled out, and the README quietly starts lying about a row nobody has
@@ -4706,7 +4706,7 @@ def test_the_http_version_the_page_document_states_is_the_one_its_handler_speaks
     back at the person whose request is refused: _Status(501, "this page speaks HTTP/1.0 with
     Content-Length only") at web.py:2555. Neither of them is where the version lives. The version
     is the class attribute http.server.BaseHTTPRequestHandler.protocol_version, which web.py:2459
-    never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4035 sends a real chunked
+    never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4036 sends a real chunked
     POST and asserts the answer is a 501, so it notices the refusal disappearing - and a handler
     that moved to HTTP/1.1 while both sentences still said 1.0 would pass every test in this
     repository.
@@ -5074,7 +5074,7 @@ def test_the_moments_the_manual_says_times_gives_are_the_ones_the_table_prints()
     a promise: the moments the page no longer prints are still there, because "`muezzin times` and
     the API still give every one of them".
 
-    The API half was checked - test_web.py:142 asserts the day the daemon sends carries exactly
+    The API half was checked - test_web.py:143 asserts the day the daemon sends carries exactly
     `PRAYER_KEYS`. The command half was not: cli.py:211 carried its own list of eight columns,
     written before `shurf` and `sunset` joined PRAYER_KEYS and the page's own ORDER, and no test
     read the header. `muezzin times` was printing eight of ten moments for a profile that can
@@ -5223,7 +5223,7 @@ def test_the_view_the_manual_counts_is_the_view_the_page_draws():
     three down", and :369-375 says the same shape again as the reason one number holds the grid,
     the mark and the click together.
 
-    The page half was checked - test_web.py:4675-4690 reads `const MG=3;` and asserts the grid,
+    The page half was checked - test_web.py:4676-4691 reads `const MG=3;` and asserts the grid,
     the loops and the click arithmetic all use it. The prose half was not: wordnum listed
     "three across", "three down", "nine in" and "nine are" as figures no test mentioned, so a
     view resized to four squares - the change the section's own argument invites, since no rule
