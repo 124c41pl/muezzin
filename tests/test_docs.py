@@ -4678,3 +4678,76 @@ def test_the_wire_guard_follows_a_path_being_renamed():
     assert verdict({"/state"} | (paths - {"/status"}), {"/state"} | (paths - {"/status"}),
                    followed, followed), \
         "/status renamed to /state in the handler and the block in one change has to pass"
+
+
+def _the_http_version_the_page_document_names():
+    """The bullet at docs/HOW-IT-WORKS.md:26-31 about refusing a request before its body is
+    used, and the HTTP version it names for the page's handler."""
+
+    doc = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig").split())
+    claim = re.search(r"Chunked bodies get a 501 instead: this handler speaks HTTP/(\d\.\d)", doc)
+    return claim.group(1) if claim else None
+
+
+def _the_http_version_the_page_refusal_names():
+    """web.py's own 501 answer for a chunked body, which states the version out loud."""
+
+    source = (REPO / "src" / "muezzin" / "web.py").read_text(encoding="utf-8-sig")
+    refusal = re.search(r'_Status\(501, "this page speaks HTTP/(\d\.\d) with', source)
+    return refusal.group(1) if refusal else None
+
+
+def test_the_http_version_the_page_document_states_is_the_one_its_handler_speaks():
+    """docs/HOW-IT-WORKS.md:29-30 explains why a chunked body is refused: "Chunked bodies get a
+    501 instead: this handler speaks HTTP/1.0 with a length, and a chunked body read as if it
+    were not chunked turns one request into two."
+
+    That sentence is a claim about which HTTP the page answers in, and web.py says the same thing
+    back at the person whose request is refused: _Status(501, "this page speaks HTTP/1.0 with
+    Content-Length only") at web.py:2555. Neither of them is where the version lives. The version
+    is the class attribute http.server.BaseHTTPRequestHandler.protocol_version, which web.py:2459
+    never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4034 sends a real chunked
+    POST and asserts the answer is a 501, so it notices the refusal disappearing - and a handler
+    that moved to HTTP/1.1 while both sentences still said 1.0 would pass every test in this
+    repository.
+
+    So all three are compared: the document's sentence, the refusal a person reads, and the
+    version the handler class actually carries. A document explaining a protocol the handler no
+    longer speaks and a refusal message that contradicts the handler are the same bug at either
+    end.
+
+    Nothing is frozen: a handler that starts speaking 1.1 can say so, as long as the sentence and
+    the message follow in the same commit."""
+
+    from muezzin import web
+
+    documented = _the_http_version_the_page_document_names()
+    refused = _the_http_version_the_page_refusal_names()
+    spoken = getattr(web._Handler, "protocol_version", "HTTP/1.0").removeprefix("HTTP/")
+    assert documented is not None, (
+        f"the handler speaks HTTP/{spoken} and refuses chunked bodies saying HTTP/{refused}, "
+        "and the document no longer states a version of its own")
+    assert refused is not None, (
+        f"the document explains the 501 for HTTP/{documented} and the handler no longer answers "
+        "a chunked body with a message that names a version")
+    assert documented == spoken == refused, (
+        f"the document says HTTP/{documented}, the refusal message says HTTP/{refused} and "
+        f"the handler class carries protocol_version HTTP/{spoken}: a person reading the "
+        "manual, the person refused, and the socket itself are told three different things")
+
+
+def test_the_http_version_guard_follows_a_handler_being_moved_to_one_dot_one():
+    """Pairing, not a frozen protocol: a handler moved to HTTP/1.1 while both sentences still say
+    1.0 reads wrong, and both sentences following the handler read right. Built from literal
+    pieces so this file cannot match its own sentences."""
+
+    def verdict(documented, refused, spoken):
+        return documented == spoken == refused
+
+    assert verdict("1.0", "1.0", "1.0"), "the three as shipped were refused"
+    assert not verdict("1.0", "1.0", "1.1"), \
+        "a handler moved to 1.1 under two sentences about 1.0 has to read wrong"
+    assert not verdict("1.1", "1.0", "1.0"), \
+        "a document rewritten to 1.1 over a handler still on 1.0 has to read wrong"
+    assert verdict("1.1", "1.1", "1.1"), \
+        "the handler moved to 1.1 and both sentences following it in one change has to pass"
