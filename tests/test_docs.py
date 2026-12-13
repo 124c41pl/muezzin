@@ -3347,3 +3347,94 @@ def test_the_qom_maghrib_guard_follows_the_offset_being_changed():
                    lifted) == ["sunset"], \
         "a preset whose sunset moved while the page still calls the old time the published " \
         "sunset has to read wrong"
+
+
+def _the_readme_pointer_the_engine_page_leaves(source: str):
+    """docs/HOW-IT-WORKS.md:1172-1173 sends the reader onward: "see "Ports" under
+    "Other machines" in the README for both shapes". Returns (label, section)."""
+
+    pointed = re.search(r'see\s+"([A-Z][A-Za-z,\'\- ]{2,28})"\s+under\s+'
+                        r'"([A-Z][A-Za-z,\'\- ]{2,28})"\s+in the README', source)
+    assert pointed, ("the engine page no longer says which README section carries the port "
+                     "story it is talking about")
+    return pointed.group(1), pointed.group(2)
+
+
+def _the_labels_each_readme_section_holds(readme: str):
+    """The README as sections: {heading: [bold lead-ins inside that heading]}."""
+
+    sections = {}
+    where = None
+    for line in readme.splitlines():
+        head = re.match(r"^(#{2,4})\s+(.+)$", line)
+        if head:
+            where = head.group(2).strip()
+            sections.setdefault(where, [])
+            continue
+        lead = re.match(r"^\*\*([A-Za-z][A-Za-z,\'\- ]{2,28})[.!]?\*\*", line)
+        if lead and where is not None:
+            sections[where].append(lead.group(1))
+    return sections
+
+
+def test_the_engine_page_points_at_a_readme_section_that_still_holds_that_label():
+    """docs/HOW-IT-WORKS.md ends its rebinding paragraph with "see "Ports" under "Other
+    machines" in the README for both shapes". That is a promise about another file's
+    structure: the README has to have an "Other machines" section, and inside it a
+    paragraph introduced as "Ports", because that is what someone follows when the page
+    they are reading refuses their host port. Nothing checks it, so renaming the heading,
+    moving the Ports paragraph, or turning the lead-in back into prose leaves a sentence
+    pointing at nothing - the kind of pointer that survives years of editing both files
+    because no test reads either from the reader's side.
+
+    The guard resolves the pointer the way a reader would: find the named section, then
+    look only inside that section for the named lead-in. It also checks the section still
+    carries both shapes the sentence promises, host networking and a mapped port. Neither
+    name is frozen: moving the Ports paragraph under a renamed heading, and rewording the
+    sentence to name that heading, passes."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    label, section = _the_readme_pointer_the_engine_page_leaves(
+        (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    parts = _the_labels_each_readme_section_holds(readme)
+
+    assert section in parts, (
+        f"the engine page sends the reader to a README section named {section!r} and the "
+        f"README's sections are {'/'.join(sorted(parts))}")
+    assert label in parts[section], (
+        f"the README section {section!r} opens no paragraph as {label!r}; it opens "
+        f"{'/'.join(parts[section]) or 'nothing'}")
+
+    body = readme.split(f"## {section}\n", 1)[1].split("\n## ", 1)[0]
+    for shape, why in (("network_mode: host", "host networking"),
+                       ("ports:", "a mapped port")):
+        assert shape in body, (
+            f"the sentence promises {why} under {section!r} and that section never "
+            f"mentions {shape!r}")
+
+
+def test_the_readme_pointer_guard_follows_the_section_being_renamed():
+    """Pairing, not a frozen heading: a page pointing at a label that is not in the section
+    it names reads wrong, and the same pointer reworded after the section was renamed reads
+    as one change. Built from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(label, section, parts):
+        if section not in parts:
+            return ["section"]
+        if label not in parts[section]:
+            return ["label"]
+        return []
+
+    shipped = {"Other " + "machines": ["Raspberry Pi", "Container", "Ports"],
+               "The page": ["Sound"]}
+    assert verdict("Ports", "Other " + "machines", shipped) == [], \
+        "the pointer as shipped was refused"
+    assert verdict("Ports", "The page", shipped) == ["label"], \
+        "a pointer naming a section that never opens a Ports paragraph has to read wrong"
+    assert verdict("Ports", "Boxes and " + "containers", shipped) == ["section"], \
+        "a section renamed under a page that still names the old one has to read wrong"
+    moved = {"Boxes and " + "containers": ["Raspberry Pi", "Container", "Ports"],
+             "The page": ["Sound"]}
+    assert verdict("Ports", "Boxes and " + "containers", moved) == [], \
+        "the heading renamed and the pointer reworded to match is one change, and it has " \
+        "to pass"
