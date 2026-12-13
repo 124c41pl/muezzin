@@ -7017,3 +7017,77 @@ def test_the_speaker_test_guard_follows_a_name_moved_on_one_side():
         "the same rename carried into the page has to read as fine")
     assert not drift({"stopped"}, built - {"played"} | {"output"}), (
         "a name the panel answers with that the page never reads is not drift")
+
+
+def test_the_speaker_rows_the_page_lists_are_rows_the_scan_builds():
+    """The speakers card is three kinds of row, and each kind is built somewhere else.
+    `discover_cast` answers with a row per Chromecast or Nest: `name`, `model`, `id`, `group`,
+    `address` and `port`; the groups among them go through `attach_group_members`, which adds
+    `members`, `membership_known` and `silent`; `discover_boxes` answers with a row per speaker
+    box that speaks muezzin's own protocol: `name`, `kind`, `instance`, `player`, `address` and
+    `port`. The card reaches for `g.name`, `g.address`, `g.port`, `g.membership_known` and
+    `g.members` for a group, `d.name`, `d.model`, `d.address` and `d.port` for a speaker, and
+    `b.name`, `b.player`, `b.address` and `b.port` for a box.
+
+    The group row is the one with teeth. `membership_known` is what tells the two empty columns
+    apart: without it a group whose speakers never answered and a group with nobody in it print
+    the same words, and the comment in `attach_group_members` says those "are different news, and
+    only one of them should make you edit your profile". Rename it at the scan and every group
+    claims "nobody claimed it", which is the false news that sends a person to rewrite a profile
+    that is fine. `d.model` and `b.player` are the same shape smaller: a row that says what the
+    thing is, and says nothing after the rename.
+
+    The scan answers with names the card never prints - `id`, `group`, `kind`, `instance` - because
+    they are spent choosing and ordering rows, not describing them, so this guard runs the
+    direction that matters: every name the card draws a row from is a name the scan puts in one.
+    """
+    import inspect as look
+
+    from muezzin import backends
+    from muezzin import page as page_mod
+
+    def drawn(prefix, start, end):
+        at = page_mod.PAGE.index(start)
+        window = page_mod.PAGE[at : page_mod.PAGE.index(end, at)]
+        return set(re.findall(rf"\b{prefix}\.([a-z_]\w*)", window))
+
+    groups = drawn("g", "(SC.found.groups||[]).forEach(g=>", "});")
+    speakers = drawn("d", "(SC.found.speakers||[]).forEach(d=>", "});")
+    boxes = drawn("b", "(SC.found.boxes||[]).forEach(b=>", "));")
+    assert len(groups) >= 4, f"a group row is drawn from {sorted(groups)}, fewer than the card shows"
+    assert len(speakers) >= 3, f"a speaker row is drawn from {sorted(speakers)}, fewer than a row needs"
+    assert len(boxes) >= 3, f"a box row is drawn from {sorted(boxes)}, fewer than a row needs"
+
+    def built_in(function):
+        src = look.getsource(getattr(backends, function))
+        return set(re.findall(r'"([a-z_]+)":', src))
+
+    cast = built_in("discover_cast")
+    groups_built = cast | built_in("attach_group_members")
+    assert len(cast) >= 6, f"a scanned speaker answers with {sorted(cast)}, which is not a row"
+    assert len(groups_built) >= 8, f"a scanned group answers with {sorted(groups_built)}, not a row"
+    for what, seen, rows in (("group", groups, groups_built), ("speaker", speakers, cast),
+                             ("box", boxes, built_in("discover_boxes"))):
+        assert len(rows) >= 3, f"a {what} row is built from {sorted(rows)}, which is not a row"
+        missing = sorted(seen - rows)
+        assert not missing, (
+            f"the card draws a {what} row from {missing} and the scan does not build one with those "
+            "names, so that column comes out empty and says nothing about why")
+
+
+def test_the_speaker_row_guard_follows_a_name_moved_on_one_side():
+    """The self-proof for the guard above: one renamed row name, the same rename at both ends, and
+    a name the card has no use for."""
+
+    def drift(seen, rows):
+        return bool(seen - rows)
+
+    group_rows = {"name", "model", "id", "group", "address", "port", "members", "membership_known"}
+    assert not drift({"name", "address", "port", "membership_known", "members"}, group_rows), (
+        "today's group row was refused")
+    assert drift({"name", "membership_known"}, group_rows - {"membership_known"} | {"known"}), (
+        "the scan renamed what tells an unanswered group from an empty one")
+    assert not drift({"name", "known"}, group_rows - {"membership_known"} | {"known"}), (
+        "the same rename carried into the card has to read as fine")
+    assert not drift({"name"}, group_rows - {"model"}), (
+        "a name the scan builds that the card never prints is not drift")
