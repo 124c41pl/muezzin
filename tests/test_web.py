@@ -5892,7 +5892,10 @@ def test_the_page_asks_every_path_with_the_verb_the_panel_answers_it():
 
     The page picks the verb by one thing - whether the ask carries a body - so the reading here
     is the same rule: an `api('/api/...` with a second argument is a write, one without is a
-    read, and the one ask that carries bytes instead of JSON says its verb out loud."""
+    read, and the one ask that carries bytes instead of JSON says its verb out loud. Four asks
+    are routed through a helper rather than asked in place - one helper that always carries a
+    body, and an audio element whose source the browser fetches for itself - and those are read
+    here too, so no press on the page escapes the pairing."""
     import inspect
 
     from muezzin.page import PAGE
@@ -5915,7 +5918,17 @@ def test_the_page_asks_every_path_with_the_verb_the_panel_answers_it():
     for found in re.finditer(r"fetch\(\s*'(/api/[a-z_/]+)[^']*'.{0,80}?method:'([A-Z]+)'", PAGE,
                              flags=re.DOTALL):
         asked[found.group(1)] = found.group(2)
-    assert len(asked) >= 18, f"only {sorted(asked)} reads as an ask from the page"
+    # act2call always hands its path a body, and one call picks the path by a ternary, so both
+    # names in that one expression are read; an Audio element is fetched by the browser as a GET.
+    # Read line by line, because the call is spread over two lines and a window of characters
+    # would cut a name in half - and the line that defines the helper names no path at all.
+    for line in PAGE.splitlines():
+        if "act2call(" in line and "function act2call" not in line:
+            for path in re.findall(r"'(/api/[a-z_/]+)", line):
+                asked[path] = "POST"
+    for found in re.finditer(r"new Audio\('(/api/[a-z_/]+)", PAGE):
+        asked[found.group(1)] = "GET"
+    assert len(asked) >= 24, f"only {sorted(asked)} reads as an ask from the page"
 
     misplaced = sorted(
         f"{path} as {verb}" for path, verb in asked.items()
