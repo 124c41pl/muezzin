@@ -6412,3 +6412,71 @@ def test_the_next_calls_guard_follows_a_name_moved_on_one_side():
         "the same name taken up by the card has to read as fine")
     assert not disagrees(today - {"media"}, today - {"media"}), (
         "a name dropped from both the row and the card has to read as fine")
+
+
+def test_every_name_the_page_draws_a_prayer_row_from_is_one_the_panel_builds_that_row_with():
+    """The clip picker and the levels drawer work off one row per prayer, built by
+    `_event_data`: what the profile says (`at`, `days`, `name`, `media`, `random`,
+    `offset_min`), which speakers the prayer reaches and what each is asked for (`targets`,
+    `output`, `group`, `members`, `levels`, `volume`, `usual`, `written`, `tonight`), and
+    whether the network still sees them (`seen`).
+
+    The panel's side is priced by the press tests that assert what a prayer row answers with,
+    and the page's side by the card tests that assert a row shows a picker and a level chip.
+    The seam between them is not. The drawer's summary line reads `levels` and `volume` to say
+    what a prayer asks its rooms for; the picker reads `media` and `random` to decide whether
+    the prayer plays a named recording or draws from the library, and `offset_min` to print the
+    "+3m" beside it. Rename `offset_min` in the panel and the tag simply stops appearing - the
+    prayer is still offset, the page just no longer says so, and the press that writes the
+    offset goes on writing it under the new name. Drop `levels` and every drawer opens empty
+    even on a prayer with rooms written under it.
+
+    So the guard reads the names the page takes off a prayer row - in the three functions that
+    are handed one, and the two places it walks `st.events` - against the keys `_event_data`
+    writes, and asks that everything the page reaches for is there.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    script = page_mod.PAGE
+    drawn = set()
+    for function in ("clipSelect", "lvChip", "lvRow"):
+        at = script.index(f"function {function}(")
+        body = script[at:script.index("\n }", at)]
+        drawn |= set(re.findall(r"\bev\.([a-z_]\w*)", body))
+    for opener, closer in (("st.events||[]).filter(e=>", ");"),
+                           ("st.events||[]).map(e=>", "`).join")):
+        at = script.index(opener)
+        drawn |= set(re.findall(r"\be\.([a-z_]\w*)", script[at:script.index(closer, at)]))
+    assert len(drawn) >= 6, (
+        f"the page only reaches for {sorted(drawn)} off a prayer row, fewer names than the "
+        "picker and the drawer between them draw: a clip, an offset, and a level")
+
+    body = look.getsource(webmod.WebPanel._event_data)
+    built = set(re.findall(r'"([a-z_]+)":', body))
+    assert len(built) >= 10, (
+        f"_event_data writes {len(built)} names, which is too few for the picker and the "
+        "drawer to have anything left to read")
+    missing = drawn - built
+    assert not missing, (
+        f"the page reads {sorted(missing)} off a prayer row and _event_data never puts those "
+        "names in it, so that part of the card prints nothing")
+
+
+def test_the_prayer_row_guard_follows_a_name_the_panel_renamed():
+    """The same self-proof as the output row guard: a rename carried onto both sides reads as
+    fine, a rename left on the panel's side is the drift, and a name the row carries that this
+    card ignores is not drift at all."""
+
+    def disagrees(drawn, built):
+        return bool(drawn - built)
+
+    offset, levels = "offset_min", "levels"
+    assert not disagrees({offset, levels}, {offset, levels}), "today's pairing was refused"
+    assert disagrees({offset, "offset_seconds"}, {offset, levels}), (
+        "the page reached for a name the prayer row is not built with")
+    assert not disagrees({"offset_seconds", levels}, {"offset_seconds", levels}), (
+        "the same rename carried into the card has to read as fine")
+    assert not disagrees({levels}, {levels, "tonight"}), (
+        "a name the row carries and this card has no use for is not drift")
