@@ -905,7 +905,7 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("times", help="print the computed timetable")
     add_config(p)
-    p.add_argument("-d", "--date", type=lambda s: dt.date.fromisoformat(s), default=dt.date.today())
+    p.add_argument("-d", "--date", type=dt.date.fromisoformat, default=dt.date.today())
     p.add_argument("--days", type=int, default=1)
 
     sub.add_parser("methods", help="list calculation presets and their angles")

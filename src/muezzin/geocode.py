@@ -206,7 +206,8 @@ class _NoRedirecting(urllib.request.HTTPRedirectHandler):
     presented as a place. So a redirect is an error, not a step.
     """
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: N802
+    # The name is the handler's own, spelled as urllib spells it; nothing here renames it.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 

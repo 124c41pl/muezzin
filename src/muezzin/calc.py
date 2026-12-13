@@ -364,9 +364,8 @@ def _portion_for_rule(params: MethodParams, morning: bool, fajr_angle: float = N
     if rule == HIGH_LAT_MIDDLE_OF_NIGHT:
         return 0.5
     if rule == HIGH_LAT_ANGLE_BASED:
-        a = fajr_angle if morning else other_angle
-        night_portion = a / 60.0 if a else 1.0 / 7.0
-        return night_portion
+        angle = fajr_angle if morning else other_angle
+        return angle / 60.0 if angle else 1.0 / 7.0
     # Any other name answers one seventh of the night rather than an error, and that is
     # the one way this branch can be met by accident: a profile holding a name the engine
     # never branches on still computes, and nothing printed says the rule changed. The

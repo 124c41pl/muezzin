@@ -393,7 +393,7 @@ class Runner:
         if backend is None:
             raise RuntimeError(f"output {name!r} is disabled, so it has no player to send to")
         paths = [self.profile.media_path(p) for p in media]
-        named = {p: p_name for p, p_name in zip(paths, media)}
+        named = dict(zip(paths, media))
         with self._play_lock:
             skipped = backend.play(paths, out.volume if volume is None else volume) or []
         return [named.get(p, str(p)) for p in skipped]
