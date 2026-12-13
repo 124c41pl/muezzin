@@ -7210,3 +7210,88 @@ def test_the_stalled_stream_guard_follows_the_ceiling_being_moved():
         "the sentence and the constants moved together, which has to read as fine"
     assert verdict((2, 2 * 60), (2, 40.0)), \
         "the ceiling was cut to answer a dropped network and the paragraph did not follow"
+
+
+def _the_sharing_the_manual_promises_for_a_borrowed_level():
+    """What the manual says a borrowed level's book is shared across, as (what one book
+    covers, what does not get a book of its own). Returns None when the manual stops
+    making the claim."""
+
+    text = re.sub(r"\s+", " ", (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    shared = re.search(r"one book per (\w+) rather than one per (\w+)", text)
+    if not shared:
+        return None
+    return shared.group(1), shared.group(2)
+
+
+def _the_sharing_the_program_actually_keeps():
+    """The same claim as the code holds it: every place a level book is made, said as what
+    one book would cover. A book built at module level belongs to the process; one built
+    inside a class body, or on a backend, belongs to whatever that object is - an output."""
+
+    import inspect
+
+    from muezzin import backends
+
+    source = inspect.getsource(backends)
+    scopes = []
+    for made in re.finditer(r"(?m)^(?P<indent>[ \t]*)[\w.]+ = _Level" + r"Ledger\(", source):
+        scopes.append("process" if not made.group("indent") else "output")
+    return scopes
+
+
+def test_the_book_the_manual_says_borrowed_levels_live_in_is_the_book_the_code_keeps():
+    """The manual explains why a borrowed level is remembered in one place: a profile can
+    reach one speaker twice - the whole-house group and the kitchen group the kitchen is
+    also in - and "two sets of notes about one room would leave it sitting at a level
+    nobody in the house chose". It puts that in one sentence: the borrowed figures live in
+    "one book per process rather than one per output".
+
+    That sentence is a statement about where an object is constructed, and nothing joined it
+    to the construction. Give each backend its own ledger - the obvious refactor when two
+    outputs start wanting different behaviour - and every word of that paragraph stays
+    printed while the double-counted kitchen the paragraph warns about comes back. Say the
+    book is per output, and the manual contradicts the one instance the code still builds.
+
+    So both sides are read out of their own file: the sentence for what it claims and what
+    it rules out, and the module for every `_LevelLedger(...)` it makes and how deeply
+    indented that line sits."""
+
+    promised = _the_sharing_the_manual_promises_for_a_borrowed_level()
+    assert promised, (
+        "the manual no longer says what a borrowed-level book is shared across, so the "
+        "sentence that explains the one-room-two-groups rule has left the document")
+
+    kept = _the_sharing_the_program_actually_keeps()
+    assert kept, (
+        "backends.py builds no level book at all, so the paragraph about where the borrowed "
+        "figures live has stopped describing this program")
+
+    held, denied = promised
+    assert kept == [held], (
+        f"the manual keeps one book per {held} while the program builds them per "
+        f"{sorted(set(kept))}: the paragraph warns that two sets of notes about one room "
+        "leave it at a level nobody chose")
+    assert denied not in kept, (
+        f"the manual rules out a book per {denied} and the program now makes one anyway, "
+        "which is exactly the double-noted kitchen the paragraph warns about")
+
+
+def test_the_level_book_guard_follows_the_book_being_moved_onto_an_output():
+    """Moving the sentence and the construction together reads as one change; moving one
+    half does not. Built from pieces so this file cannot agree with either file by
+    accident."""
+
+    def verdict(promised, scopes):
+        held, denied = promised
+        return scopes != [held] or denied in scopes
+
+    sentence = ("pro" + "cess", "out" + "put")
+    books = ["pro" + "cess"]
+    assert not verdict(sentence, books), "the repo as shipped was refused"
+    assert verdict(sentence, ["pro" + "cess", "out" + "put"]), \
+        "a second ledger per backend appeared and the paragraph still promises one book"
+    assert verdict(("out" + "put", "pro" + "cess"), books), \
+        "the manual started naming the output as the owner of a book the code keeps per process"
+    assert not verdict(("out" + "put", "ev" + "ent"), ["out" + "put"]), \
+        "the sentence and the code moved the book onto the output together, which reads as fine"
