@@ -6957,3 +6957,63 @@ def test_the_written_notice_guard_follows_a_name_moved_on_one_side():
         "the same rename carried into the page has to read as fine")
     assert drift({"still_overridden"}, set()), (
         "the panel stopped saying which numbers are still the person's own")
+
+
+def test_the_speaker_test_answers_with_the_names_the_page_reads_back():
+    """Pressing test on a row asks one speaker to make a sound, and the answer is the sentence
+    about what came out: `test_play` answers with `played` - the recordings the speaker was
+    really handed - plus `skipped` when any of them left the media folder while the press was in
+    the air, and with `stopped` when the press ended because Stop was pressed. `stop_test` answers
+    with `stopped`, the rooms that let go. The page reads `j.played` and `j.skipped` to say "the
+    drawing picked x + y for that test" or "did not play x: they had gone out of the media folder",
+    and `sp.stopped` to say whether anything of ours was playing at all.
+
+    Both sides matter here and they are the same two sentences the panel's own comments insist on:
+    listing a recording nobody played as `played` is "the one thing this answer must never do", and
+    a recording that vanished mid-press has to be said out loud rather than left out. So the names
+    are not decoration: rename `skipped` at the panel and every test reads as though the whole
+    drawing played, which is exactly the false report the code was written against. Rename
+    `stopped` on the stop reply and the page says "was not playing anything of ours" for a speaker
+    that was.
+
+    The panel answers with `output` as well, which the page already knows because it named the row;
+    that half is not drift, so this guard runs the direction that is.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    at = page_mod.PAGE.index("const j=await api('/api/test'")
+    test_read = set(re.findall(r"\bj\.([a-z_]\w*)", page_mod.PAGE[at : page_mod.PAGE.index("catch(refused)", at)]))
+    at = page_mod.PAGE.index("sp=await api('/api/test/stop'")
+    stop_read = set(re.findall(r"\bsp\.([a-z_]\w*)", page_mod.PAGE[at : page_mod.PAGE.index("// The ask landing", at)]))
+    assert len(test_read) >= 2, (
+        f"the page reads {sorted(test_read)} off a test answer, fewer names than it reports: what "
+        "played and what had gone out of the folder")
+    assert stop_read, "the page reads nothing off the stop answer, so it cannot say what let go"
+
+    for handler, seen in (("test_play", test_read), ("stop_test", stop_read)):
+        src = look.getsource(getattr(webmod.WebPanel, handler))
+        built = set(re.findall(r'"([a-z_]+)":', src[src.index("return {"):]))
+        assert len(built) >= 2, f"{handler} answers with {sorted(built)}, which is not an answer"
+        missing = seen - built
+        assert not missing, (
+            f"the page reads {sorted(missing)} off what {handler} answers with, and that handler "
+            "names none of them, so the sentence about that speaker reports nothing")
+
+
+def test_the_speaker_test_guard_follows_a_name_moved_on_one_side():
+    """The self-proof for the guard above: one renamed answer name, the same rename at both ends,
+    and a name the page has no use for."""
+
+    def drift(read, built):
+        return bool(read - built)
+
+    built = {"played", "skipped", "output", "stopped"}
+    assert not drift({"played", "skipped"}, built), "today's test answer was refused"
+    assert drift({"played", "gone_out"}, built), (
+        "the panel renamed what had left the media folder mid-press")
+    assert not drift({"played", "gone_out"}, built - {"skipped"} | {"gone_out"}), (
+        "the same rename carried into the page has to read as fine")
+    assert not drift({"stopped"}, built - {"played"} | {"output"}), (
+        "a name the panel answers with that the page never reads is not drift")
