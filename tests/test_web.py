@@ -5791,3 +5791,37 @@ def test_every_kind_of_day_the_daemon_names_has_a_wash_and_every_wash_has_a_kind
     assert not painted, (
         f"the stylesheet still paints {' and '.join(painted)} and no occasion is ever that, so "
         "the rule looks cared for and colours nothing")
+
+
+def test_every_wash_the_page_paints_is_one_the_page_still_wears():
+    """The stylesheet has thirty-odd rules that hang off a class name - `.star`, `.spin`,
+    `.roomrow` - and the page wears those names inside the strings it builds. Renaming a name on
+    the drawing side, or dropping a kind the wash was written for, leaves the rule painted over
+    nothing: the control loses its look with no error anywhere, which is the same shape as the
+    drift that already cost this page its observance pills once. The names come from three
+    places, because the page puts them on three ways: written straight into a class attribute,
+    carried in from the table of occasions, and handed to `say()` as the word that says whether
+    a line is a refusal or an answer."""
+    from muezzin.hijri import OBSERVANCES
+    from muezzin.page import PAGE
+
+    sheet = PAGE[PAGE.index("<style>") + 7:PAGE.index("</style>")]
+    sheet = re.sub(r"/\*.*?\*/", "", sheet, flags=re.DOTALL)
+    built = PAGE[PAGE.index("</style>"):]
+
+    painted = set()
+    for rule in sheet.split("}"):
+        painted.update(re.findall(r"\.([a-z][a-z0-9-]*)", rule.split("{")[0]))
+    assert len(painted) >= 25, f"the stylesheet paints only {sorted(painted)} now"
+
+    worn = set()
+    for attribute in re.finditer(r'class="([^"]*)"', built):
+        worn.update(name for name in attribute.group(1).split() if "$" not in name)
+    worn.update(entry[4] for entry in OBSERVANCES)
+    worn.update(re.findall(r",\s*'([a-z]+)'\s*\)", built))
+
+    dead = sorted(name for name in painted if name not in worn)
+    assert not dead, (
+        f"the stylesheet still paints {' and '.join('.' + name for name in dead)} and nothing "
+        "on the page wears that name, so the rule paints over nothing and the control it was "
+        "written for loses its look quietly")
