@@ -5210,6 +5210,58 @@ def test_an_ask_missing_its_name_is_answered_with_the_refusal_the_person_reads(p
         assert complaint in answer["error"], (path, body, answer)
 
 
+def test_the_panel_refuses_a_bad_ask_with_the_sentence_that_says_what_is_wrong(panel):
+    """The longer refusals are the ones a person acts on: not just what is missing, but what
+    the daemon will not accept and why. None of these sentences had been read back by a test,
+    so each was a string in one file that nothing pressed - reword it, or move the check behind
+    something else, and the card on the page starts answering with a sentence nobody chose.
+    Every ask below is one the page really sends, and the answer has to arrive as a 400 with
+    the words a person can act on."""
+    web, _, _ = panel
+    named = web.runner.profile.outputs[0].name
+
+    # The two long sentences are written out whole, because the assertion is the whole first
+    # clause of what the panel says - the part that names what is wrong, before the reason.
+    offset_too_far = ("keep the offset between -3 and +3 days; further than that means the "
+                      "calendar you follow is not this one")
+    zone_needed = ("the coordinates need a time zone with them: they decide where in the day "
+                   "those times land on the clock")
+    one_draw_at_a_time = ("a test draws one recording at a time; how many a prayer draws is "
+                          "written under that prayer")
+
+    for path, body, complaint in (
+        ("/api/hijri", {"days": "soon"}, "the offset has to be a whole number of days"),
+        ("/api/hijri", {"days": 9}, offset_too_far),
+        ("/api/method", {"preset": "shia"}, "no method called"),
+        ("/api/method", {"preset": "qom", "asr_shadow": "maybe"},
+         "asr_shadow is either standard or hanafi"),
+        ("/api/geocode", {}, "type a street or a postal code, or give latitude and longitude"),
+        ("/api/location", {"latitude": 40.7, "longitude": -74.0}, zone_needed),
+        ("/api/location", {"latitude": 40.7, "longitude": -74.0, "timezone": "Mars/Olympus"},
+         "this machine does not know a time zone called"),
+        ("/api/test", {"output": named, "media": [], "draw": 2}, one_draw_at_a_time),
+        ("/api/test", {"output": named, "media": ["a.mp3"], "draw": 1},
+         "a test plays either the recordings you named or one the library draws, not both"),
+        ("/api/test", {"output": named, "media": [], "draw": 0}, "no media file chosen"),
+        ("/api/test/stop", {}, "which output should stop? one of the names in the Outputs table"),
+        ("/api/library/insert", {}, "needs a plain file name from the list, with no path in it"),
+        ("/api/library/insert", {"name": "two/ways.mp3"},
+         "needs a plain file name from the list, with no path in it"),
+        ("/api/library/insert", {"name": "fajr.mp3"},
+         "which event should play it? pick one of the names in the list"),
+        ("/api/output/rename", {"from": named, "to": " "},
+         "what should it be called? one word, like kitchen-box"),
+        ("/api/output/rename", {"from": named, "to": named},
+         "there is already an output called"),
+        ("/api/box/add", {"host": "box.local", "port": "nine"}, "the box's port has to be a number"),
+        ("/api/box/add", {"host": "box.local", "kind": "google_cast"},
+         "the panel adds boxes as lan_box, not"),
+    ):
+        status, answer = call(web.port, path, body)
+        assert status == 400, (path, body, status, answer)
+        assert complaint in answer["error"], (path, body, answer)
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
@@ -5219,12 +5271,12 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     only check the status.
 
     This reads the refusals out of the module and asks whether any test quotes them, and prices
-    what does not match: 37 today, read on 2026-12-13 - the seven asks above took it from 39 to
-    37 on the day the guard landed. The figure is a floor on the debt and only ever goes down: a
-    new refusal whose sentence no test reads pushes it to 38 and is refused here, which is the
-    point. It does not force anyone to assert an old sentence, and it does not let a new one
-    through unobserved. The names in the failure message are the list, in order, so the next
-    hand can pick one and press it."""
+    what does not match: 20 today, read on 2026-12-13 - the asks in the two tests above took it
+    from 39 to 20 on the day the guard landed. The figure is a floor on the debt and only ever
+    goes down: a new refusal whose sentence no test reads pushes it to 21 and is refused here,
+    which is the point. It does not force anyone to assert an old sentence, and it does not let
+    a new one through unobserved. The names in the failure message are the list, in order, so
+    the next hand can pick one and press it."""
     import inspect
 
     source = inspect.getsource(webmod)
@@ -5240,9 +5292,9 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     heard = "\n".join(p.read_text(encoding="utf-8")
                       for p in sorted(pathlib.Path(__file__).parent.glob("test_*.py")))
     silent = sorted({sentence for sentence in said if sentence not in heard})
-    assert len(silent) <= 37, (
+    assert len(silent) <= 20, (
         f"{len(silent)} refusal(s) in web.py say something no test has ever read back, and the "
-        f"debt was priced at 37: {' | '.join(silent[:6])}")
+        f"debt was priced at 20: {' | '.join(silent[:6])}")
 
 
 def test_the_refusal_guard_follows_a_sentence_the_project_reworded():
