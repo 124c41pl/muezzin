@@ -6747,3 +6747,97 @@ def test_the_rule_list_guard_follows_a_rule_being_added():
         "silent one: it computes at one seventh instead"
     assert not verdict(spelling + ["half_of_the_" + "night"], known | {"half_of_the_" + "night"}), \
         "a rule added to the engine and to the manual together has to pass"
+
+
+def _the_location_keys_the_documents_write_out():
+    """The keys of every `location:` block the README, the manual and the sample profile
+    write out. Returns one list of keys per block, or None when none is written."""
+
+    import yaml
+
+    blocks = []
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
+        text = (REPO / doc).read_text(encoding="utf-8")
+        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
+            try:
+                parsed = yaml.safe_load(fence)
+            except yaml.YAMLError:
+                continue
+            if isinstance(parsed, dict) and isinstance(parsed.get("location"), dict):
+                blocks.append([str(key) for key in parsed["location"]])
+    sample = REPO / "config" / "example.yaml"
+    if sample.is_file():
+        try:
+            parsed = yaml.safe_load(sample.read_text(encoding="utf-8"))
+        except yaml.YAMLError:
+            parsed = None
+        if isinstance(parsed, dict) and isinstance(parsed.get("location"), dict):
+            blocks.append([str(key) for key in parsed["location"]])
+    return blocks or None
+
+
+def test_the_location_blocks_the_documents_write_use_the_keys_a_location_is_read_by():
+    """config/example.yaml:5 writes the one `location:` block in this repository, and the
+    README and the manual name its keys in prose. The loader takes that block apart by naming three keys itself - `locraw["latitude"]`,
+    `locraw["longitude"]`, `locraw["timezone"]` - and reaching for the fourth,
+    `elevation_m`, with a default of zero. Anything else in the block is never looked at.
+
+    That is the shape of the failure worth guarding, and it is the quiet one: a profile
+    writing `elevation:` instead of `elevation_m:` loads, and the day is computed against
+    the sea-level horizon. In a mosque at 1,150 m that is minutes on maghrib, on a file
+    the person believes they configured. Nothing tied the written blocks to the names.
+
+    Both directions are held, so a location value the loader stops reading has to leave
+    the documents, and one it starts reading has to arrive in them."""
+
+    import dataclasses
+
+    from muezzin import calc
+
+    blocks = _the_location_keys_the_documents_write_out()
+    assert blocks, (
+        "no `location:` block is written out anywhere, not even in the sample profile, and "
+        "that block is the only thing this guard can read")
+
+    read = {field.name for field in dataclasses.fields(calc.Location)}
+    assert len(read) >= 4, f"the loader now reads {len(read)} location keys, was four"
+
+    for keys in blocks:
+        assert len(set(keys)) == len(keys), f"{keys} written twice in one block"
+        stray = sorted(key for key in keys if key not in read)
+        assert not stray, (
+            f"the documents write {stray} under `location:`, and the loader reads "
+            f"{sorted(read)}: the extra key loads and changes nothing")
+
+    prose = "\n".join((REPO / doc).read_text(encoding="utf-8")
+                      for doc in ("README.md", "docs/HOW-IT-WORKS.md", "config/example.yaml"))
+    untaught = sorted(key for key in read if key not in prose)
+    assert not untaught, (
+        f"the loader reads {untaught} and no document names it: a knob that exists and is "
+        "never mentioned is a knob nobody uses")
+
+
+def test_the_location_key_guard_follows_a_key_being_renamed():
+    """A key renamed in the loader and in the documents together reads as one change;
+    renamed on one side only, or invented on either side, does not. Built from pieces so
+    this file cannot agree with the documents by accident."""
+
+    def verdict(written, read, prose):
+        stray = sorted(key for key in written if key not in read)
+        untaught = sorted(key for key in read if key not in prose)
+        return stray + untaught
+
+    read = {"lat" + "itude", "long" + "itude", "time" + "zone", "elevation" + "_m"}
+    written = sorted(read)
+    prose = " ".join(read)
+    assert not verdict(written, read, prose), \
+        f"the repo as shipped was refused: {verdict(written, read, prose)}"
+    assert verdict(written + ["elev" + "ation"], read, prose), \
+        "a key the loader never looks at, written in a document, reads wrong"
+    assert verdict(written, read - {"elevation" + "_m"} | {"elev" + "ation"}, prose), \
+        "a key renamed in the loader and left in the documents reads wrong"
+    assert verdict(written, read | {"bearing" + "_deg"}, prose), \
+        "a key the loader reads and no document names reads wrong"
+    assert not verdict(written + ["bearing" + "_deg"], read | {"bearing" + "_deg"},
+                       prose + " bearing" + "_deg"), \
+        "a key added to the loader and to the documents together has to pass"
