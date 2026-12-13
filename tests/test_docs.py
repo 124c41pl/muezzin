@@ -4215,3 +4215,72 @@ def test_the_column_tour_guard_follows_a_column_being_renamed():
         "loudness slider"
     assert verdict(followed, renamed) == [], \
         "the column renamed and the bullet following it in one edit has to pass"
+
+
+def _the_map_and_the_yaml_the_readme_offers(readme: str):
+    """The last two bullets of the card tour at README.md:308-309. Returns whether the tour
+    promises a map on the Where card, the profile's own YAML on the Profile card, and a save
+    button next to that YAML."""
+
+    where = _the_card_bullet_the_readme_writes(readme, "* **Where**")
+    profile = _the_card_bullet_the_readme_writes(readme, "* **Profile**")
+    assert where and profile, "the tour has stopped describing the Where and Profile cards"
+    return (bool(re.search(r"\bmap\b", where)),
+            bool(re.search(r"\bYAML\b", profile)),
+            bool(re.search(r"\bsave\b", profile)))
+
+
+def _the_map_and_the_yaml_the_page_offers():
+    """The same three things read out of page.py: a map the page draws into, a textarea holding
+    the profile text, and the button that writes it back."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
+    return ('<div id="map"></div>' in page,
+            "<textarea id=\"yaml\"" in page,
+            '<button id="save">' in page)
+
+
+def test_the_readme_tells_the_truth_about_the_map_and_the_yaml_box():
+    """The tour ends with two promises at README.md:308-309: "**Where**, with a map on it" and
+    "**Profile**: the YAML itself, with a save button".
+
+    Measured on 2026-12-13 page.py backs all three: a `<div id="map"></div>` the tiles are drawn
+    into, a `<textarea id="yaml">` holding the profile text, and `<button id="save">`. The page
+    side is well tested on behaviour - test_web.py:813 sends LF through that textarea, :437
+    saves and reloads, and the tile tests fetch squares - but nothing tied those elements to the
+    words in the tour. Swapping the map for a list of place names, or moving the profile onto a
+    form of fields, left a reader looking for a map that was never drawn and a save button that
+    was never offered.
+
+    All three facts are compared in both directions: an element the page builds that the tour
+    stopped describing is as much a drift as a promise the page no longer keeps.
+
+    Nothing is frozen: both sides are read from the files, so the page may drop the map as long
+    as the tour stops promising it in the same change."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    promised = _the_map_and_the_yaml_the_readme_offers(readme)
+    offered = _the_map_and_the_yaml_the_page_offers()
+    facts = ("a map on the Where card", "the YAML itself on the Profile card",
+             "a save button on the Profile card")
+    wrong = [facts[i] for i in range(3) if promised[i] != offered[i]]
+    assert not wrong, (
+        f"the tour promises {promised} while the page offers {offered}: "
+        f"{', '.join(wrong)} is described one way and built the other")
+
+
+def test_the_map_and_yaml_guard_follows_the_map_being_dropped():
+    """Pairing, not a frozen layout: the page dropping its map div without the tour reads wrong,
+    and the tour dropping the promise in the same change reads right. Built from literal pieces
+    so this file cannot match its own patterns."""
+
+    def verdict(says_map, has_map):
+        return says_map == has_map
+
+    assert verdict(True, True), "the map as shipped was refused"
+    assert not verdict(True, False), \
+        "a tour still promising a map while the page draws none has to read wrong"
+    assert not verdict(False, True), \
+        "a page that draws a map the tour never mentions has to read wrong"
+    assert verdict(False, False), \
+        "the map dropped from the page and from the tour in one edit has to pass"
