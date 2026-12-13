@@ -4340,7 +4340,7 @@ def test_checking_a_set_of_numbers_asks_nobody_anything(panel, monkeypatch):
     assert st["near"][0]["name"] == "Erie, Pennsylvania", st["near"]
     assert st["near"][0]["km"] < 5.0
     assert 0.0 <= st["near"][0]["bearing"] < 360.0
-    assert st["timezone"] == "America/New_York", st["zone_note"]
+    assert st["near"][0]["timezone"] == "America/New_York", st["zone_note"]
     assert "far_note" not in st, "nothing is wrong with these numbers"
 
 
@@ -5603,6 +5603,50 @@ def test_the_refusal_word_guard_follows_a_word_either_side_renamed():
         "the same rename carried through both halves has to read as fine")
     assert not agrees(set(), {reason}), (
         "a guard that stopped reading the panel at all reads as matched")
+
+
+def test_the_scan_and_the_near_answer_carry_what_the_page_reaches_for(panel):
+    """`/api/state` has its pairing guard, and the two other answers the page holds in a fixed
+    name - the speaker scan in `SC`, the near-by look-up in `W` - had none. A name renamed on
+    one side is not an error in JavaScript: `SC.in_profile` for a name the answer does not carry
+    answers nothing, the table comes out short, and nobody is told why; a name the daemon keeps
+    building and the page stopped reading is bytes on every refresh with nobody to spend them.
+
+    The scan is held rather than asked here - taking one would broadcast on the LAN for a check
+    of names - and the names that only come with one kind of answer are asked for twice: the
+    scan's `scanning` shows up while a rescan is already going on, and the look-up's `zone_note`
+    and `far_note` are one or the other depending on how near the numbers land. Each is checked
+    against the page where the page actually reads it, which for `scanning` is not `SC.`: the
+    ask that finds a scan going on keeps the answer in a local name instead."""
+    web, _, _ = panel
+    web._scan = [{"name": "kitchen speaker", "kind": "google_cast", "host": "192.168.1.20",
+                  "rooms": [{"name": "kitchen", "volume": 0.5, "seen": True}]}]
+    _, page = call(web.port, "/", raw=True)
+    script = page.split("<script>", 1)[1]
+
+    _, scan = call(web.port, "/api/speakers")
+    seen = set(re.findall(r"(?<![.\w$])SC\.([a-zA-Z_]+)", script))
+    holes = sorted(seen - set(scan))
+    assert not holes, (
+        f"the page reads SC.{', SC.'.join(holes)} and the scan answer never sends it, so the "
+        "row that wanted the name comes out short and says nothing about why")
+    weightless = sorted(set(scan) - seen - {"scanning"})
+    assert not weightless, (
+        f"the scan still carries {', '.join(weightless)} and no line of the page reads it")
+    assert "if(!r.scanning)" in script, (
+        "the scan answer's `scanning` is no longer read anywhere on the page: it is the word "
+        "that tells a person their rescan is still going rather than starting another")
+
+    _, near = call(web.port, "/api/near?lat=42.1292&lon=-80.0851")
+    _, far = call(web.port, "/api/near?lat=-78.0&lon=0.0")
+    sent = set(near) | set(far)
+    read = set(re.findall(r"(?<![.\w$])W\.([a-zA-Z_]+)", script))
+    holes = sorted(read - sent)
+    assert not holes, (
+        f"the page reads W.{', W.'.join(holes)} and the near-by answer never sends it")
+    weightless = sorted(sent - read)
+    assert not weightless, (
+        f"the near-by answer still carries {', '.join(weightless)} and the page never reads it")
 
 
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():

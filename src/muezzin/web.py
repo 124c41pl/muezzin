@@ -1344,7 +1344,7 @@ class WebPanel:
         near = geocode.nearest_named(latitude, longitude, 4)
         answer = {"latitude": latitude, "longitude": longitude, "near": near}
         if near and near[0]["km"] <= geocode.ZONE_NEAR_KM:
-            answer["timezone"] = near[0]["timezone"]
+            # The borrowed clock is named inside the nearest entry, never at the top.
             answer["zone_note"] = (f"the clock would be {near[0]['name']}'s, "
                                    f"{near[0]['km']:g} km away")
         else:
