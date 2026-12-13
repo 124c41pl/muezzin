@@ -7268,4 +7268,76 @@ def test_the_query_word_guard_follows_a_word_nobody_asks():
         "a word something asks that no route reads is not drift")
 
 
+def test_every_mark_a_row_carries_is_one_a_handler_reads_back():
+    """The page wires its rows with marks rather than ids: a row builder writes `data-level=`
+    with the speaker's name in it, and a handler written once for the whole card finds its row
+    again through `[data-level]` and `row.dataset.level`. That pair is the easiest thing on the
+    page to pull apart by accident, because nothing at all happens when it is: the slider is
+    built, sits there, takes a drag, and never asks for anything - no refusal, no console
+    complaint, and no test that presses a slider by hand notices.
+
+    So the three shapes are read and matched: the marks a row builder writes, the marks a handler
+    selects with, and the names it reads back off `dataset` - where a hyphen in the mark becomes a
+    capital in the name (`data-room-clear` is read as `dataset.roomClear`). A mark no handler
+    reads is wiring nobody uses, and a name no row carries is a handler waiting for a row that
+    will never arrive. A name the page assigns to a row itself (`dataset.dirty='1'` after a
+    change nobody has applied yet) counts as carried, since the page is both ends of that one."""
+    from muezzin import page as page_mod
+
+    page = page_mod.PAGE
+
+    def camel(mark):
+        return re.sub(r"-([a-z])", lambda m: m.group(1).upper(), mark)
+
+    written = set(re.findall(r"\bdata-([a-z][a-z-]*)=", page))
+    selected = set(re.findall(r"\[data-([a-z][a-z-]*)\]", page))
+    assigned = set(re.findall(r"\bdataset\.([a-z][A-Za-z]*)=(?!=)", page))
+    read = set(re.findall(r"\bdataset\.([a-z][A-Za-z]*)", page)) - assigned
+    assert len(written) >= 15 and len(selected) >= 12 and len(read) >= 15, (
+        f"{len(written)} mark(s) written, {len(selected)} selected, {len(read)} read back, so "
+        "this guard is pairing almost nothing")
+
+    loose = []
+    for mark in sorted(written):
+        if camel(mark) not in read and mark not in read and mark not in selected:
+            loose.append(f"data-{mark} is written on a row no handler asks about")
+    for name in sorted(read):
+        if name not in assigned and re.sub(r"([A-Z])", lambda m: "-" + m.group(1).lower(),
+                                           name) not in (written | selected):
+            loose.append(f"dataset.{name} is read back off a row nothing marks")
+    for mark in sorted(selected - written):
+        if camel(mark) not in read:
+            loose.append(f"[data-{mark}] looks for rows none is marked that way")
+    assert not loose, "; ".join(loose)
+
+
+def test_the_row_mark_guard_follows_a_mark_a_row_stops_carrying():
+    """The self-proof: today's wiring reads as paired, a mark that changes name on one side only
+    is the drift, and the same rename carried to both ends is fine again."""
+
+    def camel(mark):
+        return re.sub(r"-([a-z])", lambda m: m.group(1).upper(), mark)
+
+    def loose(written, selected, read, assigned):
+        bad = []
+        for mark in written:
+            if camel(mark) not in read and mark not in read and mark not in selected:
+                bad.append(mark)
+        for name in read:
+            if name not in assigned and re.sub(
+                    r"([A-Z])", lambda m: "-" + m.group(1).lower(), name) not in written | selected:
+                bad.append(name)
+        return sorted(bad)
+
+    today = loose({"le" + "vel", "room-clear"}, {"le" + "vel", "room-clear"},
+                  {"level", "roomClear"}, set())
+    assert not today, f"today's row wiring was refused: {today}"
+    assert loose({"lv" + "el"}, {"lv" + "el"}, {"level"}, set()) == ["level"], (
+        "a row stopped carrying the mark its handler selects, and the guard let it through")
+    assert not loose({"lv" + "el"}, {"lv" + "el"}, {"lv" + "el"}, set()), (
+        "the same mark renamed at both ends has to read as fine")
+    assert not loose({"level"}, {"level"}, {"level", "dirt" + "y"}, {"dirty"}), (
+        "a mark the page puts on its own rows is not drift")
+
+
 
