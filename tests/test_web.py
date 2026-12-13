@@ -5649,6 +5649,66 @@ def test_the_scan_and_the_near_answer_carry_what_the_page_reaches_for(panel):
         f"the near-by answer still carries {', '.join(weightless)} and the page never reads it")
 
 
+def test_every_mark_the_page_puts_on_a_thing_is_one_the_page_reads_back():
+    """The page builds its controls as strings with a mark on them - `data-test`, `data-lv`,
+    `data-room-clear` - and finds out what was pressed by reaching for the same mark through
+    `b.dataset`. The two halves are text in one file written days apart, and a name that stops
+    matching on one side is silent: the control draws itself exactly as before, the click finds
+    nothing, and the button simply does nothing. Nothing joined the two lists of names.
+
+    A mark may be spent without a `dataset` read - some are only hooks for a selector, like
+    `[data-put]`, whose value is taken with `querySelector` - and a name may belong to the page
+    alone, set and read on an element it made itself, like the `dirty` flag. Both of those are
+    checked for rather than waved through: the selector has to be in the file, and the flag has
+    to be assigned somewhere in the file."""
+    from muezzin.page import PAGE
+
+    def camel(mark: str) -> str:
+        return re.sub(r"-([a-z])", lambda found: found.group(1).upper(), mark)
+
+    marks = set(re.findall(r'[ ]data-([a-z][a-z0-9-]*)=', PAGE))
+    hooks = set(re.findall(r"\[data-([a-z][a-z0-9-]*)\]", PAGE))
+    grabbed = set(re.findall(r"dataset\.([a-zA-Z][a-zA-Z0-9]*)", PAGE))
+    own = set(re.findall(r"dataset\.([a-zA-Z][a-zA-Z0-9]*)\s*=", PAGE))
+
+    assert len(marks) >= 12, f"the page marks fewer things than it used to: {sorted(marks)}"
+    dead = sorted(mark for mark in marks if camel(mark) not in grabbed and mark not in hooks)
+    assert not dead, (
+        f"the page writes {' and '.join('data-' + mark for mark in dead)} onto a control and "
+        "nothing reads it back, so the press that should follow the control goes nowhere")
+    orphan = sorted(name for name in grabbed if name not in map(camel, marks) and name not in own)
+    assert not orphan, (
+        f"the page reaches for {' and '.join('dataset.' + name for name in orphan)} on a "
+        "control that was never marked with that name, so the click finds nothing")
+
+
+def test_a_mark_the_page_renamed_is_the_mark_that_stops_working():
+    """The guard above is worth nothing if it lets a one-sided rename through, so one mark is
+    renamed on the drawing side alone and the guard has to say which one."""
+    from muezzin.page import PAGE
+
+    def agrees(written: set, read: set, hooks: set, own: set) -> bool:
+        spent = {re.sub(r"-([a-z])", lambda f: f.group(1).upper(), mark) for mark in written}
+        return (all(re.sub(r"-([a-z])", lambda f: f.group(1).upper(), mark) in read
+                    or mark in hooks for mark in written)
+                and all(name in spent or name in own for name in read))
+
+    marks = set(re.findall(r'[ ]data-([a-z][a-z0-9-]*)=', PAGE))
+    hooks = set(re.findall(r"\[data-([a-z][a-z0-9-]*)\]", PAGE))
+    grabbed = set(re.findall(r"dataset\.([a-zA-Z][a-zA-Z0-9]*)", PAGE))
+    owned = set(re.findall(r"dataset\.([a-zA-Z][a-zA-Z0-9]*)\s*=", PAGE))
+    assert agrees(marks, grabbed, hooks, owned), "the guard's own arithmetic disagrees today"
+
+    # `data-hold` has a selector of its own, so renaming that mark alone still leaves it spent;
+    # `data-friday` has nothing but the read, which is the half that has to bite there.
+    renamed = {("fri" + "dy" if mark == "friday" else mark) for mark in marks}
+    assert not agrees(renamed, grabbed, hooks, owned), (
+        "renaming the mark on the control alone should leave the press that follows it nowhere")
+    renamed = {("hold" + "er" if name == "hold" else name) for name in grabbed}
+    assert not agrees(marks, renamed, hooks, owned), (
+        "renaming the read alone should leave the click finding nothing")
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
