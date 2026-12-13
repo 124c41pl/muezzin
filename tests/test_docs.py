@@ -4508,3 +4508,73 @@ def test_the_box_cap_guard_follows_the_count_being_raised():
         "the cap raised while the document still counts twenty has to read wrong"
     assert verdict(30, 64, 30, 64), \
         "the cap raised and the document's count following it in one change has to pass"
+
+
+def _the_linux_players_the_document_lists():
+    """The Linux row of the table at docs/HOW-IT-WORKS.md:834-839, in the order the row lists
+    them. Returns the names, or None if the row no longer lists an ordered set."""
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    row = re.search(r"^\| Linux \| the first of (.*?) that is on PATH", doc, re.M)
+    if not row:
+        return None
+    return re.findall(r"`([a-z0-9]+)`", row.group(1))
+
+
+def _the_linux_players_the_code_tries():
+    """localplay.candidate: the order a Linux box is asked for, read off the loop it walks."""
+
+    source = (REPO / "src" / "muezzin" / "localplay.py").read_text(encoding="utf-8-sig")
+    loop = re.search(r"for name, cmd in \(\n(.*?)\n    \):", source, re.S)
+    assert loop, (
+        "localplay.candidate no longer walks a list of players, so the Linux row of the "
+        "machine table has nothing to be paired with")
+    return re.findall(r'^\s*\("([a-z0-9]+)",', loop.group(1), re.M)
+
+
+def test_the_player_order_the_document_tables_is_the_order_the_code_walks():
+    """docs/HOW-IT-WORKS.md:838 promises that on Linux what plays a recording is "the first of
+    `mpg123`, `ffplay`, `cvlc`, `paplay`, `aplay` that is on PATH".
+
+    The word doing the work is "first", and it is a claim about an order. localplay.candidate
+    walks exactly that tuple, in exactly that order, and returns the first name `shutil.which`
+    finds - so on a machine with both cvlc and ffplay installed, the document states which one
+    answers. Nothing checked the sequence: test_docs.py:3571 pairs winmm and afplay with the
+    constants and the branch that uses them, and test_box exercises candidate() by monkeypatching
+    which() rather than by reading the table. Reordering the loop, or the table, left a document
+    naming the second player as the one a person's Pi would pick.
+
+    The comparison is ordered on purpose, unlike the card-tour pairing elsewhere in this file:
+    a table that lists the same five names in a different sequence states a different promise.
+
+    Nothing is frozen: add a player to the loop and the row can gain it in the same commit."""
+
+    listed = _the_linux_players_the_document_lists()
+    walked = _the_linux_players_the_code_tries()
+    assert listed is not None, (
+        f"the code tries {' '.join(walked)} in that order and the machine table no longer "
+        "lists an ordered set for Linux")
+    assert walked, "localplay.candidate tries no players, so the Linux row promises nothing"
+    assert listed == walked, (
+        f"the table says a Linux box plays through the first of {' '.join(listed)} while "
+        f"localplay.candidate asks for {' '.join(walked)}: one of the two names the wrong "
+        "player on a machine that has more than one installed")
+
+
+def test_the_player_order_guard_follows_a_player_being_moved():
+    """Pairing, not a frozen sequence: the code trying cvlc before ffplay while the table still
+    lists ffplay second reads wrong, and the table following the new order reads right. Built
+    from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(table, loop):
+        return table == loop
+
+    shipped = ["mpg123", "ff" + "play", "cvlc", "pa" + "play", "aplay"]
+    assert verdict(shipped, list(shipped)), "the table and the loop as shipped were refused"
+    moved = ["mpg123", "cvlc", "ff" + "play", "pa" + "play", "aplay"]
+    assert not verdict(shipped, moved), \
+        "the loop reordered while the table still says the old order has to read wrong"
+    assert not verdict(moved, shipped), \
+        "the table reordered on its own has to read wrong"
+    assert verdict(moved, moved), \
+        "the loop reordered and the table following it in one change has to pass"
