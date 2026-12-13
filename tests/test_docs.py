@@ -5500,3 +5500,140 @@ def test_the_group_column_guard_follows_the_word_being_changed():
         "a members line re-padded in the command and in the manual together has to pass"
     assert verdict(["in", "in", "out", "out"], [30, 30], "in", "out", 30), \
         "a column renamed to other words in the command and the manual together has to pass"
+
+
+def _the_ports_the_readme_shows():
+    """README.md:412-416, the paragraph a reader reaches when a port is already taken:
+    "The page's port is an argument: `--web 8080` on the daemon, `--port 8080` on the bare
+    `web` command. The media port ... is a profile field, `http_port: 8010`, and the page
+    never changes it".
+
+    Returns (the flag it names for the daemon, the flag it names for `web`, the profile
+    field it names for the media port, the number written beside that field), or None when
+    the paragraph no longer states all four."""
+
+    text = (REPO / "README.md").read_text(encoding="utf-8")
+    page = re.search(r"The page's port\s*\nis an argument: `(--[a-z-]+) \d+` on the daemon, "
+                     r"`(--[a-z-]+) \d+` on the bare `web` command", text)
+    media = re.search(r"`([a-z_]+): (\d+)`, and the page never changes it", text)
+    if not page or not media:
+        return None
+    return page.group(1), page.group(2), media.group(1), int(media.group(2))
+
+
+def _a_value_the_program_takes(help_text, flag):
+    """Whether a subcommand's own usage line lists a flag, and what it takes there.
+
+    Returns the metavar as written (so `--web` answers `[PORT]` and `--port` answers
+    `PORT`), an empty string when the flag is listed but takes nothing, and None when the
+    subcommand does not list that flag at all."""
+
+    usage = re.sub(r"\s+", " ", help_text.split("usage:", 1)[1].split("\n\n", 1)[0])
+    listed = re.search(re.escape(flag) + r"(?:\s+(\[[^\]]+\]|[A-Z][A-Z_]*))?", usage)
+    if not listed:
+        return None
+    return listed.group(1) or ""
+
+
+def _the_usage_the_program_prints(*args):
+    """What `python -m muezzin <args> --help` prints from this checkout."""
+
+    import subprocess
+    import sys
+
+    listing = subprocess.run([sys.executable, "-m", "muezzin", *args, "--help"],
+                             capture_output=True, text=True, cwd=REPO, check=False)
+    assert listing.returncode == 0, (
+        f"`muezzin {' '.join(args)} --help` failed, so its flags cannot be read back")
+    return listing.stdout
+
+
+def test_the_ports_the_readme_names_are_the_ones_the_program_takes():
+    """README.md:412-416 is the answer to "the port is taken, what do I change", and it
+    names one spelling per command: `--web 8080` on the daemon, `--port 8080` on the bare
+    `web` command, and the media port as the profile field `http_port: 8010`.
+
+    Those four names live in three places. The flags are declared in cli.py:956 and
+    cli.py:964, where the page's port is a flag on two different subcommands under two
+    different spellings, and the field is a dataclass default in config.py. Nothing
+    compared them: the suite runs `daemon --web 9000` and `web --port` because those are
+    convenient argv, and the compose guard reads `--web` out of example blocks it parses
+    itself, so a flag renamed on one subcommand, or made a switch that takes no value, or
+    a media default moved without the sentence, leaves the reader typing a command line
+    the program refuses.
+
+    So the paragraph is read back against what each subcommand's own `--help` usage line
+    lists, and the number beside the media field against the default the profile carries.
+    A pairing, not a ban: the page's port can be spelled differently on either command and
+    the media default can move, as long as the sentence moves in the same change."""
+
+    from dataclasses import fields
+
+    from muezzin.config import Profile
+
+    named = _the_ports_the_readme_shows()
+    assert named is not None, (
+        "the Ports paragraph no longer names both page-port flags and the media field with "
+        "a number beside it, and those four are what this check reads back")
+    daemon_flag, web_flag, media_field, media_number = named
+    assert daemon_flag != web_flag, (
+        f"the paragraph names {daemon_flag} for both commands, which is not the pair it "
+        "exists to spell out")
+
+    daemon_help = _the_usage_the_program_prints("daemon")
+    web_help = _the_usage_the_program_prints("web")
+    for flag, help_text, where in ((daemon_flag, daemon_help, "the daemon"),
+                                   (web_flag, web_help, "the bare `web` command")):
+        takes = _a_value_the_program_takes(help_text, flag)
+        assert takes is not None, (
+            f"the paragraph tells the reader to set the page's port {where} with {flag}, "
+            f"and {where} does not list {flag} at all")
+        assert takes != "", (
+            f"the paragraph writes a number after {flag} {where}, but {where} takes "
+            "nothing there: the command as written does not parse")
+
+    defaults = {f.name: f.default for f in fields(Profile)}
+    assert media_field in defaults, (
+        f"the paragraph calls the media port the profile field `{media_field}:` and the "
+        f"profile has no such field (it has {sorted(defaults)})")
+    assert defaults[media_field] == media_number, (
+        f"the paragraph writes `{media_field}:` with the number {media_number}, and the "
+        f"profile's own default for that field is {defaults[media_field]}: the number is "
+        "what a reader who has not opened the profile yet will type")
+
+
+def test_the_port_spelling_guard_follows_a_flag_being_renamed():
+    """Pairing, not a frozen spelling: a flag renamed on one subcommand while the
+    paragraph still names the old one reads wrong, and so does a number that no longer
+    matches the field's default; both moved in the same change reads right. Built from
+    literal pieces so this file cannot match the paragraph it quotes."""
+
+    def verdict(daemon_flag, web_flag, daemon_usage, web_usage, number, default):
+        problems = []
+        for flag, usage, where in ((daemon_flag, daemon_usage, "daemon"),
+                                   (web_flag, web_usage, "web")):
+            takes = _a_value_the_program_takes(usage, flag)
+            if takes is None:
+                problems.append(f"{where} does not list {flag}")
+            elif takes == "":
+                problems.append(f"{where} takes nothing after {flag}")
+        if number != default:
+            problems.append(f"the number is {number}, the default is {default}")
+        return problems
+
+    usage_daemon = "usage: muezzin daemon [-h] [-c CONFIG] [--web [PORT]] [--read-only]"
+    usage_web = "usage: muezzin web [-h] [-c CONFIG] [--port PORT] [--read-only]"
+    today = ("--" + "web", "--" + "port", usage_daemon, usage_web, 8010, 8010)
+    assert not verdict(*today), f"the file as shipped was refused: {verdict(*today)}"
+    assert verdict("--" + "web", "--" + "page", usage_daemon, usage_web, 8010, 8010), \
+        "a page-port flag renamed on the bare web command and not in the paragraph reads wrong"
+    assert verdict("--" + "web", "--" + "port",
+                   usage_daemon.replace("[--web [PORT]]", "[--web]"), usage_web, 8010, 8010), \
+        "a --web that stopped taking a number still leaves a number in the paragraph"
+    assert verdict("--" + "web", "--" + "port", usage_daemon, usage_web, 8011, 8010), \
+        "a media number moved in the paragraph alone reads wrong"
+    moved_web = usage_web.replace("--port PORT", "--page PORT")
+    assert not verdict("--" + "web", "--" + "page", usage_daemon, moved_web, 8010, 8010), \
+        "a flag renamed in the program and in the paragraph together has to pass"
+    assert not verdict("--" + "web", "--" + "port", usage_daemon, usage_web, 8011, 8011), \
+        "a media default moved in the profile and in the paragraph together has to pass"
