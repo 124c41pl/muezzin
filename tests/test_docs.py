@@ -6271,3 +6271,109 @@ def test_the_output_key_guard_follows_a_key_being_renamed():
         "a key renamed in the program and in the manual together has to pass"
     assert verdict(shown, fields | {"wake" + "_at"}, prose), \
         "a key the program takes and nobody documents reads wrong"
+
+
+def _the_events_the_manual_writes_out():
+    """The keys of every event the manual writes out under `events:` (docs/HOW-IT-WORKS.md:489-514).
+
+    Returns one list of keys per event, or None when the manual no longer shows events in
+    that shape."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    events = []
+    for block in re.findall(r"(?s)```yaml\n(.*?)```", text):
+        if not re.search(r"(?m)^events:", block):
+            continue
+        body = block.split("events:", 1)[1]
+        for item in re.split(r"(?m)^(?=\s*- )", body):
+            if not item.strip().startswith("- "):
+                continue
+            events.append(re.findall(r"(?m)^\s*(?:- )?([a-z_]+):", item))
+    return events or None
+
+
+def _the_keys_an_event_may_carry():
+    """The keys one event entry may carry, as the program defines them."""
+
+    import dataclasses
+
+    from muezzin.config import EventConfig
+
+    return {field.name for field in dataclasses.fields(EventConfig)}
+
+
+def test_the_manuals_event_example_uses_the_keys_an_event_accepts():
+    """docs/HOW-IT-WORKS.md:489-514 writes out four events, and that block is the one place
+    a reader meets the whole shape of an appointment:
+
+        events:
+          - name: fajr-adhan
+            at: fajr
+            offset_min: -5
+            media: [fajr.mp3]
+            targets: [study, house-group]
+            volume: 0.5
+            members:
+              Kitchen speaker: 0.6
+
+    Nothing tied those keys to EventConfig. The loader reads an event with `item.get(...)`
+    for every key and never refuses an extra one, so a key renamed in config.py - or a key
+    the manual invented - stays in the example teaching a line that does nothing in the
+    file it was copied into, and the profile still loads clean. The other direction is the
+    quieter one: a key added to EventConfig, like `days:` was, goes unstudied because no
+    document ever mentions it.
+
+    So every key the manual writes out under `events:` has to be a key the program reads
+    there, and every key an event reads has to be named somewhere in the README or the
+    manual. A pairing, not a frozen nine: keys can be renamed or added as long as the
+    prose moves with them."""
+
+    shown = _the_events_the_manual_writes_out()
+    assert shown, (
+        "the manual no longer writes out events this can read, which is the shape this "
+        "holds")
+    fields = _the_keys_an_event_may_carry()
+    assert fields, "an event reads no keys at all, so this guard is idle"
+
+    for keys in shown:
+        invented = [key for key in keys if key not in fields]
+        assert not invented, (
+            f"the manual's event example writes {invented}, and an event carries "
+            f"{sorted(fields)}")
+        assert len(set(keys)) == len(keys), f"{keys} written twice in one event"
+
+    prose = ((REPO / "README.md").read_text(encoding="utf-8")
+             + (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    untaught = sorted(key for key in fields if f"`{key}`" not in prose and
+                      f"`{key}:" not in prose and f"{key}:" not in prose)
+    assert not untaught, (
+        f"an event reads {untaught} and neither the README nor the manual names it")
+
+
+def test_the_event_key_guard_follows_a_key_being_renamed():
+    """Pairing, not a frozen shape. The key names on both sides are rebuilt from pieces so
+    the fixture cannot agree with the live files by accident."""
+
+    def verdict(shown, fields, prose):
+        problems = [f"{key} is not a key an event reads" for key in shown
+                    if key not in fields]
+        problems += [f"{key} goes undocumented" for key in sorted(fields)
+                     if f"`{key}`" not in prose and f"{key}:" not in prose]
+        return problems
+
+    fields = {"name", "at", "off" + "set_min", "me" + "dia", "ran" + "dom",
+              "tar" + "gets", "vol" + "ume", "mem" + "bers", "da" + "ys"}
+    shown = ["name", "at", "offset" + "_min", "media", "targets"]
+    prose = " ".join(f"`{key}`" for key in fields)
+    today = verdict(shown, fields, prose)
+    assert not today, f"the repo as shipped was refused: {today}"
+    assert verdict(["name", "at", "shift" + "_min"], fields, prose), \
+        "a key the program does not read there reads wrong"
+    assert verdict(shown, fields - {"media"}, prose), \
+        "a documented key nothing reads reads wrong"
+    assert not verdict(["name", "at", "shift" + "_min"],
+                       fields - {"offset" + "_min"} | {"shift" + "_min"},
+                       prose.replace("`offset" + "_min`", "`shift" + "_min`")), \
+        "a key renamed in the program and in the manual together has to pass"
+    assert verdict(shown, fields | {"mute" + "_until"}, prose), \
+        "a key the program reads and nobody documents reads wrong"
