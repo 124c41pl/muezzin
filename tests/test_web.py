@@ -6737,3 +6737,85 @@ def test_the_method_and_where_guard_follows_a_name_moved_on_one_side():
         "a box added for that name has to read as fine")
     assert not disagrees(method - {"asr"}, method - {"asr"}), (
         "a name dropped from the card and the block together has to read as fine")
+
+
+def test_the_day_strip_is_drawn_from_names_the_panel_puts_in_a_day_and_the_marks_answer_with():
+    """The strip above the next-calls list is one day at a time, and each day is built twice
+    over: `state` writes `date` and `times` for the day and folds in what `day_info` answers with
+    (`hijri`, `hijri_ar`, `marks`), and inside `marks` each marker is built by `observances_on`
+    with `name`, `ar` and `kind`. The page reaches for `st.days[0].date` to know what today is,
+    `st.days[0].times` to put the prayer rows in the drawer, and inside a day `x.date` and
+    `day.marks`; each mark is printed with its `kind` as the class, its `name` in Latin letters
+    and its `ar` in Arabic.
+
+    The day row carries two names the strip never reads - `hijri` and `hijri_ar` are printed from
+    the `today` block instead - so that half runs one way only, and the comment in `state` ("no
+    weekday of its own here ... a second weekday would be a name the page never reads") is the
+    same reasoning in the other direction. The marks run both ways: three names written, three
+    names read, and a rename on one end is a marker that prints its class and no words. Drop
+    `kind` and every observance wears the same styling, because `${esc(m.kind)}` is the only
+    thing that says which of the three rules to wear.
+
+    So the guard asks that everything the strip reaches for off a day is a name the panel puts
+    in one, and that the marks the strip draws and the marks `observances_on` builds use the same
+    three names.
+    """
+    import inspect as look
+
+    from muezzin import hijri as hijri_mod
+    from muezzin import page as page_mod
+
+    at = page_mod.PAGE.index("(day.marks||[]).map(m=>")
+    marks_drawn = set(re.findall(r"\bm\.([a-z_]\w*)", page_mod.PAGE[at:page_mod.PAGE.index(").join", at)]))
+    at = page_mod.PAGE.index("(st.days||[]).filter(x=>")
+    day_window = page_mod.PAGE[at:page_mod.PAGE.index(").join('');", at) + 11]
+    day_drawn = set(re.findall(r"\bx\.([a-z_]\w*)", day_window))
+    day_drawn |= set(re.findall(r"\bday\.([a-z_]\w*)", day_window))
+    day_drawn |= set(re.findall(r"st\.days\[0\]\.([a-z_]\w*)", page_mod.PAGE))
+    assert len(day_drawn) >= 3, (
+        f"the strip reaches for {sorted(day_drawn)} off a day, fewer names than it draws: the "
+        "day it is showing, the times it lists, and the marks it prints")
+    assert len(marks_drawn) >= 3, (
+        f"a mark is drawn from {sorted(marks_drawn)}, fewer names than the strip prints")
+
+    body = look.getsource(webmod.WebPanel.state)
+    at = body.index('row = {"date"')
+    day_built = set(re.findall(r'"([a-z_]+)":', body[at:body.index("row.update", at)]))
+    day_built |= set(re.findall(r'"([a-z_]+)":', look.getsource(hijri_mod.day_info)))
+    assert len(day_built) >= 5, f"a day answers with {sorted(day_built)}, which is not a day"
+
+    missing = day_drawn - day_built
+    assert not missing, (
+        f"the strip draws a day from {sorted(missing)} and the panel does not put those names in "
+        "one, so that part of the strip prints nothing")
+    marks_built = set(re.findall(r'"([a-z_]+)":', look.getsource(hijri_mod.observances_on)))
+    assert len(marks_built) >= 3, f"a mark is built from {sorted(marks_built)}, which is not a mark"
+    assert marks_drawn == marks_built, (
+        f"the strip draws a mark from {sorted(marks_drawn)} and observances_on builds one from "
+        f"{sorted(marks_built)}: {sorted(marks_drawn ^ marks_built)} is on one side only")
+
+
+def test_the_day_strip_guard_follows_a_name_moved_on_one_side():
+    """The self-proof for a guard that runs one way on days and both ways on the marks inside
+    them."""
+
+    def day_drift(day_drawn, day_built):
+        return bool(day_drawn - day_built)
+
+    def mark_drift(drawn, built):
+        return drawn != built
+
+    day = {"date", "times", "marks", "hijri", "hijri_ar"}
+    marks = {"name", "ar", "kind"}
+    assert not day_drift({"date", "times", "marks"}, day), "today's day row was refused"
+    assert day_drift({"date", "times", "weekday"}, day), (
+        "the strip reached for a name no day is built with")
+    assert not day_drift({"date", "times", "marks", "weekday"}, day | {"weekday"}), (
+        "the same name carried into the day has to read as fine")
+    assert not day_drift({"date", "times"}, day), (
+        "a name the day carries that the strip ignores is not drift")
+    assert not mark_drift(marks, set(marks)), "today's marks were refused"
+    assert mark_drift(marks, marks - {"kind"}), (
+        "the panel stopped answering with the class a mark wears")
+    assert not mark_drift(marks | {"label"}, marks | {"label"}), (
+        "the same rename carried into both ends has to read as fine")
