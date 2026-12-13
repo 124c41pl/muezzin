@@ -1859,6 +1859,23 @@ class WebPanel:
         except Exception:                            # discovery is never fatal
             log.info("no speaker scan, so nobody can say whether a target is a group")
 
+    def _scan_before_editing_if_cast(self, name: str):
+        """Settle, in advance, the network question a written level will ask.
+
+        Whether an output's target is a group decides what the level being written
+        reaches, and the answer can cost a speaker scan. A scan is a broadcast, so it
+        happens before the profile is locked: nobody else's edit waits on it. The loaded
+        profile is only read here, never written - the write comes afterwards, out of the
+        profile text the lock hands back.
+
+        The output the running daemon has under this name is handed back, because the
+        caller is about to ask the same output something else of it.
+        """
+        prior = next((o for o in self.runner.profile.outputs if o.name == name), None)
+        if prior is not None and prior.kind == "google_cast" and prior.target:
+            self.warm_cast_scan()
+        return prior
+
     def _asked_twice(self, target: str) -> str:
         """Why this Cast name would ask one speaker twice in one adhan, or "" when it would not.
 
@@ -2152,11 +2169,8 @@ class WebPanel:
             raise ValueError("which output?")
         level = _asked_level(payload.get("volume"))
         # Whether this output's target is a group is a question about the network, and the
-        # answer can cost a scan, so it is asked before the profile is locked: nobody else's
-        # edit waits on a broadcast. The loaded profile is only read here, never written.
-        prior = next((o for o in self.runner.profile.outputs if o.name == name), None)
-        if prior is not None and prior.kind == "google_cast" and prior.target:
-            self.warm_cast_scan()
+        # answer can cost a scan, so it is asked before the profile is locked.
+        self._scan_before_editing_if_cast(name)
         with self._editing() as text:
             row = self._row_that_takes_a_level(text, name)
             asked_of = (yamledit.entry_scalar(row, "target") or "").strip()
@@ -2200,11 +2214,7 @@ class WebPanel:
         if not room:
             raise ValueError("which room? the name a speaker inside that group answers to")
         level = _asked_level(payload.get("volume"))
-        # The same bargain as above: a scan is a broadcast, so it happens before the
-        # profile is locked rather than while nobody else's edit can get through.
-        prior = next((o for o in self.runner.profile.outputs if o.name == name), None)
-        if prior is not None and prior.kind == "google_cast" and prior.target:
-            self.warm_cast_scan()
+        prior = self._scan_before_editing_if_cast(name)
         with self._editing() as text:
             row = self._row_that_takes_a_level(text, name)
             asked_of = (yamledit.entry_scalar(row, "target") or "").strip()
