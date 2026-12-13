@@ -4946,3 +4946,94 @@ def test_the_double_adjustment_guard_follows_the_refusal_being_reworded():
     assert verdict('refused - *"isha is adjusted in two places; keep the one you mean"* - so',
                    'f"{path}: {\', \'.join(clash)} is adjusted in two places; keep the one you '
                    'mean")'), "the manual and the loader reworded in one change has to pass"
+
+
+def _the_scan_button_the_manual_names():
+    """HOW-IT-WORKS.md:193 describes the speaker table by naming its button in bold: **look
+    again** scans with mDNS and shows speakers, groups and boxes.
+
+    Returns the words the manual prints as the button's label."""
+
+    text = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig").split())
+    named = re.search(r"\*\*([a-z ]+?)\*\* scans with mDNS", text)
+    return named.group(1) if named else None
+
+
+def _the_scan_button_the_page_draws():
+    """page.py:591 draws the button: `<button id="scan">look again</button>`.
+
+    Returns the label drawn on it."""
+
+    page = " ".join((REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig").split())
+    drawn = re.search(r'<button id="scan">([^<]+)</button>', page)
+    return drawn.group(1) if drawn else None
+
+
+def _the_scan_button_the_empty_table_asks_for():
+    """page.py:1184: when nothing has been scanned yet the table says `press look again to see what
+    is on the LAN`, which is the page telling a person the button's name in its own words.
+
+    Returns the words it asks the person to press."""
+
+    page = " ".join((REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig").split())
+    asked = re.search(r"press ([a-z ]+?) to see what is on the LAN", page)
+    return asked.group(1) if asked else None
+
+
+def test_the_scan_button_the_manual_names_is_the_one_the_page_draws_and_asks_for():
+    """Three places say what the speaker-scan button is called. docs/HOW-IT-WORKS.md:193 bolds it:
+    **look again** scans with mDNS and shows speakers, groups and boxes. page.py:591 draws it:
+    `<button id="scan">look again</button>`. And page.py:1184, the sentence the table shows before
+    anyone has pressed anything, spends its only chance at teaching the control by naming it:
+    `press look again to see what is on the LAN`.
+
+    Nothing compares them. No test in tests/ contains the words "look again" at all - test_web.py
+    drives that button by its id, which is exactly why a rename would go unnoticed: relabelling the
+    button to "rescan" left the manual bolding a button that is not there and the empty table
+    asking for a press that no longer exists, with the suite green.
+
+    So all three are compared as one string: the manual's bold label, the label on the button, and
+    the words the page asks you to press. A mismatch reads as whichever pair disagrees.
+
+    Nothing is frozen: the button can be relabelled in a commit that moves all three."""
+
+    named = _the_scan_button_the_manual_names()
+    drawn = _the_scan_button_the_page_draws()
+    asked = _the_scan_button_the_empty_table_asks_for()
+    assert named is not None, (
+        f"the page draws a scan button labelled {drawn!r} and the manual no longer names it bold")
+    assert drawn is not None, (
+        f"the manual bolds {named!r} and asks for {asked!r} while the page no longer draws a "
+        "scan button with a label to read")
+    assert asked is not None, (
+        f"the manual bolds {named!r} on a button labelled {drawn!r} and the empty table stopped "
+        "telling anyone what to press")
+    assert named == drawn, (
+        f"the manual calls the scan button {named!r} while the page draws it as {drawn!r}")
+    assert drawn == asked, (
+        f"the page draws the scan button as {drawn!r} while its empty table asks the person to "
+        f"press {asked!r}")
+
+
+def test_the_scan_button_guard_follows_the_button_being_relabelled():
+    """Pairing, not a frozen label: a relabelled button under a manual and an empty table that
+    still say the old name reads wrong, and all three moving together reads right. Built from
+    literal pieces so this file cannot match the sentences it quotes."""
+
+    def verdict(manual, button, empty):
+        named = re.search(r"\*\*([a-z ]+?)\*\* scans with mDNS", manual)
+        drawn = re.search(r'<button id="scan">([^<]+)</button>', button)
+        asked = re.search(r"press ([a-z ]+?) to see what is on the LAN", empty)
+        return bool(named and drawn and asked
+                    and named.group(1) == drawn.group(1) == asked.group(1))
+
+    today = ("**look again** scans with mDNS", "<button id=" + '"scan"' + ">look again</button>",
+             "press look again to see what is on the LAN")
+    assert verdict(*today), "the label as shipped was refused"
+    assert not verdict("**rescan** scans with mDNS", today[1], today[2]), \
+        "a manual renaming the button on its own reads wrong"
+    assert not verdict(today[0], "<button id=" + '"scan"' + ">rescan</button>", today[2]), \
+        "a relabelled button the manual and the empty table never heard of reads wrong"
+    assert verdict("**rescan** scans with mDNS", "<button id=" + '"scan"' + ">rescan</button>",
+                   "press rescan to see what is on the LAN"), \
+        "the button, the manual and the empty table renamed together has to pass"
