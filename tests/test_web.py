@@ -5563,6 +5563,48 @@ def test_the_url_word_guard_follows_a_word_the_page_renamed():
         "the same rename carried through both halves has to read as fine")
 
 
+def test_the_word_a_refusal_is_wrapped_in_is_the_word_the_page_unwraps():
+    """A refusal reaches the browser as a JSON body with a status, and the page prints the one
+    word it knows how to find: `j.error`, or `HTTP 500` if that word is not there. Rename it on
+    one side and nothing any test looks at changes - the tests read `reply["error"]` straight
+    off the panel, so every refusal keeps its sentence and every person on the page starts
+    reading a bare status code where the reason used to be."""
+    source = pathlib.Path(webmod.__file__).read_text(encoding="utf-8")
+    from muezzin.page import PAGE
+
+    # The panel wraps refusals in exactly one word, in both dispatchers and in `_fail`; the page
+    # unwraps exactly one word, in the shared `api()` and in the upload path that reads by hand.
+    wrapped = set(re.findall(r'self\._json\(\s*\{\s*"([a-z_]+)":', source))
+    assert wrapped, "no refusal body was read out of the panel, so this guard is pairing nothing"
+    unwrapped = set(re.findall(r"if\(!r\.ok\) throw new Error\(j\.([a-z_]+)\|\|", PAGE))
+    assert len(unwrapped) == 1, (
+        f"the page reaches into a refusal with {sorted(unwrapped)} - more than one word, or "
+        f"none, and this guard only means anything while there is one")
+    assert wrapped == unwrapped, (
+        f"the panel answers a refusal with {sorted(wrapped)} and the page reads it out of "
+        f"{sorted(unwrapped)}")
+
+
+def test_the_refusal_word_guard_follows_a_word_either_side_renamed():
+    """The pairing above is worth nothing if it cannot tell a rename on one side from a rename
+    carried through both, so it is exercised here on built-up pieces."""
+
+    def agrees(wrapped, unwrapped):
+        return bool(wrapped) and wrapped == unwrapped
+
+    reason = "err" + "or"
+    detail = "det" + "ail"
+    assert agrees({reason}, {reason}), "today's pairing was refused"
+    assert not agrees({detail}, {reason}), (
+        "the panel renamed the word it wraps a refusal in and the page kept reading the old one")
+    assert not agrees({reason}, {detail}), (
+        "the page renamed the word it unwraps and the panel kept sending the old one")
+    assert agrees({detail}, {detail}), (
+        "the same rename carried through both halves has to read as fine")
+    assert not agrees(set(), {reason}), (
+        "a guard that stopped reading the panel at all reads as matched")
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
