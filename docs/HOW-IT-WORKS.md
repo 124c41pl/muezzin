@@ -454,7 +454,8 @@ Things the engine gets right that a naive implementation does not:
 
   One name in both places is refused rather than guessed at — *"isha is adjusted
   twice, once under method: and once at the top level; keep the one you mean"* —
-  and so is a name that is not a prayer time, or a value that is not whole minutes.
+  and so is a name outside the six that can be nudged at all: `fajr`, `sunrise`,
+  `dhuhr`, `asr`, `maghrib`, `isha`, and so is a value that is not whole minutes.
   Silently ignoring an adjustment is the failure mode to avoid here: a timetable
   that quietly drops your five minutes looks exactly like a timetable you checked.
 
