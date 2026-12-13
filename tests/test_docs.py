@@ -3692,3 +3692,125 @@ def test_the_sound_guard_follows_a_player_being_swapped():
     assert verdict({"Windows": "winmm", "macOS": "af" + "convert"}, moved, True, False, "False",
                    ["Cast" + "Backend"], True, True) == [], \
         "the player renamed in the code and in the sentence in one edit has to pass"
+
+
+def _the_stop_paragraph_the_readme_writes(readme: str):
+    """The paragraph at README.md:314-321 about the test/stop pair. Returns how many seconds
+    it says a stop press rests the row for, how many extra looks it says the page takes, how
+    often the page refreshes as a whole, and whether it credits the daemon with saying which
+    row is held. None for a claim the paragraph no longer makes."""
+
+    start = readme.find("The **test** button on an output's row")
+    assert start >= 0, ("the README no longer carries the paragraph about the test button and "
+                        "the stop beside it")
+    body = " ".join(readme[start:].split("\n\n")[0].split())
+
+    words = {"a": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+             "eight": 8, "nine": 9, "ten": 10, "twice": 2, "thrice": 3}
+    breath = re.search(r"a (\w+)-second breath", body)
+    rest_seconds = None
+    if breath:
+        rest_seconds = (words[breath.group(1)] if breath.group(1) in words
+                        else int(breath.group(1)) if breath.group(1).isdigit() else None)
+    looks = re.search(r"the page looks again (\w+) inside", body)
+    again = words.get(looks.group(1)) if looks else None
+    refresh = re.search(r"waiting for? its? (\w+) refresh", body)
+    refresh_minutes = words.get(refresh.group(1)) if refresh else None
+    return rest_seconds, again, refresh_minutes, "daemon says which row" in body
+
+
+def _the_breath_and_the_looks_the_page_keeps():
+    """The same three timings read out of page.py's own script: the rest timer a stop press
+    sets, how many extra looks that press queues, how long between the page's own refreshes,
+    and whether one function answers which row the daemon is holding."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
+    rest = re.search(r"const REST_MS=(\d+);", page)
+    interval = re.search(r"setInterval\(\(\)=>load\(\)\.catch\(\(\)=>\{\}\),(\d+)\)", page)
+    stop = re.search(r"querySelectorAll\('\[data-stop\]'\).*?(?=querySelectorAll\('\.rename'\))",
+                     page, re.S)
+    looks = re.findall(r"setTimeout\(\(\)=>load\(\)\.catch\(\(\)=>\{\}\),(\d+)\)",
+                       stop.group(0)) if stop else []
+    busy = bool(re.search(r"function is_busy\(name\)\{ return name===st\.testing", page))
+    return ((int(rest.group(1)) if rest else None), len(looks), [int(ms) for ms in looks],
+            (int(interval.group(1)) if interval else None), busy)
+
+
+def test_what_the_readme_says_a_stop_press_does_is_what_the_page_does():
+    """README.md:314-321 tells a reader why the two buttons on an output row behave the way
+    they do: "The stop is there because the daemon says which row it is holding. That same
+    word keeps the row's **test** button out of reach until the rooms have really let go, and
+    a stop press adds a five-second breath on top of that, so the next press cannot turn into
+    a fresh recitation over the house. A receiver takes a few seconds longer than the ask to
+    fall silent, so the page looks again twice inside that stretch instead of waiting for its
+    minute refresh to notice."
+
+    Measured on 2026-12-13 all four claims hold, and each one is a number in the page's own
+    script: `const REST_MS=5000`, two `setTimeout(()=>load()...)` calls inside the stop
+    handler, `setInterval(...,60000)`, and `is_busy` reading `st.testing`. test_web.py pins
+    those constants against the behaviour they exist to give - a rest longer than the three or
+    four seconds of lookup, both looks under the minute - but nothing joined them to the
+    sentence a person reads before they press stop in front of a speaker.
+
+    Change REST_MS to 9000 and the README still explains a five-second breath; drop one of
+    the two re-looks and "looks again twice" is a promise the page stopped keeping; slow the
+    minute refresh and "waiting for its minute refresh" describes a wait that no longer
+    exists. Each of those leaves a reader guessing how long the house stays silent.
+
+    Nothing is frozen: both sides are read from the files, only the claims the paragraph
+    actually makes are checked, and a look may be added or moved as long as the sentence is
+    rewritten in the same change."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    said_rest, said_looks, said_minutes, credits_daemon = (
+        _the_stop_paragraph_the_readme_writes(readme))
+    rest_ms, extra_looks, look_ms, refresh_ms, busy_word = (
+        _the_breath_and_the_looks_the_page_keeps())
+
+    assert rest_ms is not None and refresh_ms is not None and extra_looks, (
+        "this test stopped reading the page's own timings")
+    if said_rest is not None:
+        assert rest_ms == said_rest * 1000, (
+            f"the README explains a {said_rest}-second breath after a stop press while the "
+            f"page rests the row for {rest_ms / 1000:g} seconds")
+    if said_looks is not None:
+        assert extra_looks == said_looks, (
+            f"the README says the page looks again {said_looks} times after a stop while the "
+            f"press queues {extra_looks} extra looks at {look_ms}")
+    if said_minutes is not None:
+        assert refresh_ms == said_minutes * 60000, (
+            f"the README sends a reader to waiting for its {said_minutes}-minute refresh while "
+            f"the page asks the daemon every {refresh_ms / 1000:g} seconds")
+    if credits_daemon:
+        assert busy_word, (
+            "the README says the daemon's own word keeps the test button out of reach while "
+            "the page no longer asks the daemon which row it is holding")
+
+
+def test_the_stop_paragraph_guard_follows_a_breath_being_retimer():
+    """Pairing, not a frozen constant: a longer breath reads wrong while the sentence still
+    explains the short one and right when the sentence says the longer one. Built from
+    literal pieces so this file cannot match its own patterns."""
+
+    def verdict(said_rest, said_looks, said_minutes, credits, rest_ms, looks, refresh_ms,
+                busy):
+        wrong = []
+        if said_rest is not None and rest_ms != said_rest * 1000:
+            wrong.append("breath")
+        if said_looks is not None and looks != said_looks:
+            wrong.append("looks")
+        if said_minutes is not None and refresh_ms != said_minutes * 60000:
+            wrong.append("refresh")
+        if credits and not busy:
+            wrong.append("daemon")
+        return wrong
+
+    assert verdict(5, 2, 1, True, 5000, 2, 60_000, True) == [], \
+        "the paragraph and the page as shipped were refused"
+    assert verdict(5, 2, 1, True, 9000, 2, 60_000, True) == ["breath"], \
+        "a longer breath in the page while the sentence still explains five seconds has to " \
+        "read wrong"
+    assert verdict(5, 2, 1, True, 5000, 1, 60_000, True) == ["looks"], \
+        "one of the two extra looks dropped while the sentence promises both has to read wrong"
+    assert verdict(9, 3, 1, True, 9000, 3, 60_000, True) == [], \
+        "the breath retimed and the sentence rewritten in one edit has to pass"
