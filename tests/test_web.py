@@ -6348,3 +6348,67 @@ def test_the_output_row_guard_follows_a_name_the_panel_renamed():
         "the same rename carried into the card has to read as fine")
     assert not disagrees({volume}, {volume, known}), (
         "a name the row carries and the card has no use for is not drift")
+
+
+def test_the_next_calls_row_the_page_draws_and_the_row_the_panel_builds_are_the_same_row():
+    """The timetable card is the panel's own list of the next calls, kept whole and shown one day
+    at a time: the panel builds each row in `state` with `when`, `date`, `name`, `at`,
+    `offset_min`, `targets`, `media` and `random`, and the card reads those same eight - `date`
+    to file a call under a day, `when` for the clock column and the day strip, `name`, `at` and
+    `targets` for the line, `offset_min` and `media` and `random` for what it will play.
+
+    This is the one row on the page where the two ends use exactly the same names, and it is the
+    row a person reads most, so both directions are worth pricing. A name the panel stops
+    writing is a blank cell: drop `targets` and the line stops saying which speaker the call
+    goes to, and nothing anywhere says so. A name the panel starts writing that the card never
+    reads is the other half of the same drift - the reason the code says "no weekday of its own
+    here" is exactly this, that a second weekday in the row would be a name nothing reads, and
+    nothing now would notice one arriving.
+
+    So the guard reads the names off the two places the page walks that list, reads the keys of
+    the row the panel appends, and asks that the two sets are the same set.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    drawn = set()
+    for opener, closer in (("st.upcoming.forEach(e=>{", "});"),
+                           ("$('#upcoming').innerHTML=shown.map(e=>", "`).join")):
+        at = page_mod.PAGE.index(opener)
+        window = page_mod.PAGE[at:page_mod.PAGE.index(closer, at)]
+        drawn |= set(re.findall(r"\be\.([a-z_]\w*)", window))
+    assert len(drawn) >= 6, (
+        f"the card only reaches for {sorted(drawn)} off a call, which is fewer names than the "
+        "line draws: a day, a clock, a name, what it plays and who it reaches")
+
+    body = look.getsource(webmod.WebPanel.state)
+    at = body.index("next_events.append({")
+    end = body.index("})", at)
+    built = set(re.findall(r'"([a-z_]+)":', body[at:end]))
+    assert len(built) >= 6, (
+        f"the panel builds a call from {sorted(built)}, which is not the row this card reads")
+
+    assert drawn == built, (
+        f"the card draws a call from {sorted(drawn)} and the panel builds it from "
+        f"{sorted(built)}: {sorted(drawn ^ built)} is on one side only, so that cell either "
+        "prints nothing or is written for nobody")
+
+
+def test_the_next_calls_guard_follows_a_name_moved_on_one_side():
+    """The self-proof in both directions, because this guard runs in both: a name carried onto
+    both sides reads as fine, and a name arriving or vanishing on one side is the drift."""
+
+    def disagrees(drawn, built):
+        return drawn != built
+
+    today = {"when", "date", "name", "at", "offset_min", "targets", "media", "random"}
+    assert not disagrees(today, set(today)), "today's row was refused"
+    assert disagrees(today, today - {"targets"}), (
+        "the panel stopped answering with a name the card draws")
+    assert disagrees(today | {"weekday"}, today), (
+        "the panel wrote a name into the row that nothing on the page reads")
+    assert not disagrees(today | {"weekday"}, today | {"weekday"}), (
+        "the same name taken up by the card has to read as fine")
+    assert not disagrees(today - {"media"}, today - {"media"}), (
+        "a name dropped from both the row and the card has to read as fine")
