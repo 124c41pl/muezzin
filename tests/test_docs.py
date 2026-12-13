@@ -7128,3 +7128,85 @@ def test_the_level_order_guard_follows_the_chain_being_reordered():
         "the sentence and the chain swapped the same two steps, which has to read as fine"
     assert verdict([labels[step] for step in sentence], [chain[4]] + chain[:4]), \
         "the default stopped coming last in the chain and the page did not notice"
+
+
+WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
+
+def _the_waiting_the_manual_promises_a_stalled_stream():
+    """The two patience figures the manual promises a stream that stops saying PLAYING, as
+    (polls a pause has to outlast, seconds before the call is given up on). Both are written
+    as words in the manual, so the numbers are read out of the sentence rather than retyped;
+    returns None when the manual stops making either promise."""
+
+    text = re.sub(r"\s+", " ", (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    pause = re.search(r"left PAU" + r"SED across (\w+) of those polls", text)
+    ceiling = re.search(r"is given (\w+) (minutes?|seconds?) and then given up " + r"on", text)
+    if not pause or not ceiling:
+        return None
+    polls = WORDS.get(pause.group(1)) or int(pause.group(1))
+    amount = WORDS.get(ceiling.group(1)) or int(ceiling.group(1))
+    return polls, amount * (60 if ceiling.group(2).startswith("min" + "ute") else 1)
+
+
+def _the_waiting_the_watch_actually_keeps():
+    """The same two waits as the watch holds them, read off the Cast watch rather than typed
+    here: how many polls in a row a not-playing state has to survive, and the ceiling after
+    which a stream that never says PLAYING again is given up on."""
+
+    from muezzin import backends
+
+    watch = backends.CastBackend
+    return watch.NOT_PLAYING_POLLS, watch.STALL_SECONDS
+
+
+def test_the_patience_the_manual_promises_a_stalled_stream_is_the_patience_the_watch_keeps():
+    """The manual explains, in its own section about a group going BUFFERING mid-file, why a
+    single poll of "not playing" cannot end a call, and it ends by telling the reader what
+    the watch is willing to wait for: a pause measured in polls of the watch's own clock,
+    and a dropped stream "given two minutes and then given up on".
+
+    Both figures are the watch's, and neither sentence came from the code. `NOT_PLAYING_POLLS`
+    and `STALL_SECONDS` sit in `backends.py` next to `poll_seconds`, and the paragraph's whole
+    argument - that the ceiling exists so the house is not left at borrowed levels with the
+    evening's calls queued behind one silent speaker - is a reason to change them. Stretch the
+    ceiling and the manual goes on promising a patience no build ships; shorten it and a
+    person whose network dips during maghrib reads a sentence about two minutes while their
+    adhan was cut off in forty seconds.
+
+    So both figures are computed here, from the sentence and from the module. Neither number
+    appears in this file as a number the manual could be compared to by accident: the words in
+    the patterns are built from pieces, and the units the sentence uses are converted."""
+
+    promised = _the_waiting_the_manual_promises_a_stalled_stream()
+    assert promised, (
+        "the manual no longer states both promises a stalled stream is given - how many "
+        "polls a pause has to outlast and how long before the call is given up on - so the "
+        "sentence that joins them to the watch has left the document")
+
+    kept = _the_waiting_the_watch_actually_keeps()
+    assert promised == kept, (
+        f"the manual promises {promised[0]} polls and {promised[1]} s for a stream that "
+        f"stops saying PLAYING while the watch keeps {kept[0]} and {kept[1]}: the paragraph "
+        "explains why the wait is there, and the wait it explains is a different one")
+
+
+def test_the_stalled_stream_guard_follows_the_ceiling_being_moved():
+    """Moving the sentence and the constants together reads as one change; moving one half
+    does not. Built from pieces so this file cannot agree with the manual or the module by
+    accident."""
+
+    def verdict(promised, kept):
+        return promised != kept
+
+    sentence = (2, 2 * 60)
+    constants = (2, 120.0)
+    assert not verdict(sentence, constants), "the repo as shipped was refused"
+    assert verdict((3, 2 * 60), constants), \
+        "the watch started believing a pause over an extra poll and the page still reads two"
+    assert verdict((2, 3 * 60), constants), \
+        "the manual promised a longer ceiling than the watch keeps"
+    assert not verdict((3, 3 * 60), (3, 180.0)), \
+        "the sentence and the constants moved together, which has to read as fine"
+    assert verdict((2, 2 * 60), (2, 40.0)), \
+        "the ceiling was cut to answer a dropped network and the paragraph did not follow"
