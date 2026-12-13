@@ -4751,3 +4751,97 @@ def test_the_http_version_guard_follows_a_handler_being_moved_to_one_dot_one():
         "a document rewritten to 1.1 over a handler still on 1.0 has to read wrong"
     assert verdict("1.1", "1.1", "1.1"), \
         "the handler moved to 1.1 and both sentences following it in one change has to pass"
+
+
+READ_ONLY_WRITE_VERBS = ("profile", "recording", "test file")
+
+
+def _the_changes_the_read_only_flag_help_names():
+    """The help text of the daemon and web `--read-only` flag in cli.py, reduced to the write
+    operations it says the flag stops."""
+
+    source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8-sig")
+    flag = re.search(r'add_argument\("--read-only".*?(?=p\.add_argument\("--allow-host")',
+                     source, re.S)
+    if not flag:
+        return None
+    return _the_writes_named(flag.group(0))
+
+
+def _the_writes_named(text):
+    """The write operations a sentence names. Adjacent string literals are joined first, because
+    a message wrapped as `"play test "` / `"files"` says one thing and reads as two halves."""
+
+    joined = re.sub(r'"\s+"', "", text)
+    joined = " ".join(joined.split()).replace("recordings", "recording").replace("files", "file")
+    return {verb for verb in READ_ONLY_WRITE_VERBS if verb in joined}
+
+
+def _the_changes_the_read_only_refusal_names():
+    """The panel's own 403 answer to a write when it is read-only, reduced the same way."""
+
+    source = (REPO / "src" / "muezzin" / "web.py").read_text(encoding="utf-8-sig")
+    refusal = re.search(r'this panel is read-only; restart without --read-only (.*?)"\}, 403',
+                        source, re.S)
+    if not refusal:
+        return None
+    return _the_writes_named(refusal.group(1))
+
+
+def test_the_changes_the_read_only_help_lists_are_the_ones_the_panel_refuses():
+    """cli.py:897-900 sells `--read-only` as stopping three things: "no saving the profile, no
+    adding recordings, no playing test files". web.py:2743-2745 is where a person meets the flag,
+    and it answers the same three: "restart without --read-only to change the profile, add
+    recordings or play test files".
+
+    cli.py:889-896 spells out, in a comment, that those two lists are meant to be the same words -
+    which is exactly the situation where a list goes stale, because the intent is written down and
+    nothing checks it. Dropping "test files" from the help text, or shortening the refusal to
+    "change the profile", left both sides passing: test_docker.py:1333 only asserts that
+    `--read-only` and `--allow-host` appear in `muezzin web --help` at all, and no test reads the
+    403 body's sentence.
+
+    So the two lists are compared as sets of write operations, in both directions: something the
+    help stops that the panel does not refuse, and something the panel refuses that the help never
+    mentioned, are the same mistake arriving from either end.
+
+    Nothing is frozen: a fourth kind of write can join both sentences in one commit, and one can
+    leave both."""
+
+    promised = _the_changes_the_read_only_flag_help_names()
+    refused = _the_changes_the_read_only_refusal_names()
+    assert promised is not None, (
+        f"the panel refuses {' '.join(sorted(refused or []))} and the flag's help no longer "
+        "lists what it stops")
+    assert refused is not None, (
+        f"the help text promises to stop {' '.join(sorted(promised or []))} and the panel no "
+        "longer answers a write with a sentence naming anything")
+    assert promised == refused, (
+        f"the --read-only help stops {' '.join(sorted(promised))} while the panel refuses "
+        f"{' '.join(sorted(refused))}: one of the two lists a write the other does not")
+
+
+def test_the_read_only_list_guard_follows_a_write_being_dropped():
+    """Pairing, not a frozen trio: a refusal narrowed under a help text that still promises three
+    reads wrong, and the help following the narrowing reads right. Built from literal pieces so
+    this file cannot match its own sentences."""
+
+    def verdict(help_text, refusal_text):
+        said = {verb for verb in READ_ONLY_WRITE_VERBS
+                if verb in help_text.replace("recordings", "recording")
+                .replace("files", "file")}
+        refused = {verb for verb in READ_ONLY_WRITE_VERBS
+                   if verb in refusal_text.replace("recordings", "recording")
+                   .replace("files", "file")}
+        return said == refused
+
+    shipped_help = "no saving the profile, no adding recordings, no playing test files"
+    shipped_refusal = "to change the profile, add recordings or play test files"
+    assert verdict(shipped_help, shipped_refusal), "the two lists as shipped were refused"
+    assert not verdict(shipped_help, "to change the profile, add recordings"), \
+        "a refusal that dropped test files under a help text promising them reads wrong"
+    assert not verdict("no saving the profile, no adding recordings", shipped_refusal), \
+        "help text that dropped test files while the panel still refuses them reads wrong"
+    assert verdict("no saving the profile, no adding recordings",
+                   "to change the profile, add recordings"), \
+        "both lists shortened in one change has to pass"
