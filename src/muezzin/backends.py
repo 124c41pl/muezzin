@@ -253,6 +253,21 @@ _Held = namedtuple("_Held", "name cast original asked key owner")
 LEVEL_TOLERANCE = 0.01
 
 
+def _let_go(cast):
+    """Close a connection muezzin opened for a level and nothing else.
+
+    Each of these is a receiver thread for as long as it is open, so a room that was
+    only borrowed is let go of whether or not the level went back. Nothing is done
+    about a disconnect that fails: the thread is going away either way, and a speaker
+    that will not answer the door at this point has already been reported by the
+    person who asked for its level.
+    """
+    try:
+        cast.disconnect()
+    except Exception:
+        pass
+
+
 def _level_of(cast) -> Optional[float]:
     """What level this speaker is at, as of right now, or None if it will not say.
 
@@ -605,10 +620,7 @@ def keep_left_promises() -> None:
                         "there: %s", name, exc)
         finally:
             if cast is not None:
-                try:
-                    cast.disconnect()
-                except Exception:
-                    pass
+                _let_go(cast)
 
 
 class _Carrying:
@@ -949,7 +961,7 @@ class CastBackend(Backend):
                 log.warning("%s: %s answered nothing about itself within %d seconds, so its level is "
                             "left where the Google Home app put it", self.cfg.name, rec["name"],
                             int(self.MEMBER_SECONDS))
-                self._let_go(cast)
+                _let_go(cast)
                 return None
             original = _level_of(cast)
             key = _norm_id(rec.get("id")) or f"{rec.get('address')}:{rec.get('port')}"
@@ -987,7 +999,7 @@ class CastBackend(Backend):
                 # that another output owes on the same speaker.
                 LEVELS.unclaim(claimed, owner)
             if cast is not None:
-                self._let_go(cast)
+                _let_go(cast)
             return None
 
     def _borrow_group_level(self, cast, level, key, where) -> _Held:
@@ -1030,7 +1042,7 @@ class CastBackend(Backend):
     def _return_held(self, owed):
         for held in owed:
             self._return_one(held)
-            self._let_go(held.cast)
+            _let_go(held.cast)
 
     def _return_one(self, held):
         """Put one thing's level back, leaving its connection open for the caller.
@@ -1079,17 +1091,6 @@ class CastBackend(Backend):
             # call to this speaker inherits the number it should go back to rather than
             # reading muezzin's own borrowed level as where the speaker lived.
             log.warning("%s: %s would not take its level back: %s", self.cfg.name, held.name, exc)
-
-    def _let_go(self, cast):
-        """Close a connection muezzin opened for a level and nothing else.
-
-        Each of these is a receiver thread for as long as it is open, so a room that was
-        only borrowed is let go of whether or not the level went back.
-        """
-        try:
-            cast.disconnect()
-        except Exception:
-            pass
 
     def play(self, media, volume=None, members=None):
         import pychromecast
