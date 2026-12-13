@@ -5189,3 +5189,76 @@ def test_the_binding_prefix_guard_follows_the_address_being_changed():
         "a figure counted off something other than the difference reads wrong"
     assert verdict(6, "[::1]:" + "8080:8020", "8080:8020"), \
         "a shorter address, priced at its own length, has to pass"
+
+
+def _the_view_shape_the_manual_counts():
+    """HOW-IT-WORKS.md:347-349 and :369-375 describe a map view twice, in words: "A view of that
+    map is nine squares, three across and three down", and later "a view now has one number for
+    its shape, three across and three down". The queue the daemon keeps is sized by the same
+    figure - "the daemon holds the nine in a queue".
+
+    Returns (total, across, down) as written, or None when the manual stops counting a view in
+    words."""
+
+    text = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig").split())
+    counted = re.search(r"(\w+) squares, (\w+) across and (\w+) down", text)
+    if not counted:
+        return None
+    return tuple(_figure(word, "the manual's map view shape") for word in counted.groups())
+
+
+def _the_view_shape_the_page_draws():
+    """page.py:1295-1298 keeps one number for the shape of a view - `const MG=3;` - because the
+    grid, the mark on it and the arithmetic that turns a click back into degrees all read it.
+
+    Returns that number, or None when the page no longer keeps one number for the shape."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8")
+    drawn = re.search(r"const MG=(\d+);", page)
+    return int(drawn.group(1)) if drawn else None
+
+
+def test_the_view_the_manual_counts_is_the_view_the_page_draws():
+    """docs/HOW-IT-WORKS.md:347-349 says a view of the map is "nine squares, three across and
+    three down", and :369-375 says the same shape again as the reason one number holds the grid,
+    the mark and the click together.
+
+    The page half was checked - test_web.py:4675-4690 reads `const MG=3;` and asserts the grid,
+    the loops and the click arithmetic all use it. The prose half was not: wordnum listed
+    "three across", "three down", "nine in" and "nine are" as figures no test mentioned, so a
+    view resized to four squares - the change the section's own argument invites, since no rule
+    says how big a square ought to be - would leave the manual counting a map nobody gets.
+
+    So the manual's three figures are compared to MG: across and down have to be MG, and the
+    total has to be MG squared. Nothing is frozen: MG moves, and the prose moves with it."""
+
+    counted = _the_view_shape_the_manual_counts()
+    drawn = _the_view_shape_the_page_draws()
+    assert counted is not None, (
+        "the manual no longer counts a map view in squares across and down, and that count is "
+        "what this check keeps tied to the page")
+    assert drawn is not None, (
+        "the page no longer keeps one number for the shape of a view, which is the number the "
+        "manual's figures are supposed to be")
+    total, across, down = counted
+    assert across == drawn and down == drawn, (
+        f"the manual says a view is {across} across and {down} down while the page builds it "
+        f"{drawn} by {drawn}: the section explains a fault that came from two parts disagreeing "
+        "about the shape, and now the prose disagrees too")
+    assert total == drawn * drawn, (
+        f"the manual says a view is {total} squares while the page draws {drawn * drawn} of them")
+
+
+def test_the_view_shape_guard_follows_a_view_being_resized():
+    """Pairing, not a frozen 3x3: prose that still counts nine squares after the page moved to
+    four across reads wrong, and prose that moved with it reads right. Built from literal pieces
+    so this file cannot match the sentence it quotes."""
+
+    def verdict(total, across, down, drawn):
+        return across == drawn == down and total == drawn * drawn
+
+    assert verdict(9, 3, 3, 3), "the manual as shipped was refused"
+    assert not verdict(9, 3, 3, 4), "prose that kept counting while the page resized reads wrong"
+    assert not verdict(12, 3, 4, 3), "a total that is not across times down reads wrong"
+    assert not verdict(16, 4, 4, 3), "prose that resized while the page kept its number reads wrong"
+    assert verdict(16, 4, 4, 4), "a view resized in the page and counted in the manual passes"
