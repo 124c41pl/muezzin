@@ -4111,3 +4111,107 @@ def test_the_card_tour_guard_follows_a_card_being_added():
     told = shipped + ["Troubleshooting"]
     assert verdict(told, grew)[1] == [], \
         "the card added to the page and to the tour in one edit has to pass"
+
+
+def _the_card_bullet_the_readme_writes(readme: str, anchor: str) -> str:
+    """One bullet from the card tour at README.md:287-309, wrapped back onto one line."""
+
+    start = readme.find(anchor)
+    assert start >= 0, f"the README no longer has the card bullet starting {anchor}"
+    lines = readme[start:].split("\n")
+    body = [lines[0]]
+    for line in lines[1:]:
+        if line.startswith("* ") or not line.strip():
+            break
+        body.append(line)
+    return " ".join(" ".join(body).split())
+
+
+def _the_columns_the_page_gives_a_table(table_id: str):
+    """The `<th>` labels of one table on the page, in the order a reader reads them."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
+    row = re.search(r'<table id="' + table_id + r'"><thead><tr>(.*?)</tr>', page, re.S)
+    assert row, f"the page no longer builds the {table_id} table with a header row"
+    return [label.strip() for label in re.findall(r"<th>(.*?)</th>", row.group(1))]
+
+
+TOUR_PROMISES = {
+    ("outputstbl", "name"): r"a name you can type in",
+    ("outputstbl", "on"): r"an on/off switch",
+    ("outputstbl", "level"): r"a level slider",
+    ("soundtbl", "Friday"): r"a Friday column",
+    ("libtbl", "Random"): r"\*\*Random\*\* switch",
+    ("libtbl", "Event"): r"\*\*Event\*\* column",
+}
+
+
+def test_the_tour_describes_the_columns_the_tables_show():
+    """The three tour bullets at README.md:295-305 describe what a row of each table is for:
+    Outputs has "a name you can type in, an on/off switch, and a level slider"; Sound has "a
+    Friday column"; Recordings has "a **Random** switch for the drawing and an **Event** column
+    that puts it on an event".
+
+    Measured on 2026-12-13 those words sit on top of the actual header rows in page.py:
+    `<th>name</th><th>kind</th><th>target</th><th>on</th><th>level</th>` for outputs,
+    `<th>time</th><th></th><th>every day</th><th>Friday</th>` for the sound card, and
+    `<th>name</th><th>size</th><th>Random</th><th>Event</th><th>delete</th>` for the library.
+    test_web.py:3560 pins the library header row word for word and :1802 the stop controls, so
+    the tables were right and the tour was free to drift: a column renamed to `enabled`, or a
+    Friday column dropped for a Friday row, left the README explaining controls nobody can see.
+
+    Both directions are checked. A column the tour promises and the table no longer shows is a
+    bullet about a control that is gone; a column the table shows that the tour was supposed to
+    explain and does not is a control nobody is told about. Columns like `kind`, `target`,
+    `size` and the blank action column are deliberately outside the pairing - the tour does not
+    undertake to describe them.
+
+    Nothing is frozen: the headers and the sentence are both read from the files, so renaming a
+    column passes as long as the bullet follows in the same change."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    anchors = {"outputstbl": "* **Outputs**", "soundtbl": "* **Sound**",
+               "libtbl": "* **Recordings**"}
+    columns = {table: _the_columns_the_page_gives_a_table(table) for table in anchors}
+    bullets = {table: _the_card_bullet_the_readme_writes(readme, anchor)
+               for table, anchor in anchors.items()}
+    shown, promised = [], []
+    for (table_id, column), pattern in TOUR_PROMISES.items():
+        if column in columns[table_id]:
+            shown.append(f"{table_id}:{column}")
+        if re.search(pattern, bullets[table_id]):
+            promised.append(f"{table_id}:{column}")
+    assert shown, "none of the three tables has a column this test knows the tour describes"
+    assert promised == shown, (
+        f"the tables show {shown} as columns the tour describes while the bullets spell out "
+        f"{promised}: {[c for c in shown if c not in promised]} is a control on the page the "
+        "tour never mentions and "
+        f"{[c for c in promised if c not in shown]} is a control the tour promises against a "
+        "column that is gone")
+
+
+def test_the_column_tour_guard_follows_a_column_being_renamed():
+    """Pairing, not a frozen header: a column renamed on the page without the bullet reads
+    wrong, and the bullet following the new name in one edit reads right. Built from literal
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(bullet, headers):
+        hints = {"name": "a name you can type in", "on": "an on/off switch",
+                 "level": "a level slider"}
+        shown = [c for c in headers if c in hints]
+        told = [c for c in hints if hints[c] in bullet]
+        return [c for c in shown if c not in told] + [c for c in told if c not in shown]
+
+    shipped = "one row per output, with a name you can type in, an on/off switch, and a "\
+        "level slider"
+    headers = ["name", "kind", "target", "on", "level"]
+    assert verdict(shipped, headers) == [], "the tour and the table as shipped were refused"
+    grew = ["name", "kind", "target", "on", "level", "loudness"]
+    assert verdict(shipped, grew) == [], "a column nobody promised should not be refused"
+    renamed = ["name", "kind", "target", "on", "loudness"]
+    assert verdict(shipped, renamed) == ["level"], \
+        "a column renamed on the page while the bullet still says level has to read wrong"
+    followed = "one row per output, with a name you can type in, an on/off switch, and a "\
+        "loudness slider"
+    assert verdict(followed, renamed) == [], \
+        "the column renamed and the bullet following it in one edit has to pass"
