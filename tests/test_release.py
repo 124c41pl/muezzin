@@ -3734,3 +3734,92 @@ def test_the_readme_firewall_guard_follows_the_rules_being_renamed():
                     'add rule name=""muezzin media"" profile=any']) == ["profile"], \
         "a rule narrowed to one profile under a page still promising any profile has to " \
         "read wrong"
+
+
+def _the_figure_the_pyproject_prices():
+    """pyproject.toml:80-84 justifies writing the rule set out by naming what the default set
+    would add: "ruff 0.17.6's own set reports 246 further findings here".
+
+    Returns (the ruff version named, the number of findings it claims), or None when the comment
+    no longer states both."""
+
+    text = (HERE / "pyproject.toml").read_text(encoding="utf-8-sig")
+    claim = re.search(r"ruff (\d+\.\d+\.\d+)'s own set reports (\d+) further findings", text)
+    if not claim:
+        return None
+    return claim.group(1), int(claim.group(2))
+
+
+def _what_the_default_set_reports():
+    """The same two facts measured: the ruff this environment runs, and what it reports over the
+    repository when pyproject.toml is ignored (`--isolated`), which is its own default set.
+
+    Returns (version, number of findings), or None if ruff is not installed here."""
+
+    import subprocess
+    import sys
+
+    version = subprocess.run([sys.executable, "-m", "ruff", "--version"], cwd=HERE,
+                             capture_output=True, text=True, check=False)
+    if version.returncode != 0:
+        return None
+    report = subprocess.run([sys.executable, "-m", "ruff", "check", "--isolated",
+                            "--statistics"], cwd=HERE, capture_output=True,
+                            text=True, check=False)
+    named = re.search(r"ruff (\d+\.\d+\.\d+)", version.stdout or "")
+    counted = re.search(r"Found (\d+) errors", report.stdout or "")
+    if not named or not counted:
+        return None
+    return named.group(1), int(counted.group(1))
+
+
+def test_the_default_set_the_pyproject_prices_is_the_one_ruff_reports():
+    """pyproject.toml:73-85 turns its back on ruff's default rule set, and the argument is a
+    number: "ruff 0.17.6's own set reports 246 further findings here", followed by "a job that
+    reports 246 things nobody intends to fix reports nothing at all".
+
+    That number is why a contributor accepts a four-family rule set instead of asking for the
+    defaults. It was written down once and nothing measured it again, so the claim drifted: the
+    repository has grown, and the 141 findings in the comment until now - attributed to an
+    unnamed 0.17 - is not what the default set reports over this tree.
+
+    So the figure and the version it is attributed to are compared with what the ruff in this
+    environment actually reports over the repository with `--isolated`. The guard is a pairing,
+    not a freeze: a rule set widened, a ruff upgraded, or a few dozen lines of code added all
+    move the number, and the comment has to be moved with them in the same change."""
+
+    priced = _the_figure_the_pyproject_prices()
+    assert priced is not None, (
+        "the comment no longer states a ruff version and the findings its default set "
+        "reports, and those two figures are what this check measures")
+    reported = _what_the_default_set_reports()
+    assert reported is not None, (
+        "ruff is not runnable here, and the number in pyproject.toml is a claim about ruff")
+    named, claimed = priced
+    installed, found = reported
+    assert named == installed, (
+        f"pyproject.toml prices the default set of ruff {named} while this environment runs "
+        f"{installed}: the figure below that version is nobody's measurement")
+    assert claimed == found, (
+        f"pyproject.toml says ruff's own set reports {claimed} further findings here and it "
+        f"reports {found}: the number is the whole argument for the four families above, and a "
+        "stale one argues for nothing")
+
+
+def test_the_default_set_figure_guard_follows_an_upgraded_ruff():
+    """Pairing, not a frozen count: code that gains findings while the comment still states the
+    old number reads wrong, and so does a comment pricing a version nobody runs; a number
+    a version moved together with the code read right. Built from literal pieces so this file
+    cannot match the comment it quotes."""
+
+    def verdict(named, claimed, installed, found):
+        return named == installed and claimed == found
+
+    shipped = ("0.17" + ".6", 246, "0.17" + ".6", 246)
+    assert verdict(*shipped), "the file as shipped was refused"
+    assert not verdict("0.17" + ".6", 141, "0.17" + ".6", 246), \
+        "a figure that no longer matches what the default set reports reads wrong"
+    assert not verdict("0.16" + ".9", 246, "0.17" + ".6", 246), \
+        "a figure priced against a ruff nobody runs reads wrong"
+    assert verdict("0.18" + ".0", 246 + 12, "0.18" + ".0", 246 + 12), \
+        "an upgrade and a recount in one change have to pass"
