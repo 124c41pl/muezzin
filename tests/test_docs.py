@@ -5759,3 +5759,128 @@ def test_the_recordings_card_guard_follows_a_column_being_renamed():
     widened = verdict(labels + ["Reveal"], keys, with_reveal, bullets)
     assert not widened, \
         "a column added on the page and written into the manual together has to pass"
+
+
+def _the_servers_the_manual_says_open_on_every_address():
+    """What docs/HOW-IT-WORKS.md:1026-1035 promises about the listening servers.
+
+    Returns (the servers the manual lists as listening on 0.0.0.0, the number word it
+    counts the shared bind class with, and that class's name), or None if the manual no
+    longer makes that claim in those words."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    listed = re.search(r"The ([^.]{0,240}?) all listen on `0\.0\.0\.0`", text, re.DOTALL)
+    counted = re.search(
+        r"all (\w+) servers bind through one class of muezzin.s own, `([\w.]+)`", text,
+        re.DOTALL)
+    if not listed or not counted:
+        return None
+    words = [w.strip() for w in re.split(r", | and ", listed.group(1).replace("\n", " "))]
+    return words, counted.group(1), counted.group(2)
+
+
+def _the_servers_the_code_opens_on_every_address():
+    """Every place the program opens a listening server on all interfaces.
+
+    Returns a list of (module file name, the class it binds through) in file order."""
+
+    sites = []
+    for path in sorted((REPO / "src" / "muezzin").glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"(\w+)\(\(\"0\.0\.0\.0\", ", text):
+            sites.append((path.name, match.group(1)))
+    return sites
+
+
+# The manual names these servers by their job, not by their file: the panel server is the
+# web page's own, so it shows up as "the panel" rather than as web.py.
+_THE_JOB_EACH_SERVER_IS_CALLED = {"web.py": "panel", "media.py": "media", "box.py": "box",
+                                  "localplay.py": "local player"}
+
+
+def test_the_servers_the_manual_says_bind_as_one_class_are_the_ones_that_do():
+    """docs/HOW-IT-WORKS.md:1026-1035 says the panel, the media server and a box's own
+    server all listen on `0.0.0.0`, and that "all three servers bind through one class of
+    muezzin's own, `net.LANServer`", because the standard library's class pauses on
+    getfqdn() while it binds - 35.0 s on a Pi-shaped machine with no DNS entry.
+
+    The class exists and test_net.py keeps it from resolving names, but nothing tied the
+    manual's count and its list of servers to the code. A fourth server opened the same
+    way, or one of the three reverted to the standard library's class, leaves the manual
+    explaining a fix that no longer covers what the program runs, and nothing notices:
+    the standard binding still works, just slowly, so no other test cares.
+
+    So the manual's count, its list, the class it names and the bind sites in src/muezzin
+    have to agree, and each site has to be one the manual has a word for. A pairing, not
+    a ban: a server can move to another class or a new one can appear as long as the
+    manual's sentence and list move with it."""
+
+    manual = _the_servers_the_manual_says_open_on_every_address()
+    assert manual is not None, (
+        "HOW-IT-WORKS no longer lists the servers that listen on 0.0.0.0 and counts the "
+        "ones sharing a bind class, which is the claim this holds")
+    words, count_word, class_name = manual
+
+    spelled = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+    assert count_word in spelled, (
+        f"the manual counts its shared-bind servers with {count_word!r}, which this cannot "
+        f"turn into a number: {sorted(spelled)}")
+    assert len(words) == spelled[count_word], (
+        f"the manual says {count_word} servers share the bind class, and then lists "
+        f"{len(words)}: {words}")
+
+    sites = [site for site in _the_servers_the_code_opens_on_every_address()
+             if site[1] == class_name.split(".")[-1]]
+    assert sites, f"nothing in src/muezzin binds on 0.0.0.0 through {class_name} any more"
+    assert len(sites) == spelled[count_word], (
+        f"the manual says {count_word} servers bind through {class_name}, and the code "
+        f"opens {len(sites)} that way: {sites}")
+
+    unnamed = [name for name, _kind in sites
+               if _THE_JOB_EACH_SERVER_IS_CALLED.get(name) not in " ".join(words)]
+    assert not unnamed, (
+        f"the manual walks through {words}, and says nothing about {unnamed}, which binds "
+        f"through {class_name}")
+
+
+def test_the_shared_bind_guard_follows_a_server_being_moved():
+    """Pairing, not a frozen trio. Driven from literal pieces so it cannot match the
+    manual's own sentences by accident."""
+
+    def verdict(words, count_word, class_name, sites):
+        problems = []
+        number = {"two": 2, "three": 3, "four": 4, "five": 5}.get(count_word)
+        shared = [site for site in sites if site[1] == class_name]
+        if number is None:
+            problems.append(f"count word {count_word}")
+        else:
+            if len(words) != number:
+                problems.append(f"lists {len(words)} but counts {count_word}")
+            if len(shared) != number:
+                problems.append(f"counts {count_word} and the code opens {len(shared)}")
+        if not shared:
+            problems.append(f"nothing binds through {class_name}")
+        problems += [f"no word for {name}" for name, kind in shared
+                     if _THE_JOB_EACH_SERVER_IS_CALLED.get(name, name) not in " ".join(words)]
+        return problems
+
+    listed = ["panel", "the media server", "a box's own server"]
+    trio = [("box.py", "LAN" + "Server"), ("media.py", "LAN" + "Server"),
+            ("web.py", "LAN" + "Server")]
+    off = ("web.py", "HTTP" + "Server")
+    today = verdict(listed, "three", "LAN" + "Server", trio)
+    assert not today, f"the repo as shipped was refused: {today}"
+    assert verdict(listed, "four", "LAN" + "Server", trio), \
+        "a count changed in the manual alone reads wrong"
+    assert verdict(listed, "three", "LAN" + "Server", [trio[0], trio[1], off]), \
+        "one server moved off the shared class alone reads wrong"
+    moved = verdict(["the media server", "a box's own server"], "two", "LAN" + "Server",
+                    [trio[0], trio[1], off])
+    assert not moved, "a server moved off and written out of the list together has to pass"
+    grown = verdict(listed + ["the local player"], "four", "LAN" + "Server",
+                    trio + [("localplay.py", "LAN" + "Server")])
+    assert not grown, \
+        "a fourth shared server written into the manual as it appears has to pass"
+    assert verdict(listed, "three", "LAN" + "Server",
+                   trio + [("localplay.py", "LAN" + "Server")]), \
+        "a shared server the manual never mentions reads wrong"
