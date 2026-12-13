@@ -3036,3 +3036,100 @@ def test_the_height_box_guard_follows_a_box_the_page_added():
         "the same box with the paragraph reworded is a change, and it has to pass"
     assert verdict(False, shipped, ["lat" + "itude", "time" + "zone"]) == ["silence"], \
         "the sentence dropped while nothing grew a box leaves the height undocumented"
+
+
+def _the_crosscheck_tables(source: str):
+    """What tests/crosscheck.py actually runs, read off its three case tables.
+
+    Returns (oracle_count, oracle_western, invariant_places, published_places)."""
+
+    def body(name):
+        made = re.search(rf"(?ms)^{name} = \[.*?^\]", source)
+        assert made, f"tests/crosscheck.py holds no readable {name} table"
+        return made.group(0)
+
+    oracle = re.findall(r'^\s*\("[^"]+",\s*[-\d.]+,\s*([-\d.]+),', body("ORACLE_CASES"), re.M)
+    assert oracle, "the oracle table in tests/crosscheck.py lists no rows"
+    invariants = re.findall(r'^\s*\("([^"]+)",', body("INVARIANT_CASES"), re.M)
+    published = re.findall(r'"name": "([^"]+)"', body("PUBLISHED_CASES"))
+    assert invariants and published, "the invariant or published table in crosscheck is empty"
+    return len(oracle), all(float(lng) < 0 for lng in oracle), invariants, published
+
+
+def _the_crosscheck_coverage_the_page_describes(page: str):
+    """The (count, places, published cities) HOW-IT-WORKS.md spells for the same three tiers."""
+
+    made = re.search(r"over (\w+) method / asr-shadow / date", page)
+    assert made, "HOW-IT-WORKS.md no longer says how many oracle combinations it runs"
+    spots = re.search(r"\*\*Invariants\*\*, checked at ([^.]+?) in both solstices", page)
+    assert spots, "HOW-IT-WORKS.md no longer names the sites the invariant checks run at"
+    cities = re.search(r"api\.aladhan\.com`? \(([^)]+)\)", page)
+    assert cities, "HOW-IT-WORKS.md no longer names the published timetables it compares to"
+    return made.group(1), spots.group(1), cities.group(1)
+
+
+def test_the_crosscheck_page_describes_the_cases_crosscheck_runs():
+    """HOW-IT-WORKS.md:1287-1299 is the only description of what `python
+    tests/crosscheck.py` covers, and it counts: "over four method / asr-shadow /
+    date combinations", "The oracle runs at western longitudes only", "checked at
+    Tehran, Qom, Makkah and Reykjavik", and "(NYC/ISNA, London/Egyptian, Qom/Tehran
+    institute)". tests/crosscheck.py decides all of that: ORACLE_CASES has the rows,
+    INVARIANT_CASES the sites, PUBLISHED_CASES the timetables.
+
+    Add a fifth oracle row - a third date, an eastern site once the upstream bug is
+    fixed - and the page still says four, which is exactly the claim someone cites
+    when asking how much of this calculation is independently checked. Drop Tehran
+    from the invariant table and the page keeps promising a site nobody checks. The
+    other direction matters too: the "western longitudes only" sentence is a
+    standing reason the eastern hemisphere is checked by invariants, and it stops
+    being true the moment a positive longitude joins ORACLE_CASES."""
+
+    count, western, places, cities = _the_crosscheck_tables(
+        (REPO / "tests" / "crosscheck.py").read_text(encoding="utf-8"))
+    page = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    spelled, named, promised = _the_crosscheck_coverage_the_page_describes(page)
+
+    words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+             "eight": 8, "nine": 9, "ten": 10}
+    assert spelled in words, f"HOW-IT-WORKS.md counts its oracle cases as {spelled!r}"
+    assert words[spelled] == count, (
+        f"the page says the oracle runs {spelled} combinations and crosscheck.py runs {count}")
+    assert western == ("western longitudes only" in page), (
+        "the page promises the oracle stays at western longitudes, and crosscheck.py's "
+        f"oracle rows sit at longitudes that are {'all western' if western else 'not'}")
+    missing = [spot for spot in ("Tehran", "Qom", "Makkah", "Reykjavik") if spot not in named]
+    unlisted = [row for row in places
+                if not any(spot in row for spot in ("Tehran", "Qom", "Makkah", "Reykjavik"))]
+    assert not missing and not unlisted, (
+        f"the invariant sites and the page part ways: page only {missing}, checked only {unlisted}")
+    for city in ("NYC", "London", "Qom"):
+        assert city in promised, f"the page no longer names the {city} timetable it compares to"
+        assert any(city in row for row in cities), (
+            f"crosscheck.py compares to no {city} timetable while the page still names one")
+
+
+def test_the_crosscheck_coverage_guard_follows_a_row_added_to_the_oracle():
+    """Pairing, not a frozen count: an oracle row added while the page still says four
+    reads wrong, and the page counting five with it reads as one change. Built from
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(spelled, count, western, rows, page_claims_west):
+        words = {"three": 3, "four": 4, "five": 5}
+        problems = []
+        if words[spelled] != count:
+            problems.append("count")
+        if page_claims_west != western:
+            problems.append("hemisphere")
+        if any("Dubai" in row for row in rows) and "Dubai" not in "Tehran, Qom, Makkah":
+            problems.append("site")
+        return problems
+
+    assert verdict("four", 4, True, ["Tehran", "Qom", "Makkah", "Reykjavik"], True) == [], \
+        "the page and the tables as shipped were refused"
+    assert verdict("fiv" + "e", 4, True, ["Tehran", "Qom", "Makkah", "Reykjavik"], True) == ["count"], \
+        "the page counting a row that was never added read as a real coverage claim"
+    assert verdict("fiv" + "e", 5, True, ["Tehran", "Qom", "Makkah", "Reykjavik"], True) == [], \
+        "a fifth oracle row with the page counting it is a change, and it has to pass"
+    assert verdict("four", 5, False, ["Tehran", "Qom", "Makkah", "Reykjavik"], True) == [
+        "count", "hemisphere"], (
+        "an eastern oracle row while the page still says western-only has to read wrong")
