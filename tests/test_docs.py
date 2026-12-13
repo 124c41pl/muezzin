@@ -867,7 +867,7 @@ def test_the_lead_pairing_moves_with_the_default_it_is_paired_to():
 # The comment above a Cast output's `lead_seconds` spends the head start: one figure for
 # the browse that finds the speaker's name, and a range for the hand-off that follows it.
 # Measured out of the code on 2026-12-11, the browse figure is `FIRST_LOOK_SECONDS`
-# (backends.py:1695), the time `find_cast` gives the first time it asks for one name, and
+# (backends.py:1711), the time `find_cast` gives the first time it asks for one name, and
 # no test or comment joined the two - the scan guard above misses this sentence because it
 # looks for a figure attached to mDNS or to broadcasts, and this one is attached to a name.
 # The hand-off range is a measurement, not a wait the program holds, so there is no

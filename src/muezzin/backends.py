@@ -146,9 +146,7 @@ class PcSpeakersBackend(Backend):
     def play(self, media, volume=None, members=None):
         skipped = []
         for path in media:
-            if not path.exists():
-                log.warning("missing media %s", path)
-                skipped.append(path)
+            if _was_gone(path, skipped):
                 continue
             try:
                 localplay.play_file(path)
@@ -185,12 +183,10 @@ class FileBackend(Backend):
         import shutil
         skipped = []
         for path in media:
-            if not path.exists():
+            if _was_gone(path, skipped):
                 # Named like every other kind does, rather than letting shutil's
-                # FileNotFoundError climb out: the press that named this recording
-                # gets one honest sentence about it, not a stack trace about a copy.
-                log.warning("missing media %s", path)
-                skipped.append(path)
+                # FileNotFoundError climb out: the press that named this recording gets
+                # one honest sentence about it, not a stack trace about a copy.
                 continue
             shutil.copy2(path, out_dir / path.name)
             log.info("file backend %s: wrote %s", self.cfg.name, out_dir / path.name)
@@ -266,6 +262,21 @@ def _let_go(cast):
         cast.disconnect()
     except Exception:
         pass
+
+
+def _was_gone(path, skipped) -> bool:
+    """One recording the profile points at that is not on this disk.
+
+    Every backend answers it the same way and for the same reason: a file deleted after
+    the profile was written is one thing the call could not play, not an adhan that
+    failed, so the path is named in the log, put on the list the caller hands back as
+    skipped, and the loop moves on to the next recording.
+    """
+    if path.exists():
+        return False
+    log.warning("missing media %s", path)
+    skipped.append(path)
+    return True
 
 
 def _level_of(cast) -> Optional[float]:
@@ -1291,9 +1302,7 @@ class CastBackend(Backend):
                     # answer to that ask; the line at the end of the call is what puts it
                     # into words for the page that pressed the button.
                     break
-                if not path.exists():
-                    log.warning("missing media %s", path)
-                    skipped.append(path)
+                if _was_gone(path, skipped):
                     continue
                 # A single speaker is asked over the connection that carries its sound,
                 # and its level is the one the profile wrote for it, which is the level
@@ -1549,9 +1558,7 @@ class LanBoxBackend(Backend):
         base = f"http://{host}:{port}"
         skipped = []
         for path in media:
-            if not path.exists():
-                log.warning("missing media %s", path)
-                skipped.append(path)
+            if _was_gone(path, skipped):
                 continue
             if self.media_server is not None:
                 # Preferred: the box pulls the file, so a long recording costs nothing here.
