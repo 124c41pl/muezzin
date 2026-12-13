@@ -7205,4 +7205,67 @@ def test_the_handler_word_guard_follows_a_word_no_control_offers():
         "a word something sends that no handler reads is not drift")
 
 
+def test_every_query_word_the_panel_reaches_for_is_one_someone_asks():
+    """The reverse of the URL-word guard. That one stops the page asking with a word nothing
+    reads; this one stops the panel reaching for a word nothing asks. A spare name on a query is
+    harmless-looking and is not: `query.get("zoom") or [""]` answers the missing-input sentence
+    for a square the page asked for by another name, and it also quietly accepts a `zoom` the
+    page never sends, so a wrong ask gets an answer instead of a refusal and no test says which.
+    Last round found exactly this on the body side - a second name for the Hijri offset that
+    nothing sent and that answered anyway - and the query side had nothing watching it.
+
+    Words are counted as asked from the page's URL pieces or from a press test's own URL, because
+    several of these routes are pressed by tests alone."""
+    source = pathlib.Path(webmod.__file__).read_text(encoding="utf-8")
+    arms = dict(re.findall(
+        r'self\.path\s*(?:==|\.startswith\()\s*"(/api/[a-z/]+)"\)?:'
+        r'(.*?)(?=\n\s*elif self\.path|\n\s*else:)', source, re.DOTALL))
+    reads = {path: set(re.findall(r'(?:parse_qs\(urlparse\(self\.path\)\.query\)|query)'
+                                  r'\.get\("([a-z_]+)"', arm))
+             for path, arm in arms.items()}
+    reads = {path: words for path, words in reads.items() if words}
+    assert len(reads) >= 4, (
+        f"only {sorted(reads)} routes were read as reaching for a query word, so this guard is "
+        "pairing almost nothing")
+
+    from muezzin import page as page_mod
+
+    asked: dict = {}
+    for match in re.finditer(r"""['"](/api/[a-z/]+)\?""", page_mod.PAGE):
+        asked.setdefault(match.group(1), set()).update(
+            re.findall(r"[?&]([a-z_]{1,12})=",
+                       page_mod.PAGE[match.end() - 1 : match.end() + 120]))
+    for match in re.finditer(r'"(/api/[a-z_/]+)\?([a-z_]+)=', pathlib.Path(__file__).read_text(
+            encoding="utf-8")):
+        asked.setdefault(match.group(1), set()).add(match.group(2))
+    assert len(asked) >= 4, (
+        f"only {sorted(asked)} query-carrying path(s) were read out of the senders, so this "
+        "guard is pairing almost nothing")
+
+    spare = []
+    for path, words in sorted(reads.items()):
+        for word in sorted(words - asked.get(path, set())):
+            spare.append(f"{path}?{word}")
+    assert not spare, (
+        f"the panel reads {spare} out of a URL and nobody asks for it that way, so that route "
+        "answers for a query word nothing sends")
+
+
+def test_the_query_word_guard_follows_a_word_nobody_asks():
+    """The self-proof: today's words read as fine, a word the panel reaches for that no sender
+    puts on that URL is the drift, and a word carried at both ends is fine again."""
+
+    def spare(read, asked):
+        return bool(read - asked)
+
+    lat, lon = "lat", "lon"
+    assert not spare({lat, lon}, {lat, lon}), "today's query words were refused"
+    assert spare({lat, lon, "z"}, {lat, lon}), (
+        "the map route reached for a square word no URL carries")
+    assert not spare({lat, lon, "zoom"}, {lat, lon, "zoom"}), (
+        "the same word carried by a sender has to read as fine")
+    assert not spare({lat}, {lat, lon}), (
+        "a word something asks that no route reads is not drift")
+
+
 
