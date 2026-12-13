@@ -7021,3 +7021,110 @@ def test_the_container_profile_path_guard_follows_a_move_in_both_files():
         "a path moved in the image and in the documents together has to pass"
     assert verdict([both], both, "a page that never names the file"), \
         "a profile path no instruction mentions reads wrong"
+
+
+def _the_level_order_the_manual_spells_out():
+    """The order the manual says a room's level is settled in, as the five steps it names,
+    in the order it names them. Returns None when the manual no longer writes the list."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    listed = re.search(r"(?s)is settled in this\s+order:\s*(.*?)\.\s", text)
+    if not listed:
+        return None
+    steps = re.split(r",\s*then\s+", re.sub(r"\s+", " ", listed.group(1)))
+    return [step.strip() for step in steps if step.strip()]
+
+
+def _the_level_order_the_program_works_through():
+    """The same five steps as `backends.call_level` actually walks them, read out of the
+    source rather than retyped: the four numbers it tries, in order, and the default it
+    falls back to."""
+
+    import inspect
+
+    from muezzin import backends
+
+    source = inspect.getsource(backends.call_level)
+    chain = re.search(r"(?s)for level in \((.*?)\):", source)
+    if not chain:
+        return None
+    names = ["event_" + "members", "event_" + "volume",
+             "output_" + "members", "output_" + "volume"]
+    order = sorted((name for name in names if name in chain.group(1)),
+                   key=chain.group(1).index)
+    if "DEFAULT_" + "CAST_VOLUME" not in source.split("for level in", 1)[1]:
+        return None
+    return order + ["default"]
+
+
+def test_the_order_the_manual_gives_for_a_rooms_level_is_the_order_the_code_walks():
+    """A household with a group of rooms, a standing level per room and one prayer that
+    wants the whole house louder needs to know which number wins. The manual answers it as
+    a list of five steps, in order, and a person reorders their profile around that answer:
+    "so if I set the event's volume, the room lines under my output stop mattering for
+    tonight."
+
+    `backends.call_level` decides it, and the manual's list and the chain in that function
+    were written separately. Reorder one and the other keeps being true on the page: the
+    reader moves a `volume:` line, the kitchen stays at the level the standing line says,
+    and the profile they just edited is the only evidence of what they meant. The page even
+    names the function as the single place the decision lives, which is exactly the claim
+    this checks rather than repeats.
+
+    So the steps in the manual, in the order the manual lists them, have to be the steps
+    the function tries, in the order it tries them - including that the default comes
+    last. Neither side is quoted here: both are read out of their own file."""
+
+    written = _the_level_order_the_manual_spells_out()
+    assert written and len(written) == 5, (
+        f"the manual lists {len(written or [])} steps for how a level is settled, and the "
+        "chain it describes has five: this guard has stopped matching the sentence")
+
+    walked = _the_level_order_the_program_works_through()
+    assert walked and len(walked) == 5, (
+        f"call_level walks {walked}, which is not the four numbers and one default the "
+        "manual describes")
+
+    labels = [("event_" + "members", ("prayer", "line")),
+              ("event_" + "volume", ("prayer", "volume")),
+              ("output_" + "members", ("output", "line")),
+              ("output_" + "volume", ("output", "volume")),
+              ("defa" + "ult", ("default",))]
+
+    def classify(step):
+        lowered = step.lower()
+        hits = [name for name, words in labels if all(word in lowered for word in words)]
+        assert len(hits) == 1, f"{step!r} reads as {hits}, and this guard cannot place it"
+        return hits[0]
+
+    assert [classify(step) for step in written] == walked, (
+        f"the manual settles a level in the order {[classify(step) for step in written]} "
+        f"while call_level walks {walked}: a person reorders their profile around the "
+        "sentence and the speaker answers to the chain")
+
+
+def test_the_level_order_guard_follows_the_chain_being_reordered():
+    """Reordering the sentence and the chain together reads as one change; reordering one
+    half does not. Built from pieces so this file cannot agree with either file by
+    accident."""
+
+    def verdict(steps, walked):
+        return steps != walked
+
+    sentence = ["prayer" + " room line", "prayer" + " volume", "output" + " room line",
+                "output" + " volume", "the" + " default"]
+    chain = ["event" + "_members", "event" + "_volume", "output" + "_members",
+             "output" + "_volume", "default"]
+    labels = {"prayer room line": "event" + "_members", "prayer volume": "event" + "_volume",
+              "output room line": "output" + "_members", "output volume": "output" + "_volume",
+              "the default": "defa" + "ult"}
+    assert not verdict([labels[step] for step in sentence], chain), \
+        "the repo as shipped was refused"
+    turned = [sentence[0], sentence[2], sentence[1], sentence[3], sentence[4]]
+    assert verdict([labels[step] for step in turned], chain), \
+        "the manual swapped two steps and the chain stayed where it was"
+    moved_chain = [chain[0], chain[2], chain[1], chain[3], chain[4]]
+    assert not verdict([labels[step] for step in turned], moved_chain), \
+        "the sentence and the chain swapped the same two steps, which has to read as fine"
+    assert verdict([labels[step] for step in sentence], [chain[4]] + chain[:4]), \
+        "the default stopped coming last in the chain and the page did not notice"
