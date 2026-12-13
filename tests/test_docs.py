@@ -4284,3 +4284,89 @@ def test_the_map_and_yaml_guard_follows_the_map_being_dropped():
         "a page that draws a map the tour never mentions has to read wrong"
     assert verdict(False, False), \
         "the map dropped from the page and from the tour in one edit has to pass"
+
+
+def _the_levels_line_the_readme_describes() -> str:
+    """The bullet at README.md:554-558 about what a prayer's `levels:` row says, wrapped back
+    onto one line."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    start = readme.find("Each prayer's row carries a")
+    assert start >= 0, "the README no longer describes what a prayer's levels line says"
+    lines = readme[start:].split("\n")
+    body = [lines[0]]
+    for line in lines[1:]:
+        if line.startswith("  * ") or not line.strip():
+            break
+        body.append(line)
+    return " ".join(" ".join(body).split())
+
+
+def _the_summary_the_page_writes():
+    """page.py's lvSum: the most rooms it spells out by name, and the word it counts with past
+    that. Returns (spelled_out_limit, counting_phrase)."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
+    body = re.search(r"function lvSum\(ev\)\{(.*?)\n\}", page, re.S)
+    assert body, "the page no longer builds a summary of a prayer's levels"
+    limit = re.search(r"moved\.length\s*>\s*(\d+)", body.group(1))
+    counted = re.search(r"return moved\.length\s*\+\s*'([^']+)'", body.group(1))
+    assert limit and counted, "the page's levels summary no longer counts rooms past a limit"
+    return int(limit.group(1)), counted.group(1).strip()
+
+
+def test_the_readme_examples_fit_the_summary_the_page_writes():
+    """README.md:555-556 quotes the three shapes a prayer's `levels:` line takes: "`as usual`,
+    or `kitchen 60% tabby 35%` once some have been moved, or `4 rooms tuned` when there are too
+    many to spell out".
+
+    Those two examples are a threshold. Measured on 2026-12-13 page.py's lvSum spells out two
+    rooms and counts from three - `if(moved.length>2) return moved.length+' rooms tuned'` -
+    which is exactly why the README names two rooms and counts four. test_web.py:3209 asserts
+    the words "rooms tuned" appear in live HTML, so the wording was covered and the number was
+    not: raising the limit to three or four turns "`4 rooms tuned`" into an example of something
+    the page would have spelled out, and the README quietly starts lying about a row nobody has
+    four levels on.
+
+    Checked both ways: the README's spelled-out example must hold as many rooms as the page
+    spells, and its counted example must be a number the page would actually count.
+
+    Nothing is frozen: change the threshold in page.py and the README's examples can follow in
+    the same commit."""
+
+    bullet = _the_levels_line_the_readme_describes()
+    spelled_out, phrase = _the_summary_the_page_writes()
+    spelled_example = re.search(r"`((?:\S+ \d+%)(?: \S+ \d+%)*)`", bullet)
+    assert spelled_example, (
+        f"the README no longer spells out a tuned prayer's levels as name-and-percent pairs: "
+        f"{bullet}")
+    counted_example = re.search(r"`(\d+) " + re.escape(phrase) + r"`", bullet)
+    assert counted_example, (
+        f"the README no longer gives an example of a prayer counted with {phrase!r}: {bullet}")
+    rooms_named = len(re.findall(r"\S+ \d+%", spelled_example.group(1)))
+    rooms_counted = int(counted_example.group(1))
+    assert rooms_named == spelled_out, (
+        f"the README spells out {rooms_named} rooms while the page spells out {spelled_out} "
+        "before it starts counting: the example is an example of a row the page would write "
+        "differently")
+    assert rooms_counted > spelled_out, (
+        f"the README gives {rooms_counted} as 'too many to spell out' while the page spells "
+        f"out up to {spelled_out} and counts from {spelled_out + 1}, so the example sits on the "
+        "wrong side of the line")
+
+
+def test_the_summary_guard_follows_the_page_counting_earlier():
+    """Pairing, not a frozen threshold: the page counting rooms it used to spell out, with the
+    README still naming two, reads wrong; the README's examples following the new threshold read
+    right. Built from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(named, counted, limit):
+        return named == limit and counted > limit
+
+    assert verdict(2, 4, 2), "the threshold and the examples as shipped were refused"
+    assert not verdict(2, 4, 3), \
+        "a page that starts counting one room later, with the README unchanged, has to read wrong"
+    assert not verdict(2, 2, 2), \
+        "an example counted at the last room the page still spells out has to read wrong"
+    assert verdict(3, 4, 3), \
+        "the threshold raised and the README's examples following it in one change have to pass"
