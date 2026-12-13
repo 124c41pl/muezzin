@@ -6173,3 +6173,101 @@ def test_the_environment_variable_guard_follows_a_variable_being_renamed():
         "a variable renamed in the code and the prose together has to pass"
     assert verdict(read, readme + ["MUEZZIN_" + "OUT_DIR"], docs), \
         "a documented variable the program never reads reads wrong"
+
+
+def _the_output_the_manual_writes_out():
+    """The keys of every `lan_box` output the manual writes out (docs/HOW-IT-WORKS.md:998-1004).
+
+    Returns one list of keys per output, or None when the manual no longer shows an output
+    in that shape."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    items = []
+    for block in re.findall(r"(?s)```yaml\n(.*?)```", text):
+        for item in re.split(r"(?m)^\s*- ", block)[1:]:
+            if "kind: lan_box" not in item:
+                continue
+            items.append(re.findall(r"(?m)^\s*(?:- )?([a-z_]+):", item))
+    return items or None
+
+
+def _the_keys_an_output_may_carry():
+    """The keys one output entry may carry, as the program defines them."""
+
+    import dataclasses
+
+    from muezzin.config import OutputConfig
+
+    return {field.name for field in dataclasses.fields(OutputConfig)}
+
+
+def test_the_manuals_output_example_uses_the_keys_an_output_accepts():
+    """docs/HOW-IT-WORKS.md:998-1004 is the shape a reader types into their own profile:
+
+        outputs:
+          - name: attic-pi
+            kind: lan_box
+            host: 192.168.0.25      # or leave it out and let discovery find it
+            port: 8090
+
+    Two outputs are written out that way, four keys in the fuller one, and the manual is
+    the only place most people meet the shape. Nothing tied them to OutputConfig. A key
+    renamed in config.py leaves the manual showing a key the loader never hears about; a
+    key added there - like the ones for a group's rooms or a lead-in - stays invisible,
+    because no reader is told it exists and no test says a documented shape went stale.
+    One direction is a profile that does not do what it says; the other is a feature
+    nobody finds.
+
+    So every key the manual writes out has to be a key the program accepts, and every key
+    an output accepts has to be named somewhere in the README or the manual. A pairing,
+    not a frozen four: keys can be renamed or added as long as the prose moves with them."""
+
+    shown = _the_output_the_manual_writes_out()
+    assert shown, (
+        "the manual no longer writes out an output example this can read, which is the "
+        "shape this holds")
+    fields = _the_keys_an_output_may_carry()
+    assert fields, "an output accepts no keys at all, so this guard is idle"
+
+    for keys in shown:
+        invented = [key for key in keys if key not in fields]
+        assert not invented, (
+            f"the manual's output example writes {invented}, and an output carries "
+            f"{sorted(fields)}")
+        assert len(set(keys)) == len(keys), f"{keys} written twice in one example"
+
+    prose = ((REPO / "README.md").read_text(encoding="utf-8")
+             + (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    unwritten = sorted(key for key in fields if f"`{key}`" not in prose and
+                       f"`{key}:" not in prose and f"{key}:" not in prose)
+    assert not unwritten, (
+        f"an output accepts {unwritten} and neither the README nor the manual names it")
+
+
+def test_the_output_key_guard_follows_a_key_being_renamed():
+    """Pairing, not a frozen shape. The key names on both sides are rebuilt from pieces so
+    the fixture cannot agree with the live files by accident."""
+
+    def verdict(shown, fields, prose):
+        problems = [f"{key} is not a key an output takes" for key in shown
+                    if key not in fields]
+        problems += [f"{key} goes undocumented" for key in sorted(fields)
+                     if f"`{key}`" not in prose and f"{key}:" not in prose]
+        return problems
+
+    fields = {"name", "kind", "host", "port", "vol" + "ume", "tar" + "get",
+              "lead" + "_seconds", "mem" + "bers", "en" + "abled"}
+    shown = ["name", "kind", "host", "port"]
+    prose = " ".join(f"`{key}`" for key in fields)
+    today = verdict(shown, fields, prose)
+    assert not today, f"the repo as shipped was refused: {today}"
+    assert verdict(["name", "kind", "host", "audio" + "_port"], fields, prose), \
+        "a key the program does not take reads wrong"
+    assert verdict(shown, fields - {"port"}, prose), \
+        "a documented key nothing reads reads wrong"
+    assert not verdict(["name", "kind", "host", "audio" + "_port"],
+                       fields - {"port"} | {"audio" + "_port"},
+                       prose.replace("`port`", "`audio" + "_port`")), \
+        "a key renamed in the program and in the manual together has to pass"
+    assert verdict(shown, fields | {"wake" + "_at"}, prose), \
+        "a key the program takes and nobody documents reads wrong"
