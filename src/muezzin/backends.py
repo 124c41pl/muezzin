@@ -895,7 +895,7 @@ class CastBackend(Backend):
                            lambda host: group_claims(host, timeout=self.MEMBER_SECONDS) if host else None,
                            self.MEMBER_SECONDS + 1.0)
         inside, outside, quiet = [], [], []
-        for rec, claimed in zip(rooms, answers):
+        for rec, claimed in zip(rooms, answers, strict=True):
             if claimed is None:
                 quiet.append(rec["name"])
             elif gid in claimed:

@@ -637,7 +637,8 @@ def cmd_play_now(profile: Profile, names: list[str], media: list[str], volume) -
               f"{', '.join(o.name for o in profile.outputs)}", file=sys.stderr)
         return 2
     files = [_resolve_media(profile, m) for m in media]
-    missing = [f"{m} (tried {_describe_candidates(profile, m)})" for m, f in zip(media, files) if not f.exists()]
+    missing = [f"{m} (tried {_describe_candidates(profile, m)})"
+               for m, f in zip(media, files, strict=True) if not f.exists()]
     if missing:
         print("media not found:\n  " + "\n  ".join(missing), file=sys.stderr)
         return 2
