@@ -3438,3 +3438,120 @@ def test_the_readme_pointer_guard_follows_the_section_being_renamed():
     assert verdict("Ports", "Boxes and " + "containers", moved) == [], \
         "the heading renamed and the pointer reworded to match is one change, and it has " \
         "to pass"
+
+
+WORD_COUNT = {
+    "ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "ninety": 90, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "twelve": 12, "one": 1,
+}
+
+
+def _the_height_numbers_the_readme_promises(readme: str):
+    """The README paragraph about `elevation_m` (README.md:66-72) makes two number promises
+    in one sentence: "about forty seconds at 10 m, about six minutes at 1,150 m". Returns
+    (seconds promised, the height it is promised at, minutes promised, the height that one
+    is promised at)."""
+
+    said = re.search(
+        r"about (forty|ten|twenty|thirty|fifty|sixty|\d+) seconds at ([\d,]+) m, "
+        r"about (six|seven|eight|nine|ten|twelve|\d+) minutes at ([\d,]+) m",
+        " ".join(readme.split()))
+    assert said, ("the README no longer says what a height is worth in the clock, which is "
+                  "the sentence that makes the line worth typing at all")
+    def number(text):
+        text = text.replace(",", "")
+        return int(text) if text.isdigit() else WORD_COUNT[text]
+    return (number(said.group(1)), number(said.group(2)),
+            number(said.group(3)), number(said.group(4)))
+
+
+def test_the_height_the_readme_promises_is_the_height_the_sky_gives():
+    """README.md:69-71 is the one place a reader learns what the `elevation_m` line is worth:
+    "Higher ground sees the horizon further down, which brings sunrise earlier and Maghrib
+    later: about forty seconds at 10 m, about six minutes at 1,150 m." That is the whole
+    argument for typing a number the page never asks for, and it is a claim about a constant
+    in `calc.py`: `base_angle = 0.833 + 0.0347469 * math.sqrt(max(0.0, loc.elevation_m))`.
+
+    Measured on 2026-12-13 at the location the sample profile ships - 35.6892 N, 51.389 E -
+    the code moves sunrise earlier by 36-37 seconds for 10 m and by 5.8-6.7 minutes across
+    the solstices and the equinox for 1,150 m, which is what the sentence says, and the
+    sample profile carries `# elevation_m: 10` commented out one file away. Nothing joined
+    them. Soften the constant, or restate the dip formula, and the README goes on promising
+    minutes for a height that now moves the clock by seconds - a person up at 1,150 m adds
+    the line because a document told them it is worth six minutes, and it is worth two.
+
+    Nothing here is frozen: the numbers are read out of the sentence rather than remembered,
+    the comparison carries a tolerance, and the heights come from the README too, so a
+    paragraph that re-picks its heights and restates what they are worth is one edit that
+    passes."""
+
+    from muezzin import calc, config
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    promised_seconds, low_m, promised_minutes, high_m = (
+        _the_height_numbers_the_readme_promises(readme))
+    assert low_m < high_m, (
+        f"the README promises {promised_seconds} seconds at {low_m} m and {promised_minutes} "
+        "minutes at a lower height, which is not how a horizon works")
+
+    prof = config.load_profile(REPO / "config" / "example.yaml")
+    flat = calc.Location(prof.location.latitude, prof.location.longitude, prof.location.timezone)
+    import datetime as dt
+    shifts_seconds, shifts_minutes = [], []
+    for date in (dt.date(2027, 1, 1), dt.date(2026, 6, 21), dt.date(2026, 9, 23)):
+        base = calc.compute_times(flat, date, prof.params)
+        for height, bucket in ((low_m, shifts_seconds), (high_m, shifts_minutes)):
+            lifted = calc.compute_times(
+                calc.Location(flat.latitude, flat.longitude, flat.timezone, elevation_m=height),
+                date, prof.params)
+            sunrise_shift = (base.sunrise - lifted.sunrise) * 3600.0
+            maghrib_shift = (lifted.maghrib - base.maghrib) * 3600.0
+            assert sunrise_shift > 0, (
+                f"the code moved sunrise later, not earlier, at {height} m while the README "
+                "still says higher ground brings it earlier")
+            assert maghrib_shift > 0, (
+                f"the code moved Maghrib earlier, not later, at {height} m while the README "
+                "still says higher ground delays it")
+            bucket.append((sunrise_shift + maghrib_shift) / 2.0)
+
+    got_seconds = sum(shifts_seconds) / len(shifts_seconds)
+    got_minutes = sum(shifts_minutes) / len(shifts_minutes) / 60.0
+    assert abs(got_seconds - promised_seconds) <= 10, (
+        f"the README promises about {promised_seconds} seconds for {low_m} m of height and "
+        f"the code moves sunrise and Maghrib by {got_seconds:.0f} seconds at the sample "
+        "profile's own location")
+    assert abs(got_minutes - promised_minutes) <= 1, (
+        f"the README promises about {promised_minutes} minutes for {high_m} m of height and "
+        f"the code moves them by {got_minutes:.1f} minutes at the sample profile's own "
+        "location")
+    assert len(shifts_seconds) == len(shifts_minutes) == 3
+
+
+def test_the_height_promises_guard_follows_the_heights_being_repicked():
+    """Pairing, not frozen numbers: a paragraph that keeps its promise reads right, and the
+    same paragraph re-picking the heights it quotes and restating what they are worth is one
+    edit that reads right too. Built from literal pieces so this file cannot match its own
+    patterns."""
+
+    def verdict(promised_seconds, promised_minutes, got_seconds, got_minutes, low, high):
+        wrong = []
+        if low >= high:
+            wrong.append("order")
+        if abs(got_seconds - promised_seconds) > 10:
+            wrong.append("seconds")
+        if abs(got_minutes - promised_minutes) > 1:
+            wrong.append("minutes")
+        return wrong
+
+    assert verdict(40, 6, 36.5, 6.2, 10, 1150) == [], \
+        "the paragraph and the code as shipped were refused"
+    assert verdict(40, 12, 36.5, 6.2, 10, 1150) == ["minutes"], \
+        "a promise of twelve minutes where the sky gives six has to read wrong"
+    assert verdict(2, 6, 36.5, 6.2, 10, 1150) == ["seconds"], \
+        "a promise of two seconds where the sky gives thirty-six has to read wrong"
+    assert verdict(40, 6, 372.0, 0.6, 1150, 10) == ["order", "seconds", "minutes"], \
+        "the two heights swapped under the same numbers has to read wrong"
+    assert verdict(75, 12, 73.0, 11.6, 40, 4600) == [], \
+        "the same paragraph quoting other heights and other numbers is one edit, and it has " \
+        "to pass"
