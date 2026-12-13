@@ -1634,15 +1634,17 @@ class WebPanel:
                 return {"name": name, "excluded": excluded, "unchanged": True}
             if wanted:
                 if yamledit.find_block(text, "library") is None:
-                    text = yamledit.set_block(text, "library", [])
-                text = yamledit.set_in_block(text, "library", {"exclude": wanted})
+                    edited = yamledit.set_block(text, "library", [])
+                else:
+                    edited = text
+                edited = yamledit.set_in_block(edited, "library", {"exclude": wanted})
             else:
                 # The last name is back in the drawing, so the list has nothing left to
                 # say and the block written around it has nothing left to hold. Leaving
                 # `exclude: []` behind is what the household machine was left with on
                 # 2026-12-03, and no control on the page could take it back out.
-                text = yamledit.drop_block_field(text, "library", "exclude")
-            saved = self.save_config(text)
+                edited = yamledit.drop_block_field(text, "library", "exclude")
+            saved = self.save_config(edited)
         saved["name"] = name
         saved["excluded"] = excluded
         saved["held_back"] = wanted
@@ -1690,10 +1692,10 @@ class WebPanel:
             if name in held:
                 rest = [h for h in held if h != name]
                 if rest:
-                    text = yamledit.set_in_block(text, "library", {"exclude": rest})
+                    edited = yamledit.set_in_block(text, "library", {"exclude": rest})
                 else:
-                    text = yamledit.drop_block_field(text, "library", "exclude")
-                self.save_config(text)
+                    edited = yamledit.drop_block_field(text, "library", "exclude")
+                self.save_config(edited)
         log.info("deleted the recording %s from %s", name, full.parent)
         return {"deleted": name, "was_held_back": name in held}
 
@@ -2055,11 +2057,12 @@ class WebPanel:
                                      f"{ev['name']}; give that event another target first, "
                                      f"or delete the event")
                 orphaned.append(ev["name"])
+            edited = text
             for ev_name in orphaned:                      # indices are stable: no entry
-                ev = next(r for r in yamledit.entries(text, "events") if r["name"] == ev_name)  # is added or removed
+                ev = next(r for r in yamledit.entries(edited, "events") if r["name"] == ev_name)  # is added or removed
                 targets = [t for t in (yamledit.entry_list(ev, "targets") or []) if t != name]
-                text = yamledit.edit_entry(text, "events", ev["index"], {"targets": targets})
-            saved = self.save_config(yamledit.delete_entry(text, "outputs", row["index"]))
+                edited = yamledit.edit_entry(edited, "events", ev["index"], {"targets": targets})
+            saved = self.save_config(yamledit.delete_entry(edited, "outputs", row["index"]))
         saved["removed_output"] = name
         saved["events_rewritten"] = orphaned
         return saved
@@ -2093,12 +2096,13 @@ class WebPanel:
                 raise ValueError(f"there is already an output called {new}")
             moved = [ev["name"] for ev in yamledit.entries(text, "events")
                      if old in (yamledit.entry_list(ev, "targets") or [])]
+            edited = text
             for ev_name in moved:                          # indices stay put: nothing is
-                ev = next(r for r in yamledit.entries(text, "events") if r["name"] == ev_name)
+                ev = next(r for r in yamledit.entries(edited, "events") if r["name"] == ev_name)
                 targets = [new if t == old else t          # added or removed, so an
                            for t in (yamledit.entry_list(ev, "targets") or [])]
-                text = yamledit.edit_entry(text, "events", ev["index"], {"targets": targets})
-            saved = self.save_config(yamledit.edit_entry(text, "outputs", row["index"],
+                edited = yamledit.edit_entry(edited, "events", ev["index"], {"targets": targets})
+            saved = self.save_config(yamledit.edit_entry(edited, "outputs", row["index"],
                                                          {"name": new}))
         saved["renamed"] = new
         saved["was_called"] = old

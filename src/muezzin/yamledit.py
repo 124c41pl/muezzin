@@ -47,10 +47,10 @@ def find_block(text, key):
         end = i + 1
         j = i + 1
         while j < len(lines):
-            line = lines[j]
-            if line[:1] in (" ", "\t") or line.startswith("-"):
+            following = lines[j]
+            if following[:1] in (" ", "\t") or following.startswith("-"):
                 end = j + 1
-            elif not line.strip():
+            elif not following.strip():
                 pass
             else:
                 break
@@ -773,7 +773,7 @@ def append_entry(text: str, key: str, fields: dict, comment: Optional[str] = Non
     if found is None:
         tail = "\n" if text.endswith("\n") else ""
         return text.rstrip("\n") + f"\n\n{key}:\n" + "\n".join(body) + tail
-    start, end = found
+    _, end = found
     return "\n".join(lines[:end] + body + lines[end:])
 
 
