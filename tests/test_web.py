@@ -5183,3 +5183,81 @@ def test_the_fallback_level_guard_follows_the_default_being_retuned():
     moved = "0." + "7"
     assert agrees(moved, 0.7), "the default and the page moved together and read as wrong"
     assert not agrees("", 0.7), "a page that stopped naming its fallback read as fine"
+
+
+def test_an_ask_missing_its_name_is_answered_with_the_refusal_the_person_reads(panel):
+    """Half of the refusals in web.py are the shortest ones: the page sent a body without the
+    one word the handler needs. Nothing pressed those through the panel, so the sentence a
+    person would actually read was in the code and nowhere else - a rewording, or a guard
+    moved behind the lookup so the refusal becomes a `KeyError` and the page is handed
+    `something went wrong on the daemon`, passes unnoticed."""
+    web, _, _ = panel
+    named = web.runner.profile.outputs[0].name
+
+    for path, body, complaint in (
+        ("/api/output/volume", {}, "which output?"),
+        ("/api/output/room", {}, "which output?"),
+        ("/api/output/room", {"name": named},
+         "which room? the name a speaker inside that group answers to"),
+        ("/api/event/room", {}, "which prayer?"),
+        ("/api/event/room", {"at": "fajr"},
+         "which room? the name a speaker answers to on the network"),
+        ("/api/speaker/add", {}, "which speaker?"),
+        ("/api/box/add", {}, "which box?"),
+    ):
+        status, answer = call(web.port, path, body)
+        assert status == 400, (path, body, status, answer)
+        assert complaint in answer["error"], (path, body, answer)
+
+
+def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
+    """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
+    card, so those sentences are the interface: a person presses something, reads the line, and
+    fixes what the line names. Nothing read them back against the suite, so a sentence could be
+    reworded, or moved behind a lookup so the handler raises something else and the page is
+    handed the bare 500, with every test still green because the tests that press that path
+    only check the status.
+
+    This reads the refusals out of the module and asks whether any test quotes them, and prices
+    what does not match: 37 today, read on 2026-12-13 - the seven asks above took it from 39 to
+    37 on the day the guard landed. The figure is a floor on the debt and only ever goes down: a
+    new refusal whose sentence no test reads pushes it to 38 and is refused here, which is the
+    point. It does not force anyone to assert an old sentence, and it does not let a new one
+    through unobserved. The names in the failure message are the list, in order, so the next
+    hand can pick one and press it."""
+    import inspect
+
+    source = inspect.getsource(webmod)
+    raises = re.compile(r'raise (?:ValueError|_Status)\((?:\d+, )?f?"([^"]{12,})"')
+    said = []
+    for match in raises.finditer(source):
+        # f-strings interpolate, so only the words before the first brace are the sentence.
+        head = match.group(1).split("{")[0].strip()
+        if len(head) >= 12:
+            said.append(head)
+    assert said, "the panel no longer refuses with a written sentence, so this guard reads nothing"
+
+    heard = "\n".join(p.read_text(encoding="utf-8")
+                      for p in sorted(pathlib.Path(__file__).parent.glob("test_*.py")))
+    silent = sorted({sentence for sentence in said if sentence not in heard})
+    assert len(silent) <= 37, (
+        f"{len(silent)} refusal(s) in web.py say something no test has ever read back, and the "
+        f"debt was priced at 37: {' | '.join(silent[:6])}")
+
+
+def test_the_refusal_guard_follows_a_sentence_the_project_reworded():
+    """No sentence is frozen by that guard, only the count of them going unheard. A refusal
+    reworded and re-asserted in one change reads as one thing; a refusal reworded alone reads
+    as another. Built from pieces so this file cannot agree with the panel by accident."""
+
+    def heard(sentence, corpus):
+        return bool(sentence) and sentence in corpus
+
+    said = "which " + "speaker?"
+    assert heard(said, 'raise ValueError("which speaker?")'), "today's pairing was refused"
+    assert not heard(said, 'raise ValueError("which speaker or room?")'), (
+        "the panel reworded its refusal and no test noticed")
+    moved = "which " + "device?"
+    assert heard(moved, f'raise ValueError("{moved}")'), (
+        "the same rewording carried into the test has to read as fine")
+    assert not heard("", 'raise ValueError("anything")'), "an empty sentence read as heard"
