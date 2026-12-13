@@ -6549,3 +6549,59 @@ def test_the_hijri_line_guard_follows_a_name_the_panel_renamed():
         "the same rename carried into day_info has to read as fine")
     assert not disagrees({label, arabic}, {label, arabic}, {label, arabic, "marks", "year"}), (
         "a name day_info answers with that nobody copies is not drift")
+
+
+def test_every_name_the_page_draws_a_library_row_from_is_one_the_panel_builds_that_row_with():
+    """The media card is one row per recording in the folder, built in `state`: the name, how
+    many bytes it is, whether it is being held back from the drawing, and whether the file has
+    gone while the hold outlived it. The page draws those rows straight: the name in the first
+    cell and in every button, `size(f.bytes)` in the second, `f.excluded` to decide whether the
+    switch is on, and `f.missing` twice - once to print "the file is gone from the folder"
+    instead of the picker, once to leave the delete cell empty.
+
+    The press tests price what the panel answers with and the card tests price what a row shows;
+    the seam between them is free. Rename `missing` in the panel and a recording whose file has
+    gone offers a picker and a delete button for a file that is not there, and pressing delete
+    writes a line about it. Rename `excluded` and every switch draws off, so the card says
+    nothing is playing while the drawing plays everything.
+
+    One direction only, deliberately: `named_by` is written into the row and read by no cell,
+    because it belongs to the message the hold press answers with, and a name the row carries
+    that the card ignores is not drift.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    at = page_mod.PAGE.index("const rows=lib.map(f=>{")
+    window = page_mod.PAGE[at:page_mod.PAGE.index("}).join('');", at)]
+    drawn = set(re.findall(r"\bf\.([a-z_]\w*)", window))
+    assert len(drawn) >= 4, (
+        f"a library row is drawn from {sorted(drawn)}, fewer names than the card has: a name, a "
+        "size, whether it is held back, and whether the file is still there")
+
+    body = look.getsource(webmod.WebPanel.state)
+    at = body.index("library.append({")
+    built = set(re.findall(r'"([a-z_]+)":', body[at:body.index("})", at) + 2]))
+    assert len(built) >= 4, f"a library row is built from {sorted(built)}, which is not a row"
+    gone = drawn - built
+    assert not gone, (
+        f"a library row is drawn from {sorted(gone)} and state does not answer with those names, "
+        "so that part of the row prints nothing")
+
+
+def test_the_library_row_guard_follows_a_name_the_panel_renamed():
+    """The self-proof the other row guards use: carried on both ends reads as fine, left on the
+    panel's side is the drift, and a name only the row carries is not drift at all."""
+
+    def disagrees(drawn, built):
+        return bool(drawn - built)
+
+    today = {"name", "bytes", "excluded", "missing"}
+    assert not disagrees(today, set(today)), "today's pairing was refused"
+    assert disagrees(today, today - {"missing"}), (
+        "the panel stopped answering with a name the card draws")
+    assert not disagrees(today | {"gone"}, today | {"missing", "gone"}), (
+        "the same rename carried into the card has to read as fine")
+    assert not disagrees(today, today | {"named_by"}), (
+        "a name the row carries and no cell reads is not drift")
