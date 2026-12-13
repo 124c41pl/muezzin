@@ -5936,3 +5936,60 @@ def test_the_page_asks_every_path_with_the_verb_the_panel_answers_it():
     assert not misplaced, (
         f"the page asks {' and '.join(misplaced)}, and the panel answers that path under the "
         "other verb, so the press is handed the 404 for a route that exists")
+
+
+def test_every_word_the_page_sends_in_a_body_is_one_the_panel_reads_out_of_it():
+    """A press on the page is a JSON object, and the panel reaches into it by name. The two ends
+    are in different files, so a field renamed on one side is a save that answers "done" and
+    changes nothing: the panel never sees the word, takes its default, and writes that back. No
+    functional test can see it either, because a test builds its own body and names the new word.
+
+    Reads both ends live: every object literal the page hands to `api()` or to the one helper that
+    always carries a body, and every word the panel pulls out of a request body, whichever name it
+    holds that body under. One direction on purpose - the panel also answers presses from the
+    command line and from tests, so a word it reads without the page ever sending it is not drift.
+    Twenty-four words come over today, and the floor is set at 20 so a harvest that stops
+    finding the bodies cannot pass by finding nothing."""
+    import inspect
+
+    from muezzin.page import PAGE
+
+    source = inspect.getsource(webmod)
+    read = set(re.findall(r'\b(?:payload|body|data|req)\s*(?:\.get\(|\[)\s*"([a-z_]+)"', source))
+    assert len(read) >= 20, f"the panel appears to read only {sorted(read)} out of a body"
+
+    bodies: list = []
+    for found in re.finditer(r"api\('[^']+',\s*\{(.*?)\}\s*\)", PAGE, flags=re.DOTALL):
+        bodies.append(found.group(1))
+    lines = PAGE.splitlines()
+    for number, line in enumerate(lines):
+        if "act2call(" in line and "function act2call" not in line:
+            window = line + " " + lines[number + 1]
+            bodies.extend(re.findall(r"\{([^{}]*)\}", window))
+    written: set = set()
+    for body in bodies:
+        written |= set(re.findall(r"(?:[{,])\s*([a-z_][a-z0-9_]*)\s*[:,}]", "{" + body + "}"))
+    assert len(written) >= 20, f"only {sorted(written)} reached a request body from the page"
+
+    unread = sorted(written - read)
+    assert not unread, (
+        f"the page sends {' and '.join(unread)} in a body and the panel never reads that word "
+        "out of it, so the press is answered with the default and the change never lands")
+
+
+def test_the_request_body_word_guard_follows_a_word_the_page_renamed():
+    """Renaming a field on the page and in the panel is one change; renaming it on one side is a
+    save that reports success and does nothing. Built from pieces so this file cannot match the
+    patterns it reads."""
+
+    def disagrees(sent, read):
+        return bool(sent - read)
+
+    volume, name = "vol" + "ume", "na" + "me"
+    assert not disagrees({name, volume}, {name, volume}), "today's pairing was refused"
+    assert disagrees({name, "volm" + "e"}, {name, volume}), (
+        "the page renamed a field and the panel still reaches for the old word")
+    assert not disagrees({name, "volm" + "e"}, {name, "volm" + "e"}), (
+        "the same rename carried into the panel has to read as fine")
+    assert not disagrees({name}, {name, volume}), (
+        "a word the panel reads that the page has no control for is not drift")
