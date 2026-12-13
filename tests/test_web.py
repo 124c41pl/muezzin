@@ -6049,3 +6049,48 @@ def test_a_read_only_panel_refuses_every_write_it_answers(tmp_path, monkeypatch)
     finally:
         web.stop()
         runner.shutdown()
+
+
+def test_every_word_the_page_reads_off_the_state_reply_is_one_the_panel_puts_in_it():
+    """`/api/state` is the only thing the page learns the household's shape from: the panel
+    paints its times, its outputs, its library and its lock from that one reply. A test that
+    asks the panel for a name proves the reply carries it, and a page that reaches for a
+    different name still runs - it just finds `undefined`, and the section goes quietly blank.
+    No test notices, because the reply is fine and the page is fine, only the pair is not.
+
+    So this reads the page for every word it takes out of the reply it called `st`, and the
+    panel's `state()` for every word it puts in, and asks that each read has something behind
+    it. Only that direction: the reply carries plenty - times, times, offsets - that the page
+    reaches for through other names, and a key the page ignores is not broken.
+    """
+    import inspect
+
+    from muezzin import page as page_mod
+
+    src = page_mod.PAGE
+    reads = set(re.findall(r'(?<![.\w$])st\.([a-zA-Z_]\w*)', src))
+    assert len(reads) >= 20, f"only {sorted(reads)} read as the page's take on the reply"
+
+    body = inspect.getsource(webmod.WebPanel.state)
+    keys = set(re.findall(r'"([a-z_]+)":', body))
+    assert len(keys) >= 30, f"only {sorted(keys)} read as what the state reply carries"
+
+    missing = sorted(reads - keys)
+    assert not missing, (
+        f"the page reads {', '.join(missing)} out of the state reply and the panel never puts "
+        "those words in it, so whatever control reads them shows nothing")
+
+
+def test_the_state_word_guard_follows_a_word_the_panel_renamed():
+    """Same self-proof as the body guard: a rename carried on both sides reads as fine, one
+    carried on neither reads as fine, and one carried only by the panel is the drift."""
+
+    def disagrees(read, written):
+        return bool(read - written)
+
+    lock, library = "read" + "_only", "media" + "_library"
+    assert not disagrees({lock, library}, {lock, library}), "today's pairing was refused"
+    assert disagrees({lock, "read_onlyy"}, {lock, library}), (
+        "the page reached for a word the reply does not carry")
+    assert not disagrees({lock, "read_onlyy"}, {lock, "read_onlyy"}), (
+        "the same rename carried into the panel has to read as fine")
