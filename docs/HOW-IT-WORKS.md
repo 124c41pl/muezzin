@@ -1290,11 +1290,11 @@ got a mac at all.
    tolerance is a couple of minutes. The oracle runs at western longitudes only,
    because `adhan` 0.1.1 has a known `abs(longitude)` bug in solar noon — which is
    why eastern-hemisphere sites are checked with invariants instead.
-2. **Invariants**, checked at Tehran, Qom, Makkah and Reykjavik in both solstices
-   (plus every latitude in the pytest suite, including the Arctic): sunrise and
-   sunset symmetric about dhuhr, Fajr and Isha symmetric about the method's
-   midnight, monotonic ordering, a midnight-sun day honestly reports missing
-   times. Zero failures.
+2. **Invariants**, checked at Tehran, Qom, Makkah and Reykjavik: Reykjavik in both
+   solstices, Tehran at the summer one, Qom and Makkah in November, plus every
+   latitude in the pytest suite, including the Arctic: sunrise and sunset symmetric
+   about dhuhr, Fajr and Isha symmetric about the method's midnight, monotonic
+   ordering, a midnight-sun day honestly reports missing times. Zero failures.
 3. **Published timetables** from `api.aladhan.com` (NYC/ISNA, London/Egyptian,
    Qom/Tehran institute). Worst deviation **1.7 minutes** across every row. The
    Tehran row is the interesting one: muezzin reproduces its Fajr 05:10 and Isha

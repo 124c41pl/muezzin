@@ -3061,7 +3061,7 @@ def _the_crosscheck_coverage_the_page_describes(page: str):
 
     made = re.search(r"over (\w+) method / asr-shadow / date", page)
     assert made, "HOW-IT-WORKS.md no longer says how many oracle combinations it runs"
-    spots = re.search(r"\*\*Invariants\*\*, checked at ([^.]+?) in both solstices", page)
+    spots = re.search(r"\*\*Invariants\*\*, checked at ([^.]+?):", page)
     assert spots, "HOW-IT-WORKS.md no longer names the sites the invariant checks run at"
     cities = re.search(r"api\.aladhan\.com`? \(([^)]+)\)", page)
     assert cities, "HOW-IT-WORKS.md no longer names the published timetables it compares to"
@@ -3133,3 +3133,92 @@ def test_the_crosscheck_coverage_guard_follows_a_row_added_to_the_oracle():
     assert verdict("four", 5, False, ["Tehran", "Qom", "Makkah", "Reykjavik"], True) == [
         "count", "hemisphere"], (
         "an eastern oracle row while the page still says western-only has to read wrong")
+
+
+def _the_months_each_invariant_site_runs(source: str):
+    """Which months tests/crosscheck.py checks each invariant site in, by site name."""
+
+    body = re.search(r"(?ms)^INVARIANT_CASES = \[.*?^\]", source).group(0)
+    rows = re.findall(r'^\s*\("([^"]+)",.*?dt\.date\(\d+, (\d+), \d+\)', body, re.M)
+    assert rows, "the invariant table in tests/crosscheck.py has no dated rows"
+    months: dict[str, set] = {}
+    for name, month in rows:
+        months.setdefault(name.split()[0], set()).add(int(month))
+    return months
+
+
+def _the_solstice_spread_the_page_gives(page: str):
+    """The (both-solstice site, summer site, other sites) the page names for those rows."""
+
+    claim = re.search(r"([A-Za-z]+) in both\s+solstices, ([A-Za-z]+) at the summer one, "
+                      r"([A-Za-z, and]+?) in November", page)
+    assert claim, ("HOW-IT-WORKS.md no longer spells which invariant site runs in both "
+                   "solstices, which at the summer one, and which in November")
+    others = [bit.strip() for bit in re.split(r",| and ", claim.group(3)) if bit.strip()]
+    return claim.group(1), claim.group(2), others
+
+
+def test_the_page_says_which_invariant_site_runs_in_which_solstice():
+    """HOW-IT-WORKS.md:1293-1297 tells a reader how the invariant checks are spread over
+    the year: "Reykjavik in both solstices, Tehran at the summer one, Qom and Makkah in
+    November". INVARIANT_CASES in tests/crosscheck.py is what decides that - each row
+    carries its own dt.date(...).
+
+    The sentence used to read "checked at Tehran, Qom, Makkah and Reykjavik in both
+    solstices", which described a spread the script never ran: Tehran has one June row,
+    Qom and Makkah one November row each, and Reykjavik is the only site checked in both
+    solstices. Someone reading the old line would believe the high-latitude behaviour was
+    confirmed at Makkah too, and would be wrong; and the claim could not go red, because
+    the dates live in a script nothing compared to the sentence. Now the site each phrase
+    covers is checked against the months that site's rows actually carry, so a row added
+    for a winter Makkah and a page that notices are one change."""
+
+    months = _the_months_each_invariant_site_runs(
+        (REPO / "tests" / "crosscheck.py").read_text(encoding="utf-8"))
+    both, summer, others = _the_solstice_spread_the_page_gives(
+        (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+
+    named = {both, summer, *others}
+    assert named == set(months), (
+        f"the page names {sorted(named)} and crosscheck checks {sorted(months)}: the "
+        "sentence and the table no longer cover the same sites")
+    assert {6, 12} <= months[both], (
+        f"the page says {both} runs in both solstices and crosscheck runs it in "
+        f"{sorted(months[both])}")
+    assert 6 in months[summer] and 12 not in months[summer], (
+        f"the page puts {summer} at the summer solstice only, and its rows sit in "
+        f"{sorted(months[summer])}")
+    for site in others:
+        assert 11 in months[site] and not ({6, 12} & months[site]), (
+            f"the page puts {site} in November, and crosscheck runs it in "
+            f"{sorted(months[site])}")
+
+
+def test_the_solstice_spread_guard_follows_a_site_moved_into_winter():
+    """Pairing, not a frozen sentence: a site claimed in both solstices with one dated
+    row reads wrong, and the same claim with a winter row added reads as one change.
+    Built from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(both, summer, others, months):
+        problems = []
+        if {both, summer, *others} != set(months):
+            problems.append("sites")
+        if not {6, 12} <= months[both]:
+            problems.append("both")
+        if not (6 in months[summer] and 12 not in months[summer]):
+            problems.append("summer")
+        for site in others:
+            if not (11 in months[site] and not ({6, 12} & months[site])):
+                problems.append(site)
+        return problems
+
+    shipped = {"Tehran": {6}, "Qom": {11}, "Makkah": {11}, "Reyk" + "javik": {6, 12}}
+    assert verdict("Reyk" + "javik", "Tehran", ["Qom", "Makkah"], shipped) == [], \
+        "the page and the table as shipped were refused"
+    assert verdict("Reyk" + "javik", "Qom", ["Tehran", "Makkah"], shipped) == ["summer", "Tehran"], \
+        "a page that moves a November site to the summer solstice, and the summer site to " \
+        "November, while the rows stay where they were has to read wrong"
+    moved = {"Tehran": {11}, "Qom": {6}, "Makkah": {11}, "Reyk" + "javik": {6, 12}}
+    assert verdict("Reyk" + "javik", "Qom", ["Tehran", "Makkah"], moved) == [], \
+        "the same two rows moved to the other dates, with the page describing them, is one " \
+        "change, and it has to pass"
