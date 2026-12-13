@@ -58,6 +58,17 @@ def uses_starter_location(loc: Location) -> bool:
             and str(loc.timezone) == STARTER_TIMEZONE)
 
 
+def zone_of(name: str):
+    """The machine's tz entry for a profile's zone name.
+
+    The schedule and the panel both ask the same question - what day is it, what hour is
+    it, in the zone the profile names - and both need a tz object to ask it with. Whether
+    the name exists at all is settled when the profile is read, so this one does not
+    catch anything: it is the construction, in one place.
+    """
+    return ZoneInfo(name)
+
+
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 # What counts as a recording. The media server, the upload box, the picker on the page and

@@ -37,7 +37,7 @@ import yaml
 from . import calc, fileserve, geocode, hijri, localplay, net, release_version, yamledit
 from .backends import KINDS, call_level, lead_for, scan_speakers
 from .config import (AUDIO_SUFFIXES, MAX_RANDOM_PICKS, STARTER_LATITUDE, STARTER_LONGITUDE,
-                     STARTER_TIMEZONE, load_profile, uses_starter_location, valid_host)
+                     STARTER_TIMEZONE, load_profile, uses_starter_location, valid_host, zone_of)
 from .page import PAGE
 from .scheduler import PRAYER_KEYS, Runner, clock_hours, printed_minute, upcoming
 
@@ -747,7 +747,7 @@ class WebPanel:
             self.check_profile_writable()
         p = self.runner.profile
         now = dt.datetime.now(dt.timezone.utc)
-        local_now = now.astimezone(_zone(p.location.timezone))
+        local_now = now.astimezone(zone_of(p.location.timezone))
         days = []
         for i in range(3):
             date = local_now.date() + dt.timedelta(days=i)
@@ -1285,7 +1285,7 @@ class WebPanel:
 
     def _local_today(self) -> dt.date:
         now = dt.datetime.now(dt.timezone.utc)
-        return now.astimezone(_zone(self.runner.profile.location.timezone)).date()
+        return now.astimezone(zone_of(self.runner.profile.location.timezone)).date()
 
     def set_method(self, payload: dict) -> dict:
         """Change which table the times come from.
@@ -2463,11 +2463,6 @@ class WebPanel:
         if self._httpd:
             self._httpd.stop_listening()
             self._httpd = None
-
-
-def _zone(name: str):
-    from zoneinfo import ZoneInfo
-    return ZoneInfo(name)
 
 
 class _Status(Exception):

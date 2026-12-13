@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from . import calc, localplay, release_version
-from .config import EventConfig, Profile
+from .config import EventConfig, Profile, zone_of
 
 # How late an event may be and still be worth playing. A speaker that is asleep
 # or buffering can hold the queue up, and an adhan that arrives forty minutes
@@ -171,7 +171,7 @@ def _wall_clock(date: dt.date, hours: float, tzname: str,
     the next day when it has to, and an ambiguous or impossible minute is resolved by the
     tz database's default (fold=0).
     """
-    zone = _zone(tzname)
+    zone = zone_of(tzname)
     naive = dt.datetime(date.year, date.month, date.day) + dt.timedelta(hours=hours)
     if offset_hours is None:
         return naive.replace(tzinfo=zone)
@@ -182,7 +182,7 @@ def _wall_clock(date: dt.date, hours: float, tzname: str,
 def upcoming(profile: Profile, now: Optional[dt.datetime] = None, days: int = 2) -> list[ScheduledEvent]:
     """Events from today through `days` ahead, in chronological order, past ones dropped."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    local_today = now.astimezone(_zone(profile.location.timezone)).date()
+    local_today = now.astimezone(zone_of(profile.location.timezone)).date()
     out: list[ScheduledEvent] = []
     # start one day back: a maghrib that falls at 00:38 belongs to yesterday's
     # row, and a window that begins at today never sees it. The filter below
@@ -213,11 +213,6 @@ def tidy_is_safe(deadline: float, now: float) -> bool:
     players wait for the next quiet stretch. Waking on time outranks tidying up.
     """
     return deadline - now >= IDLE_TIDY
-
-
-def _zone(name: str):
-    from zoneinfo import ZoneInfo
-    return ZoneInfo(name)
 
 
 def _let_the_retired_go(retired: list) -> None:

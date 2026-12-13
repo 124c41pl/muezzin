@@ -4891,7 +4891,7 @@ def _the_double_adjustment_refusal_the_loader_raises():
 def test_the_double_adjustment_refusal_the_manual_quotes_is_the_one_the_loader_raises():
     """The manual does not describe the double-adjustment refusal, it prints it:
     docs/HOW-IT-WORKS.md:455-456 puts *"isha is adjusted twice, once under method: and once at the
-    top level; keep the one you mean"* in quotation marks, and config.py:350-351 is the sentence
+    top level; keep the one you mean"* in quotation marks, and config.py:361-362 is the sentence
     that quotation comes from.
 
     Nothing links them. test_config.py:430 checks `pytest.raises(ValueError, match="adjusted
