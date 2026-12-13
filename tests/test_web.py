@@ -6893,3 +6893,67 @@ def test_the_found_places_guard_follows_a_name_moved_on_one_side():
         "the dial reached for a name no nearest town carries")
     assert not dial_drift(dial | {"distance"}, towns | {"distance"}), (
         "the same name carried into the row has to read as fine")
+
+
+def test_the_notice_a_save_adds_to_its_reply_is_the_notice_the_page_says_out_loud():
+    """Two writes answer with a name only when there is something to say. `save_config` writes the
+    profile and answers with `saved`, `outputs` and `events`, and adds `overlaps` - the sentences
+    `_profile_overlaps` found, asking one speaker twice - only when there are any. `set_method`
+    saves through it and answers with `method` and `asr`, and adds `still_overridden` - the method
+    numbers the profile pins of its own accord - only when the profile pins some.
+
+    The page turns both names into words a person reads: after write-these, the banner is "saved
+    and reloaded" and, when `r.overlaps` is not empty, what muezzin noticed after it; after
+    set the method, "method written" and, when `j.still_overridden` is not empty, which numbers
+    are still the person's own rather than the preset's. This is the drift risk: the name arrives
+    only on the interesting reply, so a rename at one end is invisible to every test that saves a
+    tidy profile. Rename it at the panel and the panel keeps reporting the warning while the page
+    says nothing at all - the profile asks one speaker twice, two calls go out over each other,
+    and the only evidence a person had was a sentence that stopped being read.
+
+    So the guard takes the names each write adds to its reply only when there is something to
+    say, and the names the page reads off that reply, and asks that they are the same names.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    def added(handler):
+        src = look.getsource(getattr(webmod.WebPanel, handler))
+        return {name for name in re.findall(r'if \w+:\n +\w+\["([a-z_]+)"\]', src)}
+
+    def read(start, stop, variable):
+        return set(re.findall(rf"\b{variable}\.([a-z_]\w*)", page_mod.PAGE[start:stop]))
+
+    at = page_mod.PAGE.index("$('#save').onclick=")
+    config_read = read(at, page_mod.PAGE.index("$('#reload').onclick=", at), "r")
+    at = page_mod.PAGE.index("$('#applymethod').onclick=")
+    method_read = read(at, page_mod.PAGE.index("$('#hijminus').onclick=", at), "j")
+    assert len(config_read) >= 1, (
+        f"the page says out loud {sorted(config_read)} from a saved profile, and a save adds "
+        "nothing worth reading")
+    assert len(method_read) >= 1, (
+        f"the page says out loud {sorted(method_read)} from a written method, and a method write "
+        "adds nothing worth reading")
+    for handler, seen in (("save_config", config_read), ("set_method", method_read)):
+        added_names = added(handler)
+        assert added_names, f"{handler} adds no notice to its reply at all"
+        assert seen == added_names, (
+            f"{handler} answers with {sorted(added_names)} only when there is something to say "
+            f"and the page reads {sorted(seen)}: {sorted(seen ^ added_names)} is on one side only, "
+            "so a warning either never reaches a person or is read out of a reply that has none")
+
+
+def test_the_written_notice_guard_follows_a_name_moved_on_one_side():
+    """The self-proof for the guard above: one renamed notice, the same rename at both ends."""
+
+    def drift(page_read, added_names):
+        return page_read != added_names
+
+    assert not drift({"overlaps"}, {"overlaps"}), "today's saved-profile notice was refused"
+    assert drift({"overlaps"}, {"notices"}), (
+        "the panel renamed the notice about one speaker being asked twice")
+    assert not drift({"notices"}, {"notices"}), (
+        "the same rename carried into the page has to read as fine")
+    assert drift({"still_overridden"}, set()), (
+        "the panel stopped saying which numbers are still the person's own")
