@@ -712,9 +712,9 @@ async function api(path,body){
  begun();
  try{
   const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):null});
-  const j=await r.json().catch(()=>({error:'bad response'}));
-  if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
-  return j;
+  // The reading of an answer lives in one place, `unwrapped` at the foot of this script
+  // hoisted so the ask that carries a file can share it: a refusal is the daemon's word.
+  return unwrapped(r);
  } finally { ended(); }
 }
  // Every ask on this page comes from a control that sits inside the card it belongs to, so
@@ -1280,9 +1280,9 @@ async function uploadFile(){
 async function uploadOne(f){
  const r=await fetch('/api/media/upload?name='+encodeURIComponent(f.name),
   {method:'POST',body:await f.arrayBuffer()});
- const j=await r.json().catch(()=>({error:'bad response'}));
- if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
- return j;
+ // The same reading as api(): only the bytes being sent differ here, and what comes
+ // back on a refusal is the sentence the daemon chose, not a status number.
+ return unwrapped(r);
 }
 // A refusal changes what the daemon will let the next press do - a row it is holding, a
 // name it will not take twice - so the state is asked for after a failure as well as after
@@ -1637,6 +1637,12 @@ $('#seek').oninput=()=>{ drag=Number($('#seek').value)||0;
  $('#hearsay').textContent='to '+mmss(drag)+left+' · '+track; };
 $('#seek').onchange=()=>{ if(player&&drag!==null){ try{ player.currentTime=drag; }catch(err){ } }
  drag=null; pread(); };
+// An answer is read the same way whoever asked for it: JSON in, and on a refusal the
+// daemon's own word rather than the status number. The ask that carries a recording
+// cannot come through api(), which is why these lines sat in both places until now.
+// Hoisted, so it can sit here at the foot of the script where both asks are written.
+async function unwrapped(r){ const j=await r.json().catch(()=>({error:'bad response'}));
+ if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; }
 load().catch(e=>{$('#top').textContent=e.message;});
 setInterval(()=>load().catch(()=>{}),60000);
 </script></body></html>
