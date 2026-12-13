@@ -6663,3 +6663,77 @@ def test_the_method_picker_guard_follows_a_name_moved_on_one_side():
         "the same name taken up by the dropdown has to read as fine")
     assert not disagrees(today - {"label"}, today - {"label"}), (
         "a name dropped from both the row and the dropdown has to read as fine")
+
+
+def _the_names_a_state_block_answers_with(block_source, key):
+    """The keys of one `{...}` block of the `state` reply, with comments stripped out so a note
+    about what a block deliberately leaves out is not counted as a name it sends."""
+    at = block_source.index(key)
+    depth, start = 0, block_source.index("{", at)
+    i = start
+    while True:
+        if block_source[i] == "{":
+            depth += 1
+        elif block_source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        i += 1
+    body = block_source[start:i + 1]
+    return set(re.findall(r'"([a-z_]+)":', "\n".join(line.split("#")[0] for line in body.split("\n"))))
+
+
+def test_the_method_and_where_cards_read_exactly_the_names_their_blocks_answer_with():
+    """Two cards are drawn from one block of the state reply each. The method card reads
+    `st.method.preset` to decide which dropdown is selected, `st.method.label` to say which
+    method is in force, `st.method.asr` for the shadow angle, and `st.method.midnight` to print
+    the word beside "midnight". The Where card reads `st.location.latitude`, `.longitude` and
+    `.timezone` into its three boxes, and writes those three back.
+
+    Both blocks carry a comment saying what they leave out and why - no `jafari` beside
+    `midnight` because it is the same answer in a form the page cannot print, no elevation
+    because the page has no box for it and the card is the answer to "what can I change here".
+    Those claims are the drift risk: add `elevation` to the block and the card still has no box,
+    so a profile setting goes out to the browser and back into nothing; rename `midnight` in the
+    block and the header loses the word that tells a person which midnight the file is solving
+    for, while every press test keeps passing because presses read the reply, not the header.
+
+    So the guard reads the names off the page and the keys of each block, and asks that the two
+    sets are the same set for both cards.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    body = look.getsource(webmod.WebPanel.state)
+    for obj, key, floor in (("method", '"method":', 4), ("location", '"location":', 3)):
+        read = set(re.findall(rf"st\.{obj}\.([a-z_]\w*)", page_mod.PAGE))
+        assert len(read) >= floor, (
+            f"the {obj} card reaches for {sorted(read)}, fewer names than it draws")
+        built = _the_names_a_state_block_answers_with(body, key)
+        assert len(built) >= floor, f"the {obj} block answers with {sorted(built)}, too few to be it"
+        assert read == built, (
+            f"the {obj} card reads {sorted(read)} and its block answers with {sorted(built)}: "
+            f"{sorted(read ^ built)} is on one side only, so that name either prints or is "
+            "written for nobody")
+
+
+def test_the_method_and_where_guard_follows_a_name_moved_on_one_side():
+    """The self-proof both directions, as with the other two-way row guards: carried onto both
+    sides reads as fine, arriving or vanishing on one side is the drift."""
+
+    def disagrees(read, built):
+        return read != built
+
+    method = {"label", "preset", "asr", "midnight"}
+    where = {"latitude", "longitude", "timezone"}
+    assert not disagrees(method, set(method)), "today's method card was refused"
+    assert not disagrees(where, set(where)), "today's Where card was refused"
+    assert disagrees(method, method - {"midnight"}), (
+        "the block stopped answering with a word the header prints")
+    assert disagrees(where, where | {"elevation"}), (
+        "the block started answering with a name no box on the card reads")
+    assert not disagrees(where | {"elevation"}, where | {"elevation"}), (
+        "a box added for that name has to read as fine")
+    assert not disagrees(method - {"asr"}, method - {"asr"}), (
+        "a name dropped from the card and the block together has to read as fine")
