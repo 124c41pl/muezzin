@@ -244,26 +244,7 @@ def block_list(text: str, key: str, field: str) -> Optional[list[str]]:
             except yaml.YAMLError:
                 return []
             return [str(v) for v in parsed if v not in (None, "")] if isinstance(parsed, list) else []
-        out: list[str] = []
-        deeper = None
-        for following in lines[i + 1:end]:
-            body = following.lstrip(" \t")
-            if not body or body.startswith("#"):
-                continue
-            col = len(following) - len(following.lstrip(" \t"))
-            if body.startswith("- "):
-                if deeper is None:
-                    deeper = col
-                elif col != deeper:
-                    break
-                value = _value_of(body[2:])
-                if value:
-                    out.append(value)
-            elif col > own:
-                continue
-            else:
-                break
-        return out
+        return _dash_list(lines[i + 1:end], own)
     return None
 
 
@@ -559,26 +540,40 @@ def entry_list(entry, key):
             if isinstance(parsed, list):
                 return [str(v) for v in parsed if v not in (None, "")]
             return []
-        out = []
-        deeper = None
-        for following in lines[i + 1:]:
-            if not following.strip() or following.lstrip(" \t").startswith("#"):
-                continue
-            col = len(following) - len(following.lstrip(" \t"))
-            if following.lstrip(" \t").startswith("- "):
-                if deeper is None:
-                    deeper = col
-                elif col != deeper:
-                    break
-                value = _value_of(following.strip()[2:])
-                if value:
-                    out.append(value)
-            elif col > own:
-                continue
-            else:
-                break
-        return out
+        return _dash_list(lines[i + 1:], own)
     return None
+
+
+def _dash_list(lines: list[str], own: int) -> list[str]:
+    """The values of a list written as dash lines under a field.
+
+    A hand-written profile puts `media:` items one per line, and the reading that turns
+    them back into values has one rule worth stating once: every dash line sits at the
+    same column as the first one, and a dash line indented differently is not a further
+    item, it is somebody's continuation or a mistake, so the list ends there. A blank
+    line or a comment in between is stepped over, and the first line that is not a dash
+    item ends the list unless it is indented deeper than the field itself.
+    """
+    out: list[str] = []
+    deeper = None
+    for following in lines:
+        body = following.lstrip(" \t")
+        if not body or body.startswith("#"):
+            continue
+        col = len(following) - len(following.lstrip(" \t"))
+        if body.startswith("- "):
+            if deeper is None:
+                deeper = col
+            elif col != deeper:
+                break
+            value = _value_of(body[2:])
+            if value:
+                out.append(value)
+        elif col > own:
+            continue
+        else:
+            break
+    return out
 
 
 def _split_pair(body: str) -> Optional[tuple[str, str]]:
