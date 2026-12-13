@@ -6605,3 +6605,61 @@ def test_the_library_row_guard_follows_a_name_the_panel_renamed():
         "the same rename carried into the card has to read as fine")
     assert not disagrees(today, today | {"named_by"}), (
         "a name the row carries and no cell reads is not drift")
+
+
+def test_the_method_picker_rows_the_page_draws_and_the_rows_the_panel_builds_are_the_same_rows():
+    """The preset dropdown is the panel's own table: `state` answers with one row per preset in
+    `calc.PRESETS`, each carrying the name the profile would store, the label the dropdown
+    prints, and the flag saying which midnight that method solves for. The page reads those
+    three and nothing else - the flag decides which of the two groups a method is filed under,
+    the name becomes the option's value, the label becomes the words beside it.
+
+    Nothing ties the two together. Drop `jafari` from the rows and every method lands in the
+    first group, so the dropdown quietly files the Ja'fari methods under "night ends at
+    sunrise" - which is the one mistake this card exists to prevent, since the comment above it
+    says the grouping is arithmetic rather than a label somebody wrote. Drop `label` and the
+    dropdown shows internal names. Add a fourth name in the panel and it is carried to every
+    browser for nobody to read.
+
+    So the guard reads the names off the block that fills the dropdown, reads the keys of the
+    rows `state` builds, and asks that the two sets are the same set.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    at = page_mod.PAGE.index("(st.presets||[]).forEach(x=>")
+    window = page_mod.PAGE[at:page_mod.PAGE.index("}).join('');", at)]
+    drawn = set(re.findall(r"\bx\.([a-z_]\w*)", window))
+    assert len(drawn) >= 3, (
+        f"the dropdown reaches for {sorted(drawn)} off a preset, which is not the three it "
+        "draws: which group it belongs to, what it is called, and what it is named")
+
+    body = look.getsource(webmod.WebPanel.state)
+    at = body.index('"presets": [') + len('"presets": [')
+    built = set(re.findall(r'"([a-z_]+)":', body[at:body.index("for key, value", at)]))
+    assert len(built) >= 3, f"a preset row is built from {sorted(built)}, which is not a row"
+
+    assert drawn == built, (
+        f"the dropdown draws a preset from {sorted(drawn)} and the panel builds it from "
+        f"{sorted(built)}: {sorted(drawn ^ built)} is on one side only, so that name either "
+        "groups or prints nothing, or is sent for nobody to read")
+
+
+def test_the_method_picker_guard_follows_a_name_moved_on_one_side():
+    """The self-proof in both directions: a name carried onto both sides reads as fine, and a
+    name arriving or vanishing on one side is the drift."""
+
+    def disagrees(drawn, built):
+        return drawn != built
+
+    today = {"name", "label", "jafari"}
+    assert not disagrees(today, set(today)), "today's rows were refused"
+    assert disagrees(today, today - {"jafari"}), (
+        "the panel stopped answering with a name the dropdown groups on")
+    assert disagrees(today | {"hours"}, today), (
+        "the panel built a name into the row that no part of the dropdown reads")
+    assert not disagrees(today | {"hours"}, today | {"hours"}), (
+        "the same name taken up by the dropdown has to read as fine")
+    assert not disagrees(today - {"label"}, today - {"label"}), (
+        "a name dropped from both the row and the dropdown has to read as fine")
