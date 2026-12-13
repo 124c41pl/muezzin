@@ -1492,6 +1492,67 @@ def test_the_ci_check_guard_follows_a_script_the_project_renamed():
         "the same check taken out of both files in one edit has to read as fine")
 
 
+def _the_lint_line_the_workflow_runs(workflow: str) -> str:
+    """The one run step that invokes ruff, spelled exactly as the workflow spells it."""
+
+    doc = yaml.safe_load(workflow)
+    lines = []
+    for job in doc["jobs"].values():
+        for step in job["steps"]:
+            for line in (step.get("run") or "").splitlines():
+                if _a_check_command(line) == "ruff check":
+                    lines.append(line.strip())
+    assert len(lines) == 1, f"the workflow's lint step is not shaped as read: {lines}"
+    return lines[0]
+
+
+def test_the_lint_rule_set_is_the_whole_promise_because_the_job_passes_no_flags():
+    """pyproject.toml:63-65 makes the claim in its own comment: "The CI lint job passes no
+    flags, so this file is the whole promise and a contributor running ruff locally is held
+    to exactly the same thing." ci.yml:35 is the line it is about - `run: python -m ruff
+    check`, bare.
+
+    The comment is the only reason to trust `[tool.ruff]` as the full rule set: it says the
+    select list at :85 and the deliberate no-E501 below it are what the red check is
+    actually enforcing. Add a `--select`, `--ignore` or `--config` to the step and the file
+    stops being the promise: a contributor runs `python -m ruff check` at home, sees clean,
+    and the runner turns red on findings their own command was never asked about - or, the
+    other way, a rule dropped from the file is still enforced on the runner and nobody can
+    see why. Nothing read the step back against the sentence, so that drift was a passing
+    test. The claim and the line are checked against each other rather than frozen: a
+    workflow that gains a flag and a comment that says so read as one change."""
+
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    rules = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+
+    line = _the_lint_line_the_workflow_runs(ci)
+    claimed = bool(re.search(r"The CI lint job passes no flags", rules))
+    bare = line == "python -m ruff check"
+    assert claimed == bare, (
+        f"pyproject.toml {'says' if claimed else 'no longer says'} the CI lint job passes no "
+        f"flags, and ci.yml runs {line!r}"
+        + (" : the step carries flags the rule file does not know about, so a local run is "
+           "not the check the runner makes" if claimed and not bare else
+           " : the job runs bare while the rule file no longer claims it does, so nothing "
+           "says the select list is the whole promise"))
+
+
+def test_the_lint_flags_guard_follows_a_flag_added_to_the_job():
+    """Pairing, not a ban on flags: a step that carries one, with the sentence in the rule
+    file changed to say so, reads as one change. Built from pieces so this file cannot match
+    its own patterns."""
+
+    def says_no_flags(claim: bool, line: str) -> bool:
+        return claim == (line == "python -m ruff " + "check")
+
+    bare = "python -m ruff " + "check"
+    assert says_no_flags(True, bare), "the pair as the two files have it was refused"
+    assert not says_no_flags(True, bare + " --select E4,F"), (
+        "a step given a flag while the rule file still promises none read as agreeing")
+    assert says_no_flags(False, bare + " --select E4,F"), (
+        "the same flag, with the sentence carried along, has to read as one change")
+
+
 def _the_folders_the_shipped_profile_names(text: str) -> list[str]:
     """The folders `config/example.yaml` points the program at, as spelled there."""
 
