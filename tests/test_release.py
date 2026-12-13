@@ -1106,7 +1106,7 @@ def test_the_media_page_names_every_kind_the_program_will_take():
     today it said "MP3, M4A, WAV, OGG and FLAC all work": five kinds, while the set this
     program asks about holds eight. The gap was not cosmetic, because the program answers
     a name it will not take by printing the whole set - the refusals at `web.py:1492`,
-    `web.py:1691` and `web.py:2337` each end with `', '.join(sorted(AUDIO_SUFFIXES))`,
+    `web.py:1691` and `web.py:2341` each end with `', '.join(sorted(AUDIO_SUFFIXES))`,
     eight names. So a person holding an `.opus` recording read a page listing five, put
     the file back, and never learned that naming it would have worked - while the same
     person, guessing instead, was told by the program that `.opus` is one of the eight.

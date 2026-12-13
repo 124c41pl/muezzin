@@ -1991,6 +1991,14 @@ class WebPanel:
                                 f"two outputs out of the profile.")
         return said
 
+    def _free_name(self, rows: list, name: str) -> str:
+        """A name the profile does not already use. The panel makes one up from the address
+        it found, and two speakers on one street collide; the second gets a trailing -2."""
+        taken = {(yamledit.entry_scalar(r, "name") or "").lower() for r in rows}
+        while name in taken:
+            name = f"{name}-2"
+        return name
+
     def add_speaker(self, payload: dict) -> dict:
         """Point an output at a speaker the scan just saw.
 
@@ -2017,9 +2025,7 @@ class WebPanel:
                 if (yamledit.entry_scalar(row, "target") or "").lower() == target.lower():
                     raise ValueError(f"{target} is already an output called {row['name']}")
             name = _slug(target)
-            taken = {(yamledit.entry_scalar(r, "name") or "").lower() for r in rows}
-            while name in taken:
-                name = f"{name}-2"
+            name = self._free_name(rows, name)
             fields = {"name": name, "kind": "google_cast", "target": target}
             if payload.get("volume") not in (None, ""):
                 fields["volume"] = float(payload["volume"])
@@ -2056,9 +2062,7 @@ class WebPanel:
             for row in rows:
                 if (yamledit.entry_scalar(row, "host") or "") == host:
                     raise ValueError(f"{host} is already an output called {row['name']}")
-            taken = {(yamledit.entry_scalar(r, "name") or "").lower() for r in rows}
-            while name in taken:
-                name = f"{name}-2"
+            name = self._free_name(rows, name)
             fields = {"name": name, "kind": "lan_box", "host": host}
             if port is not None:
                 fields["port"] = port
