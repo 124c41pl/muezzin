@@ -648,6 +648,20 @@ def flow(values: Iterable[str]) -> str:
     return "[" + ", ".join(scalar(v) for v in values) + "]"
 
 
+def _splice(text: str, row: dict, replacement: list[str]) -> str:
+    """Put a rewritten entry back where it was found.
+
+    Every writer here takes one entry's lines out on its own, changes them, and has to
+    put them back inside the file with everything around them as it was - the comments
+    above, the blank lines, the next entry down. `row["start"]` and `row["end"]` are the
+    place `entries` recorded when it found that entry, so rebuilding the text from
+    anything else would move or drop what the person wrote around the one field they came
+    to change.
+    """
+    lines = _split(text)
+    return "\n".join(lines[:row["start"]] + replacement + lines[row["end"]:])
+
+
 def edit_entry(text, key, index, edits, add_comment=None):
     row = _entry_at(text, key, index)
     indent = " " * _key_indent(row["text"])
@@ -666,8 +680,7 @@ def edit_entry(text, key, index, edits, add_comment=None):
             if isinstance(value, (list, tuple)):
                 while hit + 1 < len(out) and out[hit + 1].lstrip().startswith("- "):
                     del out[hit + 1]
-    lines = _split(text)
-    return "\n".join(lines[:row["start"]] + out + lines[row["end"]:])
+    return _splice(text, row, out)
 
 
 def edit_entry_map(text, key, index, field, name, value):
@@ -735,8 +748,7 @@ def edit_entry_map(text, key, index, field, name, value):
         line = f"{pad}{scalar(name)}: {scalar(value)}"
         out = out[:last + 1] + [line] + out[last + 1:] if hit is not None \
             else out + [f"{indent}{field}:", line]
-    lines = _split(text)
-    return "\n".join(lines[:row["start"]] + out + lines[row["end"]:])
+    return _splice(text, row, out)
 
 
 def _entry_lines(fields: dict, comment: Optional[str] = None) -> list[str]:
@@ -827,8 +839,7 @@ def drop_field(text, key, index, field):
         gone.add(j)
         j += 1
     out = [line for i, line in enumerate(out) if i not in gone]
-    lines = _split(text)
-    return "\n".join(lines[:row["start"]] + out + lines[row["end"]:])
+    return _splice(text, row, out)
 
 
 def _at(line, field, column):
