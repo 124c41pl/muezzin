@@ -6175,112 +6175,6 @@ def test_the_environment_variable_guard_follows_a_variable_being_renamed():
         "a documented variable the program never reads reads wrong"
 
 
-def _the_events_the_manual_writes_out():
-    """The keys of every event the manual writes out under `events:` (docs/HOW-IT-WORKS.md:497-522).
-
-    Returns one list of keys per event, or None when the manual no longer shows events in
-    that shape."""
-
-    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
-    events = []
-    for block in re.findall(r"(?s)```yaml\n(.*?)```", text):
-        if not re.search(r"(?m)^events:", block):
-            continue
-        body = block.split("events:", 1)[1]
-        for item in re.split(r"(?m)^(?=\s*- )", body):
-            if not item.strip().startswith("- "):
-                continue
-            events.append(re.findall(r"(?m)^\s*(?:- )?([a-z_]+):", item))
-    return events or None
-
-
-def _the_keys_an_event_may_carry():
-    """The keys one event entry may carry, as the program defines them."""
-
-    import dataclasses
-
-    from muezzin.config import EventConfig
-
-    return {field.name for field in dataclasses.fields(EventConfig)}
-
-
-def test_the_manuals_event_example_uses_the_keys_an_event_accepts():
-    """docs/HOW-IT-WORKS.md:497-522 writes out four events, and that block is the one place
-    a reader meets the whole shape of an appointment:
-
-        events:
-          - name: fajr-adhan
-            at: fajr
-            offset_min: -5
-            media: [fajr.mp3]
-            targets: [study, house-group]
-            volume: 0.5
-            members:
-              Kitchen speaker: 0.6
-
-    Nothing tied those keys to EventConfig. The loader reads an event with `item.get(...)`
-    for every key and never refuses an extra one, so a key renamed in config.py - or a key
-    the manual invented - stays in the example teaching a line that does nothing in the
-    file it was copied into, and the profile still loads clean. The other direction is the
-    quieter one: a key added to EventConfig, like `days:` was, goes unstudied because no
-    document ever mentions it.
-
-    So every key the manual writes out under `events:` has to be a key the program reads
-    there, and every key an event reads has to be named somewhere in the README or the
-    manual. A pairing, not a frozen nine: keys can be renamed or added as long as the
-    prose moves with them."""
-
-    shown = _the_events_the_manual_writes_out()
-    assert shown, (
-        "the manual no longer writes out events this can read, which is the shape this "
-        "holds")
-    fields = _the_keys_an_event_may_carry()
-    assert fields, "an event reads no keys at all, so this guard is idle"
-
-    for keys in shown:
-        invented = [key for key in keys if key not in fields]
-        assert not invented, (
-            f"the manual's event example writes {invented}, and an event carries "
-            f"{sorted(fields)}")
-        assert len(set(keys)) == len(keys), f"{keys} written twice in one event"
-
-    prose = ((REPO / "README.md").read_text(encoding="utf-8")
-             + (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
-    untaught = sorted(key for key in fields if f"`{key}`" not in prose and
-                      f"`{key}:" not in prose and f"{key}:" not in prose)
-    assert not untaught, (
-        f"an event reads {untaught} and neither the README nor the manual names it")
-
-
-def test_the_event_key_guard_follows_a_key_being_renamed():
-    """Pairing, not a frozen shape. The key names on both sides are rebuilt from pieces so
-    the fixture cannot agree with the live files by accident."""
-
-    def verdict(shown, fields, prose):
-        problems = [f"{key} is not a key an event reads" for key in shown
-                    if key not in fields]
-        problems += [f"{key} goes undocumented" for key in sorted(fields)
-                     if f"`{key}`" not in prose and f"{key}:" not in prose]
-        return problems
-
-    fields = {"name", "at", "off" + "set_min", "me" + "dia", "ran" + "dom",
-              "tar" + "gets", "vol" + "ume", "mem" + "bers", "da" + "ys"}
-    shown = ["name", "at", "offset" + "_min", "media", "targets"]
-    prose = " ".join(f"`{key}`" for key in fields)
-    today = verdict(shown, fields, prose)
-    assert not today, f"the repo as shipped was refused: {today}"
-    assert verdict(["name", "at", "shift" + "_min"], fields, prose), \
-        "a key the program does not read there reads wrong"
-    assert verdict(shown, fields - {"media"}, prose), \
-        "a documented key nothing reads reads wrong"
-    assert not verdict(["name", "at", "shift" + "_min"],
-                       fields - {"offset" + "_min"} | {"shift" + "_min"},
-                       prose.replace("`offset" + "_min`", "`shift" + "_min`")), \
-        "a key renamed in the program and in the manual together has to pass"
-    assert verdict(shown, fields | {"mute" + "_until"}, prose), \
-        "a key the program reads and nobody documents reads wrong"
-
-
 def _the_method_keys_the_documents_write_out():
     """The keys of every `method:` block the README and the manual write out.
 
@@ -6850,4 +6744,109 @@ def test_the_output_key_guard_follows_a_key_being_renamed():
         "a key the loader takes and no document names reads wrong"
     assert not verdict(written + ["mute" + "_until"], taken | {"mute" + "_until"},
                        prose + " mute" + "_until"), \
+        "a key added to the loader and to the documents together has to pass"
+
+
+def _the_event_entries_the_documents_write_out():
+    """The keys of every entry the README, the manual and the sample profile write under
+    `events:`. Returns one list of keys per entry, or None when none is written."""
+
+    import yaml
+
+    entries = []
+
+    def harvest(parsed):
+        if not isinstance(parsed, dict):
+            return
+        for item in parsed.get("events") or []:
+            if isinstance(item, dict):
+                entries.append([str(key) for key in item])
+
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
+        text = (REPO / doc).read_text(encoding="utf-8")
+        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
+            try:
+                harvest(yaml.safe_load(fence))
+            except yaml.YAMLError:
+                continue
+    sample = REPO / "config" / "example.yaml"
+    if sample.is_file():
+        try:
+            harvest(yaml.safe_load(sample.read_text(encoding="utf-8")))
+        except yaml.YAMLError:
+            pass
+    return entries or None
+
+
+def test_the_event_entries_the_documents_write_use_the_keys_an_event_takes():
+    """docs/HOW-IT-WORKS.md:497 writes out the fullest appointment a reader meets - `name`,
+    `at`, `offset_min`, `media`, `targets`, `volume`, and a `members:` map naming rooms
+    inside a group - and the sample profile at config/example.yaml:70 writes three more,
+    shorter ones. The loader reads every one of those keys with `item.get(...)` and never
+    refuses an extra, so a key it does not name sits in the example teaching a line that
+    does nothing in the file it was copied into, and the profile still loads clean.
+
+    The version this replaces scanned the manual with a regular expression, split a fence
+    on `- `, and read only fences whose line began `events:` at column zero. The sample
+    profile at config/example.yaml:70 is a file rather than a fence, so its three events
+    were never parsed at all, and the flattening it did instead - split the block on the
+    list dashes, then take every `^word:` line under one - is re-deriving YAML by hand,
+    which is how a nested map or a comment inside an entry stops being what it is. These
+    fences and that file are read as the YAML they are.
+
+    Both directions are held, so a key the loader stops reading has to leave the documents,
+    and one it starts reading has to be named in them; `days:` arrived that way and the
+    guard is what makes the next one impossible to lose."""
+
+    import dataclasses
+
+    from muezzin import config
+
+    entries = _the_event_entries_the_documents_write_out()
+    assert entries and len(entries) >= 4, (
+        f"only {len(entries or [])} event entry is written out, and the manual alone "
+        "writes four: this guard has nearly nothing to read")
+
+    taken = {field.name for field in dataclasses.fields(config.EventConfig)}
+    assert len(taken) >= 9, f"an event now carries {len(taken)} keys, was nine"
+
+    for keys in entries:
+        assert len(set(keys)) == len(keys), f"{keys} written twice in one entry"
+        stray = sorted(key for key in keys if key not in taken)
+        assert not stray, (
+            f"a document writes {stray} under `events:`, and the loader reads "
+            f"{sorted(taken)}: the extra key loads and changes nothing about that moment")
+
+    prose = "\n".join((REPO / doc).read_text(encoding="utf-8")
+                      for doc in ("README.md", "docs/HOW-IT-WORKS.md", "config/example.yaml"))
+    untaught = sorted(key for key in taken if f"`{key}`" not in prose and key not in prose)
+    assert not untaught, (
+        f"an event carries {untaught} and no document mentions it: a knob that exists and "
+        "is never named is a knob nobody uses")
+
+
+def test_the_event_entry_key_guard_follows_a_key_being_renamed():
+    """A key renamed in the loader and in the documents together reads as one change;
+    renamed on one side only, or invented on either side, does not. Built from pieces so
+    this file cannot agree with the documents by accident."""
+
+    def verdict(written, taken, prose):
+        stray = sorted(key for key in written if key not in taken)
+        untaught = sorted(key for key in taken if key not in prose)
+        return stray + untaught
+
+    taken = {"na" + "me", "a" + "t", "offset_" + "min", "me" + "dia", "ran" + "dom",
+             "tar" + "gets", "vol" + "ume", "memb" + "ers", "da" + "ys"}
+    written = sorted(taken)
+    prose = " ".join(taken)
+    assert not verdict(written, taken, prose), \
+        f"the repo as shipped was refused: {verdict(written, taken, prose)}"
+    assert verdict(written + ["delay_" + "min"], taken, prose), \
+        "a key the loader never looks at, written in a document, reads wrong"
+    assert verdict(written, taken - {"offset" + "_min"} | {"delay" + "_min"}, prose), \
+        "a key renamed in the loader and left in the documents reads wrong"
+    assert verdict(written, taken | {"on" + "ly_weeks"}, prose), \
+        "a key the loader reads and no document names reads wrong"
+    assert not verdict(written + ["on" + "ly_weeks"], taken | {"only" + "_weeks"},
+                       prose + " only" + "_weeks"), \
         "a key added to the loader and to the documents together has to pass"
