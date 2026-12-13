@@ -6158,3 +6158,112 @@ def test_the_level_bound_guard_follows_a_bound_the_panel_moved():
     assert not disagrees({(0.0, 1.0)}, (0.0, 1.0), (0.0, 1.0)), "unchanged read as drift"
     assert not disagrees({(0.0, 100.0)}, (0.0, 100.0), (0.0, 100.0)), (
         "the same widening carried into the slider and the sentence has to read as fine")
+
+
+def _the_writes_the_page_keeps_a_reply_from():
+    """(path, words) for every POST the page presses and then reads something off the answer.
+
+    The page keeps a reply in a variable when the sentence it says out loud needs a fact from
+    the panel: `vol.volume` after a level press, `rn.renamed` and `rn.events_rewritten` after a
+    rename, `j.playlist` after putting a recording into an event. Each ask is found where it is
+    written, and its window runs from the ask to the end of the handler that pressed it, so a
+    word is credited to the ask that answered it and not to some other variable of the same
+    name elsewhere in the script.
+    """
+    from muezzin import page as page_mod
+
+    script = page_mod.PAGE
+
+    def close_of(text, open_at):
+        depth = 0
+        for i in range(open_at, len(text)):
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    return i
+        return open_at + 400
+
+    found = {}
+    for ask in re.finditer(r"(\w+)=await api\('(/api/[a-z_/]+)'", script):
+        var, path = ask.group(1), ask.group(2)
+        where = script.index("(", ask.start())
+        end = close_of(script, where)
+        window = script[ask.start():end + 400]
+        # The handler ends at the `});` that closes the press, not at the one closing the ask
+        # itself, which sits in the middle of the same line.
+        last = window.find("});", end - ask.start() + 1)
+        if last > 0:
+            window = window[:last]
+        for word in re.findall(rf"\b{var}\.([a-z_]\w*)", window):
+            found.setdefault(path, set()).add(word)
+    return found
+
+
+def _the_words_a_write_route_answers_with():
+    """Every word the panel puts in the reply of a write route, read off the method the
+    dispatcher hands that route to: a quoted key, or a subscript it writes into the reply."""
+
+    import inspect as look
+
+    dispatcher = look.getsource(webmod._Handler.do_POST)
+    routes = dict(re.findall(
+        r'self\.path == "(/api/[a-z_/]+)":\s*\n\s*self\._json\(self\.panel\.(\w+)\(', dispatcher))
+    assert len(routes) >= 18, (
+        f"only {len(routes)} write routes were read off the dispatcher, so the pairing below "
+        "was priced against a fraction of the panel")
+    keys = set()
+    for method in routes.values():
+        body = look.getsource(getattr(webmod.WebPanel, method))
+        keys |= set(re.findall(r'"([a-z_]+)":', body))
+        keys |= set(re.findall(r'\["([a-z_]+)"\]', body))
+    return set(routes), keys
+
+
+def test_every_word_the_page_reads_off_a_write_reply_is_one_that_write_answers_with():
+    """The page does not make up what happened after a press: it says what the panel answered.
+    A level press reads `volume` back out of the reply so the line under the slider can name the
+    number that is now in force, a rename reads `renamed` and `events_rewritten`, a hold reads
+    `unchanged` so it can say "already held back" instead of claiming a change.
+
+    Every one of those words is priced - the press tests assert the reply carries them, and the
+    page tests assert the sentence is written. What nothing prices is the two ends meeting.
+    Rename the key in the panel - `renamed` to `was_renamed`, say - and its own tests move with
+    it, the page keeps reading `rn.renamed`, gets undefined, and tells the person
+    "undefined became undefined" while the profile really did change. The same in the other
+    direction: the page reaching for a word a write stopped answering is a control that reports
+    nothing.
+
+    So the guard reads the asks the page presses and keeps, and the keys each of those routes
+    answers with, and asks that every word the page reaches for is one the panel puts there.
+    """
+    asked = _the_writes_the_page_keeps_a_reply_from()
+    routes, keys = _the_words_a_write_route_answers_with()
+    pressed = {path: words for path, words in asked.items() if path in routes and words}
+    assert len(pressed) >= 6, (
+        f"only {len(pressed)} write presses were found where the page reads something off the "
+        "answer, so this guard stopped seeing the pairing it prices")
+    read = {word for words in pressed.values() for word in words}
+    missing = read - keys - {"error"}
+    assert not missing, (
+        f"the page reads {sorted(missing)} off a write reply and none of those writes answers "
+        "with those words, so the sentence under that control prints nothing")
+
+
+def test_the_write_reply_word_guard_follows_a_word_the_panel_renamed():
+    """Same self-proof as the state guard: a word carried by both ends reads as fine, one the
+    panel answers with and the page never reaches for reads as fine, and one the page reaches
+    for alone is the drift."""
+
+    def disagrees(read, answered):
+        return bool(read - answered - {"error"})
+
+    renamed, rewritten = "renamed", "events" + "_rewritten"
+    assert not disagrees({renamed, rewritten}, {renamed, rewritten}), "today's pairing was refused"
+    assert disagrees({renamed, "was_renamed"}, {renamed, rewritten}), (
+        "the page reached for a word the write no longer answers with")
+    assert not disagrees({"was_renamed", rewritten}, {"was_renamed", rewritten}), (
+        "the same rename carried into the page has to read as fine")
+    assert not disagrees({renamed}, {renamed, rewritten}), (
+        "a word the panel answers with and the page has no use for is not drift")
