@@ -3594,3 +3594,143 @@ def test_the_log_sweep_page_guard_follows_the_roll_policy_being_raised():
         "one change, and it has to pass"
     assert verdict(21, 21, ("wrapper", "err", "out"), 6, 5, raised, 6) == ["policy"], \
         "a page that adds the names but still quotes the old roll policy has to read wrong"
+
+
+def _the_firewall_rules_the_readme_describes(readme: str):
+    """The Windows-install bullet in README.md:638-643, read as the claims it makes:
+    (rule names in the order named, {rule: port it is said to open}, the rule the netsh
+    command names, whether it says any profile, whether it says the local subnet)."""
+
+    bullet = re.search(r"(?m)^\* A Windows install opens.*?(?=^\*|\Z)", readme, re.S)
+    assert bullet, ("the README no longer carries the bullet that tells a reader what the "
+                    "Windows install left open on the network")
+    body = bullet.group(0)
+    named = re.findall(r"`(muezzin [a-z]+)`", body)
+    assert named, "the README's firewall bullet names no rule at all"
+    ports = {rule: int(port) for rule, port in
+             re.findall(r"`(muezzin [a-z]+)` for [^.;]*?(\d{4})", body)}
+    dialed = re.findall(r'show rule name="([^"]+)"', body)
+    return (named, ports, dialed, "any firewall profile" in body,
+            "local subnet" in body)
+
+
+def test_what_the_readme_says_the_windows_install_opened_is_what_it_opened():
+    """README.md:638-643 is where someone who installed muezzin on a Windows box reads what
+    the installer did to their network: "A Windows install opens both ports to the local
+    subnet on any firewall profile... The two rules are named for what they let through:
+    `muezzin panel` for the page on 8020, and `muezzin media` for the recordings on 8010.
+    So what the installer actually did is one line to read back: `netsh advfirewall firewall
+    show rule name="muezzin panel"`". Every piece of that is a fact about lines in two other
+    files, and none of it was joined to them: the names come from the add lines in
+    `muezzin-setup.iss`, the ports from the loop in install.ps1 that opens the same rules by
+    number, and the profile and subnet wording from `profile=any` and `remoteip=localsubnet`
+    on those add lines.
+
+    The quiet direction is the rename and the move. Rename a rule in the installer, and the
+    README sends the reader to `show rule name="muezzin panel"`, which answers "No rules
+    match" while a rule under the new name sits open on the local subnet. Move the page to
+    another port and the bullet goes on calling 8020 the page. Narrow a rule to one profile
+    and the paragraph keeps explaining that a home network filed as Public is covered.
+
+    Nothing here is frozen: the names are read from the installer rather than remembered, the
+    ports from the manual install's own loop, and the profile and subnet checks only fire on
+    the wording the README actually uses - so renaming the rules in both installers,
+    SECURITY.md and the README together is one edit that passes."""
+
+    readme = (HERE / "README.md").read_text(encoding="utf-8-sig")
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    named, ports, dialed, any_profile, local_subnet = (
+        _the_firewall_rules_the_readme_describes(readme))
+
+    opened = _the_rules_the_setup_installer_opens()
+    assert opened, "the setup installer no longer opens anything through the firewall"
+    assert set(named) == opened, (
+        f"the README explains {' and '.join(sorted(set(named)))} as what the install opened, "
+        f"while the installer opens {' and '.join(sorted(opened))}")
+
+    manual = _the_ports_the_manual_install_opens()
+    assert manual, "install.ps1 no longer spells out the rules it puts up"
+    assert set(ports) == set(manual), (
+        f"the README numbers the rules {' and '.join(sorted(ports))}, and the manual install "
+        f"opens {' and '.join(sorted(manual))}")
+    for rule, said in ports.items():
+        assert said == manual[rule], (
+            f"the README calls {rule} the thing on {said} and the install opens that rule on "
+            f"{manual[rule]}")
+
+    assert dialed, ("the README stops handing the reader a line to read the rules back with, "
+                    "which is the only place the install's firewall work is checkable")
+    assert set(dialed) <= set(named), (
+        f"the README tells a reader to ask the firewall for {' and '.join(sorted(dialed))}, "
+        f"names it never introduced: {' and '.join(sorted(named))}")
+
+    adds = [line for line in setup.splitlines() if "firewall add rule" in line]
+    if any_profile:
+        wide = [line for line in adds if "profile=any" in line]
+        assert len(wide) == len(adds), (
+            f"the README says the install opens its rules on any firewall profile and "
+            f"{len(adds) - len(wide)} of its {len(adds)} add lines no longer does, which is "
+            "the sentence explaining why a network Windows files as Public still works")
+    if local_subnet:
+        scoped = [line for line in adds if "remoteip=localsubnet" in line]
+        assert len(scoped) == len(adds), (
+            f"the README says the rules reach the local subnet and {len(adds) - len(scoped)} "
+            f"of the installer's {len(adds)} add lines no longer scope themselves that way")
+
+
+def test_the_readme_firewall_guard_follows_the_rules_being_renamed():
+    """Pairing, not frozen names: a README naming a rule the installer never opens reads
+    wrong, and the same edit carried through both installers and the page reads as one
+    change. Built from literal pieces so this file cannot match its own patterns."""
+
+    def verdict(named, ports, dialed, opened, manual, adds):
+        problems = []
+        if set(named) != opened:
+            problems.append("names")
+        if set(ports) != set(manual):
+            problems.append("portset")
+        if any(ports[rule] != manual[rule] for rule in set(ports) & set(manual)):
+            problems.append("ports")
+        if not set(dialed) <= set(named):
+            problems.append("dial")
+        if sum(1 for line in adds if "profile=any" in line) != len(adds):
+            problems.append("profile")
+        return problems
+
+    shipped_names = ["muezzin " + "panel", "muezzin " + "media"]
+    shipped_adds = ['add rule name=""muezzin panel"" profile=any',
+                    'add rule name=""muezzin media"" profile=any']
+    assert verdict(shipped_names, {shipped_names[0]: 8020, shipped_names[1]: 8010},
+                   [shipped_names[0]], set(shipped_names),
+                   {shipped_names[0]: 8020, shipped_names[1]: 8010}, shipped_adds) == [], \
+        "the page and the installers as shipped were refused"
+    assert verdict(["muezzin " + "radio"], {shipped_names[0]: 8020, shipped_names[1]: 8010},
+                   ["muezzin " + "radio"], set(shipped_names),
+                   {shipped_names[0]: 8020, shipped_names[1]: 8010},
+                   shipped_adds) == ["names"], \
+        "a page naming a rule nobody opens has to read wrong"
+    assert verdict(shipped_names, {shipped_names[0]: 8080, shipped_names[1]: 8010},
+                   [shipped_names[0]], set(shipped_names),
+                   {shipped_names[0]: 8020, shipped_names[1]: 8010},
+                   shipped_adds) == ["ports"], \
+        "a page calling a rule the thing on a port the install does not open it on has to " \
+        "read wrong"
+    renamed = ["muezzin " + "page", "muezzin " + "clips"]
+    renamed_adds = ['add rule name=""muezzin page"" profile=any',
+                    'add rule name=""muezzin clips"" profile=any']
+    assert verdict(renamed, {renamed[0]: 8020, renamed[1]: 8010}, [renamed[0]],
+                   set(renamed), {renamed[0]: 8020, renamed[1]: 8010},
+                   renamed_adds) == [], \
+        "the rules renamed in both installers and in the page are one edit, and it has to pass"
+    assert verdict(renamed, {renamed[0]: 8020, renamed[1]: 8010}, [shipped_names[0]],
+                   set(renamed), {renamed[0]: 8020, renamed[1]: 8010},
+                   renamed_adds) == ["dial"], \
+        "a page that renamed its rules but still hands the reader the old name to ask the " \
+        "firewall for has to read wrong"
+    assert verdict(shipped_names, {shipped_names[0]: 8020, shipped_names[1]: 8010},
+                   [shipped_names[0]], set(shipped_names),
+                   {shipped_names[0]: 8020, shipped_names[1]: 8010},
+                   ['add rule name=""muezzin panel"" profile=private',
+                    'add rule name=""muezzin media"" profile=any']) == ["profile"], \
+        "a rule narrowed to one profile under a page still promising any profile has to " \
+        "read wrong"
