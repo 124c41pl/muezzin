@@ -1578,8 +1578,6 @@ class WebPanel:
             for knob in ("offset_min", "volume"):
                 if payload.get(knob) not in (None, ""):
                     fields[knob] = float(payload[knob]) if knob == "volume" else int(payload[knob])
-            if payload.get("targets"):
-                fields["targets"] = [str(t) for t in payload["targets"]]
             if row is None:
                 name = f"{at}-friday" if friday else f"{at}-adhan"
                 new = yamledit.append_entry(text, "events",

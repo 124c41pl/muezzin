@@ -7151,3 +7151,58 @@ def test_the_dispatcher_word_guard_follows_a_word_nobody_sends():
         "the same word carried by a sender has to read as fine")
     assert not spare({days}, {days, text}), (
         "a word something sends that the dispatcher does not read is not drift")
+
+
+def test_every_word_a_write_handler_reaches_for_is_one_something_sends():
+    """The dispatcher guard stops the routing layer collecting spare names; the same thing happens
+    one level down, where a handler lifts a word out of the body. `set_audio` used to write
+    `fields["targets"]` for a body that named `targets`, and nothing has ever named it: the page's
+    clip pickers send `at`, `friday`, `media` and `random`, and no press test sends it either. That
+    branch is not dormant, it is a second way to rewrite which speakers an appointment fires on -
+    reachable by anyone who guesses the word, invisible to every control, and unmentioned by the
+    docstring that goes to some trouble to say exactly which words the handler treats as
+    statements. It came out; this guard is what keeps the next one from going back in.
+
+    A word counts as sent if the page puts it in a body or a press test posts one, because most
+    write routes are pressed by tests alone. Words a handler reaches for through a variable -
+    the `for knob in ("offset_min", "volume")` loop - are not literals and are not claimed here."""
+    from muezzin import page as page_mod
+
+    source = pathlib.Path(webmod.__file__).read_text(encoding="utf-8")
+    wanted = set(re.findall(r'(?:payload|body)(?:\.get\(|\[)\s*"([a-z_]+)"', source))
+    assert len(wanted) >= 20, (
+        f"only {sorted(wanted)} words were read out of the handlers, so this guard is blind")
+
+    sent: set = set()
+    for match in re.finditer(r"api\('(/api/[a-z/]+)',\s*\{([^}]*)\}\)", page_mod.PAGE):
+        sent.update(re.findall(r"([a-z_]+)\s*:", match.group(2)))
+    for match in re.finditer(r'"/api/[a-z_/]+", *(\{[^}]*\})', pathlib.Path(__file__).read_text(
+            encoding="utf-8")):
+        sent.update(re.findall(r'"([a-z_]+)":', match.group(1)))
+    assert len(sent) >= 15, (
+        f"only {sorted(sent)} body words were read out of the senders, so this guard is blind")
+
+    spare = sorted(wanted - sent)
+    assert not spare, (
+        f"the handlers reach for {spare} in a body and neither the page nor a press test ever "
+        "sends it, so that is a way to change the profile that no control offers and no test uses")
+
+
+def test_the_handler_word_guard_follows_a_word_no_control_offers():
+    """The self-proof: today's words read as fine, a word a handler reaches for that no sender
+    names is the drift, and a word carried by a sender is fine again."""
+
+    def spare(wanted, sent):
+        return bool(wanted - sent)
+
+    media, at = "med" + "ia", "at"
+    assert not spare({at, media}, {at, media}), "today's handler words were refused"
+    assert spare({at, media, "tar" + "gets"}, {at, media}), (
+        "the handler reached for the speakers of an appointment and nothing sends them")
+    assert not spare({at, media, "targets"}, {at, media, "targets"}), (
+        "the same word carried by a sender has to read as fine")
+    assert not spare({at}, {at, media}), (
+        "a word something sends that no handler reads is not drift")
+
+
+
