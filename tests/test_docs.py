@@ -6933,3 +6933,91 @@ def test_the_number_guard_follows_a_range_moving():
         "the range moved in the code and the example stayed behind"
     assert verdict([0.0, 4.0], 0.0, 1.0) == [4.0], \
         "a level above what the page can even ask for reads fine"
+
+
+def _the_profile_path_the_container_hands_over():
+    """The profile path the image's entrypoint writes a starter into and tells a person
+    where it put it (docker-entrypoint.sh)."""
+
+    script = (REPO / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    written = re.search(r'(?m)^CONFIG=(/\S+)/muezzin\.yaml\s*$', script)
+    return written.group(0).split("=", 1)[1].strip('"') if written else None
+
+
+def _the_profile_paths_the_documents_tell_the_daemon_to_read():
+    """Every `-c <path>` the README, the manual and docker-compose.yml tell a container to
+    read, as (where, path) pairs."""
+
+    asked = []
+    for doc in ("README.md", "docs/HOW-IT-WORKS.md", "docker-compose.yml"):
+        for number, line in enumerate((REPO / doc).read_text(encoding="utf-8").splitlines(),
+                                      start=1):
+            for path in re.findall(r'(?<![\w])-c\D{0,4}?(/\S+?\.yaml)', line):
+                asked.append((f"{doc}:{number}", path.rstrip('",')))
+    return asked
+
+
+def test_the_profile_a_container_is_told_to_read_is_the_one_its_entrypoint_writes():
+    """A container arrives with an empty config volume, so its entrypoint writes a starter
+    profile and prints one line saying where. Every compose example and every `docker run`
+    line in this repository then starts the daemon with `-c` naming a path, and the manual
+    tells a reader to run `muezzin init -c` at that path themselves.
+
+    Those two paths are written in three files by different hands and had never been
+    compared. The drift is quiet in a way the usual container mistake is not: an entrypoint
+    that writes `CONFIG=/srv/muezzin/muezzin.yaml` while the compose file still says `-c
+    /app/config/muezzin.yaml` leaves the daemon starting happily, finding nothing at the
+    path it was handed, and falling back to whatever its own defaults are - a page with no
+    prayer times, on a container that logs "writing a starter" as though it had helped.
+    Nothing stops, nothing reports, and the speakers stay silent on schedule.
+
+    So the path the entrypoint hands over has to be the path the documents tell the daemon
+    to read, in all of them, and it has to be named in the documents at all - a container
+    that writes a profile somewhere no instruction mentions is a profile nobody can edit."""
+
+    handed_over = _the_profile_path_the_container_hands_over()
+    assert handed_over, (
+        "docker-entrypoint.sh no longer names a CONFIG path this can read, and every "
+        "container instruction in the repo depends on it")
+
+    asked = _the_profile_paths_the_documents_tell_the_daemon_to_read()
+    assert len(asked) >= 4, (
+        f"only {len(asked)} container instructions name a profile path, and the README, "
+        "the manual and docker-compose.yml between them write more than that")
+
+    for where, path in asked:
+        assert path == handed_over, (
+            f"{where} tells the daemon to read {path}, while the image's entrypoint writes "
+            f"the starter to {handed_over}: the container starts, finds nothing where it was "
+            "told to look, and runs on defaults with no prayer times in them")
+
+    prose = "\n".join((REPO / doc).read_text(encoding="utf-8")
+                      for doc in ("README.md", "docs/HOW-IT-WORKS.md", "docker-compose.yml"))
+    assert handed_over in prose, (
+        f"the container keeps its profile at {handed_over} and no document says so: the "
+        "file a person needs to edit is invisible to them")
+
+
+def test_the_container_profile_path_guard_follows_a_move_in_both_files():
+    """A path moved in the image and in the instructions together reads as one change; one
+    half alone does not. Built from pieces so this file cannot agree with the repo by
+    accident."""
+
+    def verdict(asked, written, prose):
+        return ([path for path in asked if path != written]
+                + ([] if written in prose else [written]))
+
+    both = "/app/" + "config/muezzin.yaml"
+    asked = [both, both, both]
+    prose = " ".join(asked)
+    assert not verdict(asked, both, prose), \
+        f"the repo as shipped was refused: {verdict(asked, both, prose)}"
+    assert verdict(asked, "/srv/" + "muezzin/muezzin.yaml", prose), \
+        "the image moved where it writes the starter and the instructions stayed behind"
+    assert verdict(["/srv/" + "muezzin/muezzin.yaml", both], both, prose), \
+        "one example left reading the old path reads wrong"
+    moved = "/srv/" + "muezzin/muezzin.yaml"
+    assert not verdict([moved, moved], moved, prose + " " + moved), \
+        "a path moved in the image and in the documents together has to pass"
+    assert verdict([both], both, "a page that never names the file"), \
+        "a profile path no instruction mentions reads wrong"
