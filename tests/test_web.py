@@ -5760,3 +5760,34 @@ def test_the_refusal_guard_follows_a_sentence_the_project_reworded():
     assert heard(moved, f'raise ValueError("{moved}")'), (
         "the same rewording carried into the test has to read as fine")
     assert not heard("", 'raise ValueError("anything")'), "an empty sentence read as heard"
+
+
+def test_every_kind_of_day_the_daemon_names_has_a_wash_and_every_wash_has_a_kind():
+    """The fast, the feast and the mourning day the daemon names come over as a pill, and the
+    pill gets its colour from the kind: the page draws `class="mark mourn"` and the stylesheet
+    says what `mourn`, `celebrate` and `plain` look like. Three files hold the three halves -
+    the table in `hijri.py`, the drawing in the page, the rule in the stylesheet - and a kind
+    that arrives with no rule beside it draws an unstyled grey pill that reads as broken rather
+    than as a day of the year, which is exactly how the wash looked before it had one. A rule
+    for a kind nothing produces is the same drift from the other side: it looks cared for and
+    paints nothing."""
+    from muezzin.hijri import OBSERVANCES
+    from muezzin.page import PAGE
+
+    kinds = {entry[4] for entry in OBSERVANCES}
+    assert len(OBSERVANCES) >= 12, f"the table of occasions shrank to {len(OBSERVANCES)}"
+    assert kinds, "no occasion carries a kind at all"
+
+    washes = set(re.findall(r"\.mark\.([a-z]+)", PAGE))
+    assert washes, "the stylesheet no longer styles a mark by its kind at all"
+    assert 'class="mark ${esc(m.kind)}"' in PAGE, (
+        "the page no longer draws the kind onto the pill, so the wash cannot follow the day")
+
+    unstyled = sorted(kinds - washes)
+    assert not unstyled, (
+        f"the daemon names {' and '.join(unstyled)} and the stylesheet has no rule for it, so "
+        "that day of the year draws an unstyled pill next to the ones that have a colour")
+    painted = sorted(washes - kinds)
+    assert not painted, (
+        f"the stylesheet still paints {' and '.join(painted)} and no occasion is ever that, so "
+        "the rule looks cared for and colours nothing")
