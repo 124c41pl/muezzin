@@ -3399,3 +3399,94 @@ def test_the_setup_name_guard_follows_a_renamed_build_output():
     carried = ["muezzin-setup-<version>.exe", "muezzin-setup-<version>-r7.exe"]
     assert verdict(renamed, carried) == [], \
         "the same rename carried into the page is a change, and it has to pass"
+
+
+def _the_target_the_package_declares(pyproject: str):
+    """The (module, attribute) the `muezzin` console script starts, as pyproject spells it."""
+
+    lines = pyproject.splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == "[project.scripts]"), None)
+    assert start is not None, "pyproject.toml declares no [project.scripts] any more"
+    pairs = []
+    for line in lines[start + 1:]:
+        if not line.strip() or line.strip().startswith("["):
+            break
+        made = re.match(r'\s*[\w-]+\s*=\s*"([\w.]+):(\w+)"', line)
+        if made:
+            pairs.append((made.group(1), made.group(2)))
+    assert len(pairs) == 1, f"the package now declares more than one console script: {pairs}"
+    return pairs[0]
+
+
+def _the_target_the_frozen_build_calls(entry: str):
+    """The (module, attribute) the frozen build's entry script imports and then calls."""
+
+    imported = re.findall(r"^from ([\w.]+) import (\w+)", entry, re.M)
+    assert len(imported) == 1, (
+        f"muezzin-service-entry.py imports in a shape this test cannot read: {imported}")
+    module, name = imported[0]
+    assert re.search(rf"\b{re.escape(name)}\(\)", entry), (
+        f"muezzin-service-entry.py imports {name} and never calls it")
+    return module, name
+
+
+def _the_target_the_packaging_page_names(page: str):
+    """The (module, attribute) the packaging page's own table says that script runs."""
+
+    rows = [ln for ln in page.splitlines()
+            if ln.lstrip().startswith("|") and "service-entry.py" in ln]
+    assert len(rows) == 1, f"the packaging page names the entry script in {len(rows)} rows"
+    named = re.findall(r"`([\w.]+):(\w+)`", rows[0])
+    assert len(named) == 1, f"that row spells its entry target as: {named}"
+    return named[0]
+
+
+def test_the_frozen_service_starts_the_target_the_console_script_starts():
+    """Three files spell one entry target. pyproject.toml:39 declares the installed command
+    as `muezzin = "muezzin.cli:main"`; packaging/windows-service/muezzin-service-entry.py is
+    the frozen build's entry and reads `from muezzin.cli import main`; and the packaging
+    page's own table at :19 promises "`muezzin-service-entry.py` | The frozen build's entry:
+    the same `muezzin.cli:main` the console script runs".
+
+    The claim in that row is the only reason the frozen service and an installed wheel can
+    be treated as the same program, and the entry script is the one file the build actually
+    runs - PyInstaller never reads pyproject's scripts table. Move the console script to
+    another attribute - a `run()` wrapper that installs signal handling, say - and the wheel
+    starts the wrapper while the service starts the old one: same version number, same log
+    file, two different startups, and the page still swearing they match. Nothing compared
+    the three spellings, so that drift was a passing test. The page is checked against the
+    declaration too, so a row that quietly stops making the claim counts as drift."""
+
+    declared = _the_target_the_package_declares((HERE / "pyproject.toml").read_text("utf-8"))
+    called = _the_target_the_frozen_build_calls(
+        (PACKAGING / "muezzin-service-entry.py").read_text("utf-8"))
+    named = _the_target_the_packaging_page_names(
+        (PACKAGING / "README.md").read_text(encoding="utf-8"))
+
+    assert declared == called, (
+        f"the installed command starts {'.'.join(declared)} and the frozen service starts "
+        f"{'.'.join(called)}: two entry points, one version number, and the packaging page "
+        "still calls them the same program")
+    assert declared == named, (
+        f"the packaging page promises the entry is `{'.'.join(named)}` while the package "
+        f"declares `{'.'.join(declared)}`: the row no longer describes what the build runs")
+
+
+def test_the_entry_target_guard_follows_the_console_script_being_moved():
+    """Pairing, not a frozen `main`: a target moved in the package alone reads as two
+    programs, and the entry script and the page moved with it read as one change. Built from
+    pieces so this file cannot match its own patterns."""
+
+    def verdict(declared, called, named):
+        return [label for label, pair in (("build", called), ("page", named))
+                if pair != declared]
+
+    here = ("muezzin." + "cli", "main")
+    assert verdict(here, here, here) == [], "the three as shipped were refused"
+    moved = ("muezzin." + "cli", "run")
+    assert verdict(moved, here, here) == ["build", "page"], (
+        "a console script moved while the frozen entry and the page stayed behind read as "
+        "the same program")
+    assert verdict(moved, moved, moved) == [], (
+        "the same move carried into the entry script and the page is one change, and it has "
+        "to pass")
