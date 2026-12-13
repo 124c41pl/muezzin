@@ -5637,3 +5637,125 @@ def test_the_port_spelling_guard_follows_a_flag_being_renamed():
         "a flag renamed in the program and in the paragraph together has to pass"
     assert not verdict("--" + "web", "--" + "port", usage_daemon, usage_web, 8011, 8011), \
         "a media default moved in the profile and in the paragraph together has to pass"
+
+
+def _the_recordings_card_the_page_prints():
+    """The fine print under the page's Recordings table (src/muezzin/page.py:578-587), the
+    part that ends "The README says how each of these lands in the profile."
+
+    Returns (the column names the card spells in bold, the profile keys it names in
+    code type), or None when that card no longer reads the way this reads it."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8")
+    start = page.find("Every row is a file in <code>media_dir</code>")
+    end = page.find("lands in the profile.</div>", start)
+    if start < 0 or end < 0:
+        return None
+    block = page[start:end]
+    labels = [word for word in re.findall(r"<b>([^<$]+)</b>", block) if word.strip()]
+    keys = re.findall(r"<code>([^<]+)</code>", block)
+    return labels, keys
+
+
+def _the_recordings_card_the_readme_prints():
+    """The README's own tour of that card: the paragraph beginning "The **Recordings** card
+    is that folder on the page" and the bullets under it.
+
+    Returns (the column names its bullets spell in bold, the whole bullet text), or None
+    when the README stopped describing the card."""
+
+    text = (REPO / "README.md").read_text(encoding="utf-8")
+    start = text.find("The **Recordings** card is that folder on the page")
+    if start < 0:
+        return None
+    rest = text[start:]
+    chunks = re.split(r"\n\n(?!\*)", rest, maxsplit=1)
+    bullets = chunks[0]
+    labels = []
+    for bullet in re.split(r"(?m)^\* ", bullets)[1:]:
+        found = re.findall(r"\*\*([^*]+)\*\*", bullet)
+        if found:
+            labels.append(found[0])
+    return labels, bullets
+
+
+def test_the_recordings_card_the_page_describes_is_the_one_the_readme_describes():
+    """The page's Recordings card closes with a promise: "The README says how each of
+    these lands in the profile." That sentence points at README.md:228-239, which walks
+    the same three columns and names the key the Random switch writes.
+
+    Nothing held the two together. The card's behaviour is tested from the API side, so a
+    column renamed on the page, or a new one added, or the README's tour rewritten to
+    talk about a card the page no longer shows, leaves the page promising a walk-through
+    the reader cannot find - and the suite never notices, because the labels are prose on
+    both sides.
+
+    So the labels and profile keys the page's card prints are read back against the
+    README's bullets in both directions, and each key the card types in code has to be
+    something the README actually names. A pairing, not a freeze: a column can be renamed
+    or added as long as the README's tour moves in the same change."""
+
+    printed = _the_recordings_card_the_page_prints()
+    assert printed is not None, (
+        "the Recordings card no longer runs from 'Every row is a file in media_dir' to "
+        "'lands in the profile', which is what the card promises the README explains")
+    labels, keys = printed
+    assert labels, "the Recordings card names no columns, so there is nothing to pair"
+
+    documented = _the_recordings_card_the_readme_prints()
+    assert documented is not None, (
+        "the page still says the README explains the Recordings card, and the README no "
+        "longer has a passage describing that card")
+    readme_labels, _bullets = documented
+    assert readme_labels, "the README's tour of the card names no columns in bold"
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    missing = [word for word in labels if word not in readme_labels]
+    assert not missing, (
+        f"the page's card shows {missing}, and the README, which the card says explains "
+        f"these, lists {readme_labels} instead")
+    gone = [word for word in readme_labels if word not in labels]
+    assert not gone, (
+        f"the README walks the reader through {gone} on this card, and the card no longer "
+        f"has it: it shows {labels}")
+    for key in keys:
+        name = key.split(":")[0].strip()
+        assert key in readme or name in readme, (
+            f"the card tells the reader the profile key `{key}` is what its button writes, "
+            f"and the README it points at never names {key}")
+
+
+def test_the_recordings_card_guard_follows_a_column_being_renamed():
+    """Pairing, not a frozen set of column names. Built from literal pieces so this file
+    cannot match the card text it is comparing."""
+
+    def verdict(page_labels, page_keys, readme_labels, readme_text):
+        problems = []
+        problems += [f"page shows {word}" for word in page_labels
+                     if word not in readme_labels]
+        problems += [f"README walks {word}" for word in readme_labels
+                     if word not in page_labels]
+        problems += [f"key {key}" for key in page_keys
+                     if key not in readme_text and key.split(":")[0].strip() not in readme_text]
+        return problems
+
+    labels = ["Event", "delete", "Random"]
+    keys = ["media" + "_dir", "library: exclude:"]
+    bullets = ("The **Random** switch writes under `library: exclude:`. The **Event** "
+               "column puts it at the end. **delete** refuses. That folder is `media_dir`.")
+    today = verdict(labels, keys, ["Random", "Event", "delete"], bullets)
+    assert not today, f"the repo as shipped was refused: {today}"
+    assert verdict(labels, keys, ["Random", "Add to event", "delete"], bullets), \
+        "a column renamed in the manual alone reads wrong"
+    assert verdict(labels + ["Reveal"], keys, ["Random", "Event", "delete"], bullets), \
+        "a column added on the page alone reads wrong"
+    assert verdict(labels, keys + ["play_after"], ["Random", "Event", "delete"], bullets), \
+        "a profile key named by the page and not by the manual reads wrong"
+    moved = bullets.replace("**Event**", "**Add to event**")
+    assert not verdict(["Add to event", "delete", "Random"], keys,
+                       ["Random", "Add to event", "delete"], moved), \
+        "a column renamed on the page and in the manual together has to pass"
+    with_reveal = ["Random", "Reveal", "Event", "delete"]
+    widened = verdict(labels + ["Reveal"], keys, with_reveal, bullets)
+    assert not widened, \
+        "a column added on the page and written into the manual together has to pass"
