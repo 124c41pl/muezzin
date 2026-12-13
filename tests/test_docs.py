@@ -4845,3 +4845,104 @@ def test_the_read_only_list_guard_follows_a_write_being_dropped():
     assert verdict("no saving the profile, no adding recordings",
                    "to change the profile, add recordings"), \
         "both lists shortened in one change has to pass"
+
+
+def _the_adjacent_literals(chunk):
+    """A message wrapped over two source lines reads as one sentence: joins the string literals."""
+
+    return " ".join(re.sub(r'"\s*f?"', "", chunk).split())
+
+
+def _the_double_adjustment_refusal_the_manual_quotes():
+    """HOW-IT-WORKS.md:448-449 quotes the loader's refusal word for word: *"isha is adjusted
+    twice, once under method: and once at the top level; keep the one you mean"*.
+
+    Returns the quoted sentence from "is adjusted twice" onward; the prayer name in front of it is
+    the manual's stand-in for the clash the loader prints."""
+
+    text = " ".join((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig").split())
+    quoted = re.search(r'\*"([a-z]+ (is adjusted twice[^"]*))"\*', text)
+    if not quoted:
+        return None
+    return quoted.group(2).rstrip()
+
+
+def _the_double_adjustment_refusal_the_loader_raises():
+    """config.py:348-351: when a name appears under both `method:` adjustments and the top-level
+    ones, the loader refuses with `{path}: {names} is adjusted twice, ...`.
+
+    Returns the raised sentence from "is adjusted twice" onward, with the literals joined."""
+
+    source = (REPO / "src" / "muezzin" / "config.py").read_text(encoding="utf-8-sig")
+    anchor = source.find("{', '.join(clash)} ")
+    if anchor < 0:
+        return None
+    lines = source[anchor:].splitlines()
+    chunk = [lines[0]]
+    for line in lines[1:]:
+        if chunk[-1].rstrip().endswith('")'):
+            break
+        chunk.append(line)
+    said = _the_adjacent_literals(" ".join(chunk))
+    tail = said[said.find("is adjusted twice"):] if "is adjusted twice" in said else None
+    return tail.rstrip(' ")') if tail else None
+
+
+def test_the_double_adjustment_refusal_the_manual_quotes_is_the_one_the_loader_raises():
+    """The manual does not describe the double-adjustment refusal, it prints it:
+    docs/HOW-IT-WORKS.md:448-449 puts *"isha is adjusted twice, once under method: and once at the
+    top level; keep the one you mean"* in quotation marks, and config.py:350-351 is the sentence
+    that quotation comes from.
+
+    Nothing links them. test_config.py:430 checks `pytest.raises(ValueError, match="adjusted
+    twice")`, which survives any rewrite after those two words: changing the loader to say "is
+    adjusted in two places" left the manual quoting a refusal nobody raises, and the suite stayed
+    green - the person following the manual searches the panel's output for words that never
+    appear.
+
+    So the two sentences are compared from "is adjusted twice" onward, in both directions by way
+    of equality: a manual quoting words the loader stopped saying, and a loader saying something
+    the manual never quoted, are the same mistake from either end.
+
+    Nothing is frozen: the sentence can be reworded in one commit that moves both, and the loader
+    can keep printing its `{path}: {names}` prefix, which the manual leaves out on purpose."""
+
+    quoted = _the_double_adjustment_refusal_the_manual_quotes()
+    raised = _the_double_adjustment_refusal_the_loader_raises()
+    assert quoted is not None, (
+        f"the loader raises {' '.join((raised or '').split())} and the manual no longer quotes "
+        "the refusal it quotes")
+    assert raised is not None, (
+        f"the manual quotes {' '.join((quoted or '').split())} and the loader no longer refuses "
+        "a double adjustment with a sentence that can be read")
+    assert quoted == raised, (
+        f"the manual quotes a refusal as {' '.join(quoted.split())} while the loader raises "
+        f"{' '.join(raised.split())}")
+
+
+def test_the_double_adjustment_guard_follows_the_refusal_being_reworded():
+    """Pairing, not a frozen sentence: a manual quoting the old wording while the loader moved on
+    reads wrong, and the manual moving with it reads right. Built from literal pieces so this file
+    cannot match the sentences it quotes."""
+
+    def verdict(manual, loader):
+        quoted = re.search(r'\*"([a-z]+ (is adjusted[^"]*))"\*', " ".join(manual.split()))
+        said = _the_adjacent_literals(loader)
+        if not quoted or "is adjusted" not in said:
+            return False
+        tail = said[said.find("is adjusted"):]
+        return quoted.group(2).rstrip() == tail.rstrip(' ")')
+
+    manual_today = ('refused rather than guessed at - *"isha is adjusted twice, once under '
+                    'method: and once at the top level; keep the one you mean"* - and so')
+    loader_today = ('f"{path}: {\', \'.join(clash)} is adjusted twice, once under method: " '
+                    'f"and once at the top level; keep the one you mean")')
+    assert verdict(manual_today, loader_today), "the sentence as shipped was refused"
+    assert not verdict(manual_today,
+                       'f"{path}: {\', \'.join(clash)} is adjusted twice, once under method: and '
+                       'once above it")'), "a loader that reworded its own refusal reads wrong"
+    assert not verdict('refused - *"isha is adjusted in two places; keep the one you mean"* - so',
+                       loader_today), "a manual quoting words the loader never says reads wrong"
+    assert verdict('refused - *"isha is adjusted in two places; keep the one you mean"* - so',
+                   'f"{path}: {\', \'.join(clash)} is adjusted in two places; keep the one you '
+                   'mean")'), "the manual and the loader reworded in one change has to pass"
