@@ -5376,6 +5376,46 @@ def test_the_map_refuses_a_square_it_cannot_draw_with_the_sentence_that_says_why
         web.runner.shutdown()
 
 
+def test_a_profile_with_no_file_behind_it_names_the_door_it_refused(tmp_path):
+    """A panel can be built over a profile that never came off a disk: a caller that read it
+    from a string, an embed, a test. Saving, reloading and editing then have no path to work
+    with, and the three refusals have to say that in words rather than let a FileNotFoundError
+    out of a temporary folder. Nothing here needs a port, so nothing is started."""
+    profile, _ = profile_for(tmp_path)
+    profile.path = None
+    web = WebPanel(Runner(profile), port=0)
+
+    for ask, complaint in (
+        (lambda: web.save_config("media_dir: media\n"),
+         "this profile has no file path to write back to"),
+        (web.reload, "this profile has no file path to reload"),
+        # Any button that edits in place reads the file first, and stops when there is none.
+        (lambda: web.set_hijri_offset(1), "this profile has no file to write back to"),
+    ):
+        with pytest.raises(ValueError) as caught:
+            ask()
+        assert complaint in str(caught.value), (complaint, caught.value)
+
+
+def test_a_prayer_the_file_has_and_the_daemon_does_not_is_blamed_on_the_reload(panel):
+    """The file and the running daemon are two things, and they come apart when a person edits
+    the YAML by hand and never presses reload. Asked for a level on a prayer only the file
+    knows, the panel must not answer "that prayer plays through nothing askable" - which would
+    send the person off to fix their speakers for a prayer the daemon has not even loaded."""
+    web, _, folder = panel
+    path = pathlib.Path(folder) / "muezzin.yaml"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "  - name: dhuhr-nudge\n",
+        "  - name: isha-call\n    at: isha\n    media: [fajr.mp3]\n  - name: dhuhr-nudge\n", 1),
+        encoding="utf-8", newline="\n")
+
+    status, reply = call(web.port, "/api/event/room",
+                         {"at": "isha", "speaker": "Kitchen", "volume": 0.5})
+    assert status == 400, (status, reply)
+    assert ("the profile file has a prayer at isha but the running daemon has not loaded it; "
+            "press reload and try again") in reply["error"], reply
+
+
 def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     """The panel turns a `ValueError` into the JSON `{"error": ...}` the page prints under the
     card, so those sentences are the interface: a person presses something, reads the line, and
@@ -5385,12 +5425,12 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     only check the status.
 
     This reads the refusals out of the module and asks whether any test quotes them, and prices
-    what does not match: 4 today, read on 2026-12-13 - the asks in the five tests above took it
-    from 39 to 4 on the day the guard landed. The figure is a floor on the debt and only ever
-    goes down: a new refusal whose sentence no test reads pushes it to 5 and is refused here,
-    which is the point. It does not force anyone to assert an old sentence, and it does not let
-    a new one through unobserved. The names in the failure message are the list, in order, so
-    the next hand can pick one and press it."""
+    what does not match: 0 today, read on 2026-12-13 - the asks in the seven tests above took it
+    from 39 to 0 on the day the guard landed. The debt is paid off now, so the bar is empty: a
+    new refusal whose sentence no test reads is refused here, which is the point. It does not
+    force anyone to assert an old sentence, and it does not let a new one through unobserved.
+    The names in the failure message are the list, in order, so the next hand can pick one and
+    press it."""
     import inspect
 
     source = inspect.getsource(webmod)
@@ -5406,9 +5446,9 @@ def test_no_refusal_the_panel_answers_the_page_with_goes_unheard_by_a_test():
     heard = "\n".join(p.read_text(encoding="utf-8")
                       for p in sorted(pathlib.Path(__file__).parent.glob("test_*.py")))
     silent = sorted({sentence for sentence in said if sentence not in heard})
-    assert len(silent) <= 4, (
+    assert not silent, (
         f"{len(silent)} refusal(s) in web.py say something no test has ever read back, and the "
-        f"debt was priced at 4: {' | '.join(silent[:6])}")
+        f"debt was paid to 0: {' | '.join(silent[:6])}")
 
 
 def test_the_refusal_guard_follows_a_sentence_the_project_reworded():

@@ -1172,9 +1172,9 @@ class WebPanel:
         """Validate before writing: load_profile rejects a typo that would
         otherwise only be heard as silence at 5 am, so a bad edit can never be
         saved into the file the daemon reads."""
-        path = Path(self.runner.profile.path or "")
-        if not path:
+        if not self.runner.profile.path:
             raise ValueError("this profile has no file path to write back to")
+        path = Path(self.runner.profile.path)
         data = text.encode("utf-8")
         if len(data) > MAX_CONFIG_BYTES:
             raise ValueError(f"that is {len(data)} bytes of profile text, and a household "
@@ -1279,7 +1279,7 @@ class WebPanel:
 
     def _text(self) -> str:
         path = Path(self.runner.profile.path or "")
-        if not path.exists():
+        if not self.runner.profile.path or not path.is_file():
             raise ValueError("this profile has no file to write back to")
         return path.read_text(encoding="utf-8", errors="replace")
 
