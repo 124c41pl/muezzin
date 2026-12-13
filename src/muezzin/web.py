@@ -2551,15 +2551,30 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return False
         return urlparse(origin).netloc.lower() == (self.headers.get("Host") or "").lower()
 
+    def _declared_length(self) -> int | None:
+        """How many bytes the client says it is sending, or None if it said something that
+        is not a number.
+
+        This page speaks HTTP/1.0 with a declared length, so the number is the only thing
+        that says where a request ends; a body read past it leaves the remainder to be
+        parsed as the next request. None rather than an answer here, because the three
+        readers of the number part ways on a bad one: a request being answered is refused
+        with a sentence, and a request that has already been refused just gets its socket
+        closed, since there is no reply left to send.
+        """
+        try:
+            return int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+
     def _body(self) -> dict:
         if self.headers.get("Transfer-Encoding"):
             # Not implemented on purpose. This handler speaks HTTP/1.0, and a
             # chunked body read as though it were not chunked ends the request
             # early and leaves the rest of it to be parsed as the next one.
             raise _Status(501, "this page speaks HTTP/1.0 with Content-Length only")
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
+        length = self._declared_length()
+        if length is None:
             raise _Status(400, "Content-Length has to be a number")
         if length < 0:
             raise _Status(400, "Content-Length cannot be negative")
@@ -2606,9 +2621,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Transfer-Encoding"):
             raise _Status(501, "an upload needs Content-Length; this page does not read "
                                "chunked bodies")
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
+        length = self._declared_length()
+        if length is None:
             raise _Status(400, "Content-Length has to be a number")
         if length <= 0:
             raise _Status(400, "an upload needs the file in the body")
@@ -2629,9 +2643,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         request on that connection - which a browser sends without waiting to be
         asked - then starts in the middle of the last one's file.
         """
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
+        length = self._declared_length()
+        if length is None:
             self.close_connection = True
             return
         if self.headers.get("Transfer-Encoding"):
