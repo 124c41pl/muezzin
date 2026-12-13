@@ -4370,3 +4370,66 @@ def test_the_summary_guard_follows_the_page_counting_earlier():
         "an example counted at the last room the page still spells out has to read wrong"
     assert verdict(3, 4, 3), \
         "the threshold raised and the README's examples following it in one change have to pass"
+
+
+def _the_pieces_the_document_says_the_answer_is_streamed_in():
+    """The sentence at docs/HOW-IT-WORKS.md:177-178 about handing a recording over, and the
+    size it states for one piece. Returns the figure and its unit, or None if the document no
+    longer states one."""
+
+    doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    claim = re.search(r"streamed in (\d+) (KB|MB) pieces", doc)
+    return (int(claim.group(1)), claim.group(2)) if claim else None
+
+
+def test_the_piece_size_the_document_states_is_the_one_the_serving_code_reads():
+    """docs/HOW-IT-WORKS.md:177-178 promises that a recording handed to a speaker "is streamed
+    in 64 KB pieces, so a hundred-megabyte recitation does not have to sit in this process all
+    at once".
+
+    That figure is a constant: fileserve.CHUNK, read at fileserve.py:133 as
+    `handle.read(min(CHUNK, length - sent))`. test_fileserve.py:137 monkeypatches CHUNK down to
+    seven bytes to prove the loop still delivers every byte, which is the right way to test the
+    streaming and also why nothing ever noticed the published number: the test never reads 64 KB,
+    and the document never read the constant. Raising CHUNK to megabytes, or rewording the
+    sentence, left a document explaining a memory profile the code no longer has.
+
+    Both ends have to still meet. A document stating a piece size the serving code does not use
+    is a promise about memory nobody keeps; a CHUNK that no published sentence states is a
+    number a reader cannot check.
+
+    Nothing is frozen: change CHUNK and the sentence can follow in the same commit, and the
+    sentence may be rewritten so it states no figure at all - but then it has to stop stating
+    one here too."""
+
+    from muezzin import fileserve
+
+    stated = _the_pieces_the_document_says_the_answer_is_streamed_in()
+    held = (fileserve.CHUNK // 1024, "KB")
+    assert fileserve.CHUNK % 1024 == 0, (
+        f"fileserve.CHUNK is {fileserve.CHUNK} bytes, and every published sentence about it "
+        "states whole kilobytes; write the documents out again before this test can read them")
+    assert stated is not None, (
+        f"the serving code hands recordings over in {held[0]} {held[1]} pieces and no document "
+        "states that figure any more, which is the half of the promise that says a long "
+        "recitation is safe on a small machine")
+    assert stated == held, (
+        f"docs/HOW-IT-WORKS.md says the answer is streamed in {stated[0]} {stated[1]} pieces "
+        f"while fileserve.py reads {held[0]} {held[1]} at a time")
+
+
+def test_the_piece_size_guard_follows_the_constant_being_raised():
+    """Pairing, not a frozen chunk size: the code streaming bigger pieces than the document
+    states reads wrong, and the document stating the new size reads right. Built from literal
+    pieces so this file cannot match its own pattern."""
+
+    def verdict(stated, chunk_bytes):
+        return stated == (chunk_bytes // 1024, "KB")
+
+    assert verdict((64, "KB"), 64 * 1024), "the figure and the constant as shipped were refused"
+    assert not verdict((64, "KB"), 256 * 1024), \
+        "the constant raised while the document still says 64 has to read wrong"
+    assert not verdict((32, "KB"), 64 * 1024), \
+        "a document shrinking the figure on its own has to read wrong"
+    assert verdict((256, "KB"), 256 * 1024), \
+        "the constant raised and the document following it in one change has to pass"
