@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from . import calc, localplay, release_version
-from .config import EventConfig, Profile, zone_of
+from .config import EventConfig, OutputConfig, Profile, zone_of
 
 # How late an event may be and still be worth playing. A speaker that is asleep
 # or buffering can hold the queue up, and an adhan that arrives forty minutes
@@ -342,12 +342,24 @@ class Runner:
         log.info("profile reloaded (generation %d): %d outputs, %d events",
                  self.generation, len(profile.outputs), len(profile.events))
 
-    def set_enabled(self, name: str, enabled: bool) -> None:
-        """Turn one output on or off for the running daemon only. To make it
-        permanent, change the profile file (`muezzin web` shows you the YAML)."""
+    def _want_output(self, name: str) -> OutputConfig:
+        """The output the person named, or the refusal that says nobody by that name is here.
+
+        The toggle, the test button and the stop button all begin by looking an output up, and
+        all three refused with the same sentence written three times. The sentence is what the
+        person reads, so it is written once here: a rewording cannot leave one of the three
+        answering differently, and a lookup that grew a second reason to fail has one place to
+        grow it.
+        """
         out = self.profile.output(name)
         if out is None:
             raise ValueError(f"no output named {name!r} in this profile")
+        return out
+
+    def set_enabled(self, name: str, enabled: bool) -> None:
+        """Turn one output on or off for the running daemon only. To make it
+        permanent, change the profile file (`muezzin web` shows you the YAML)."""
+        out = self._want_output(name)
         out.enabled = enabled
         backend = self.backends.pop(name, None)
         if enabled:
@@ -391,9 +403,7 @@ class Runner:
         recording went out. Whoever pressed owes the person who pressed the
         difference between those two sentences.
         """
-        out = self.profile.output(name)
-        if out is None:
-            raise ValueError(f"no output named {name!r} in this profile")
+        out = self._want_output(name)
         backend = self.backends.get(name)
         if backend is None:
             raise RuntimeError(f"output {name!r} is disabled, so it has no player to send to")
@@ -439,8 +449,7 @@ class Runner:
                   if getattr(getattr(b, "cfg", None), "name", None) == name]
         players = ([] if backend is None else [backend]) + parked
         if not players:
-            if self.profile.output(name) is None:
-                raise ValueError(f"no output named {name!r} in this profile")
+            self._want_output(name)
             raise ValueError(f"{name!r} is disabled, so nothing of ours is playing on it")
         # Asked one by one, not searched for the first one that says yes: an `any()`
         # here would stop at the first true answer and leave the second player
