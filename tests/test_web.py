@@ -6267,3 +6267,84 @@ def test_the_write_reply_word_guard_follows_a_word_the_panel_renamed():
         "the same rename carried into the page has to read as fine")
     assert not disagrees({renamed}, {renamed, rewritten}), (
         "a word the panel answers with and the page has no use for is not drift")
+
+
+def _the_table_row_window(page_script, opener):
+    """The template one row of a table is drawn from: from where the row starts being built to
+    the backtick that closes its template, so nothing outside that row is credited to it."""
+
+    at = page_script.index(opener)
+    return page_script[at:page_script.index("`).join", at)]
+
+
+def test_every_name_the_page_draws_an_output_row_from_is_one_the_panel_builds_that_row_with():
+    """The Outputs card is drawn from what `_output_row` returns: the profile's own fields
+    (name, kind, target, host, volume, enabled, lead) plus the three the network answers -
+    `takes_volume` (which kinds may be asked for a level at all), `target_kind` (whether that
+    name is a speaker or a group), and `rooms` / `rooms_known` (which speakers are inside a
+    group, and whether the last scan saw them). A room's own line under a group comes from
+    `cast_rooms`, and the page reads `name`, `seen` and `volume` off each of those.
+
+    The panel's side is priced: press tests assert rows carry these names. The page's side is
+    priced: card tests assert a row shows a switch, a slider, a members note. What nothing
+    prices is the seam. Drop `takes_volume` from the row - a plausible tidy-up, since the page
+    already knows the kinds - and the slider column silently renders "not ours to ask" for every
+    speaker on the network, with the panel still taking level presses all day. Rename
+    `rooms_known` and the line that says "no speaker would say which rooms are inside" never
+    appears, so an unknown group reads like an empty one. Same for a room row: rename `seen` in
+    `cast_rooms` and every room in a group reads as though a speaker by that name were out
+    there.
+
+    So the guard reads the names the page takes off a row out of the row's own template, and the
+    keys the panel writes when it builds that row, and asks that every one the page reaches for
+    is one the panel puts there.
+    """
+    import inspect as look
+
+    from muezzin import page as page_mod
+
+    def written_keys(method):
+        body = look.getsource(getattr(webmod.WebPanel, method))
+        keys = set(re.findall(r'"([a-z_]+)":', body))
+        keys |= set(re.findall(r'\["([a-z_]+)"\]', body))
+        assert len(keys) >= 3, f"{method} no longer writes keys this guard can read"
+        return keys
+
+    row = _the_table_row_window(page_mod.PAGE, "st.outputs.map(o=>")
+    drawn = set(re.findall(r"\bo\.([a-z_]\w*)", row))
+    assert len(drawn) >= 8, (
+        f"the Outputs card only reaches for {sorted(drawn)}, which is fewer names than the card "
+        "has controls for")
+    built = written_keys("_output_row")
+    missing = drawn - built
+    assert not missing, (
+        f"the Outputs card reads {sorted(missing)} off a row and _output_row never puts those "
+        "names in it, so whatever that column shows comes from nothing")
+
+    room_row = _the_table_row_window(page_mod.PAGE, "const roomrow=o=>(")
+    rooms_read = set(re.findall(r"\br\.([a-z_]\w*)", room_row))
+    assert len(rooms_read) >= 3, (
+        f"a room inside a group is drawn from only {sorted(rooms_read)}, fewer names than the "
+        "row has: a name, whether it is out there, and what it is asked for")
+    room_keys = written_keys("cast_rooms")
+    gone = rooms_read - room_keys
+    assert not gone, (
+        f"a room row is drawn from {sorted(gone)} and cast_rooms does not answer with those "
+        "names, so a room inside a group shows nothing")
+
+
+def test_the_output_row_guard_follows_a_name_the_panel_renamed():
+    """The self-proof the other pairing guards use: carried on both ends reads as fine, left on
+    one end is the drift."""
+
+    def disagrees(drawn, built):
+        return bool(drawn - built)
+
+    volume, known = "takes_volume", "rooms" + "_known"
+    assert not disagrees({volume, known}, {volume, known}), "today's pairing was refused"
+    assert disagrees({volume, "room_knowns"}, {volume, known}), (
+        "the card reached for a name the row is not built with")
+    assert not disagrees({"room_knowns", volume}, {"room_knowns", volume}), (
+        "the same rename carried into the card has to read as fine")
+    assert not disagrees({volume}, {volume, known}), (
+        "a name the row carries and the card has no use for is not drift")
