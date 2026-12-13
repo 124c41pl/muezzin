@@ -4040,3 +4040,74 @@ def test_the_band_guard_follows_a_notice_being_added():
     told = shipped + ["a speaker that is offline"]
     assert verdict(told, grew) == [], \
         "the notice added to the band and to the sentence in one edit has to pass"
+
+
+def _the_cards_the_readme_walks_through(readme: str):
+    """The card-by-card list at README.md:287-309, in the order a reader meets them."""
+
+    start = readme.find("On it, card by card:")
+    assert start >= 0, "the README no longer walks the page card by card"
+    named = re.findall(r"\n\* (?:The )?\*\*([^*]+)\*\*", readme[start:])
+    assert named, "the README's card tour has no cards in it"
+    return [name.strip() for name in named]
+
+
+def _the_cards_the_page_builds():
+    """The same tour read out of the page: the `<section>` headings in the order the page
+    stacks them."""
+
+    page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
+    built = [name.strip() for name in re.findall(r"<section[^>]*><h2>([^<]+)", page)]
+    assert built, "the page no longer builds its cards as sections with headings"
+    return built
+
+
+def test_the_readme_walks_the_same_cards_the_page_builds():
+    """README.md:287-309 is the tour a new person follows: "On it, card by card", then one
+    bullet each for Events, Outputs, Method, Sound, Recordings, Speakers on the network,
+    Where and Profile.
+
+    Measured on 2026-12-13, page.py builds exactly those eight `<section>` headings. Nothing
+    joined the two lists: test_web.py:1243 checks three of the headings are on the page and
+    :3894 checks one bullet's text, so a ninth card added to the page - or a card renamed away
+    from the word the README teaches - left the tour describing a page nobody is shown, and
+    dropping a card left a reader hunting for a bullet that no longer matched anything.
+
+    The pairing is by name, not by position: the page puts Where second, where it is most
+    useful, while the tour explains it after the sound cards because the words come before the
+    map. Measured on 2026-12-13 both orders differ on that one card, and freezing either would
+    be a layout rule, not a documentation rule.
+
+    Nothing is frozen: both lists are read from the files, and a new card passes as long as the
+    tour gains its bullet in the same change."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8-sig")
+    walked = _the_cards_the_readme_walks_through(readme)
+    built = _the_cards_the_page_builds()
+    assert set(walked) == set(built), (
+        f"the README walks {walked} while the page builds {built}: "
+        f"{sorted(set(built) - set(walked))} is a card the tour never explains and "
+        f"{sorted(set(walked) - set(built))} is a bullet about a card that is gone")
+    assert len(walked) == len(set(walked)), (
+        f"the tour explains {len(walked)} cards but names some of them twice: {walked}")
+
+
+def test_the_card_tour_guard_follows_a_card_being_added():
+    """Pairing, not a frozen page: a card the page builds without a bullet reads wrong, and the
+    same card given its bullet in one edit reads right. Built from literal pieces so this file
+    cannot match its own patterns."""
+
+    def verdict(walked, built):
+        return built, [c for c in built if c not in walked]
+
+    shipped = ["Events", "Out" + "puts", "Method", "Sound", "Recordings",
+               "Speakers on the " + "network", "Where", "Profile"]
+    built = ["Events", "Out" + "puts", "Where", "Method", "Sound", "Recordings",
+             "Speakers on the " + "network", "Profile"]
+    assert verdict(shipped, built)[1] == [], "the tour as shipped was refused"
+    grew = built + ["Troub" + "leshooting"]
+    assert verdict(shipped, grew)[1] == ["Troubleshooting"], \
+        "a card the page builds and the tour never mentions has to read wrong"
+    told = shipped + ["Troubleshooting"]
+    assert verdict(told, grew)[1] == [], \
+        "the card added to the page and to the tour in one edit has to pass"
