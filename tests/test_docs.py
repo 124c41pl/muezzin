@@ -5374,3 +5374,129 @@ def test_the_device_table_guard_follows_a_column_being_renamed():
     assert verdict(["box", "type", "player", "address"], ["cast_box"], ["box", "type", "player",
                                                                        "address"], ["cast_box"]), \
         "a column and a protocol renamed together in code and manual have to pass"
+
+
+def _the_group_column_the_manual_prints():
+    """HOW-IT-WORKS.md:762-770 prints the speaker half of the `muezzin devices` answer with a
+    `group` column: the two groups read `yes` and each is followed by an indented line beginning
+    `members: `, the two speakers read `-` and neither has such a line.
+
+    Returns (the column cells in row order, the indentation of each members line, the notes after
+    `members: `), or None when the manual no longer prints that column."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    at = text.find("speaker / group")
+    if at < 0:
+        return None
+    block = text[text.rindex("```", 0, at):text.index("```", at)]
+    lines = [line for line in block.splitlines()
+             if line.strip() and not line.strip().startswith("```")]
+    header = re.split(r"\s{2,}", lines[0].strip())
+    if "group" not in header or header.index("group") != 2:
+        return None
+    cells, indents, notes = [], [], []
+    for line in lines[1:]:
+        if line.strip().startswith("box"):
+            break
+        if line.startswith(" "):
+            if line.strip().startswith("members:"):
+                indents.append(len(line) - len(line.lstrip(" ")))
+                notes.append(line.strip().removeprefix("members:").lstrip())
+        else:
+            cells.append(re.split(r"\s{2,}", line.strip())[2])
+    return cells, indents, notes
+
+
+def _the_group_column_the_command_prints():
+    """cli.py:559-574 prints that column as `{'yes' if d['group'] else '-':<6}`, and under a row
+    that took the first spelling it prints a members line indented by `" " * 34`, whose text comes
+    from one of three notes: `members: ` followed by the names, `members: unknown, ...`, or
+    `members: nobody claimed it`. A row taking the other spelling prints nothing under it.
+
+    Returns (the two spellings, the indentation, the notes the command can print), or None when
+    the command no longer builds the column and the members line that way."""
+
+    source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8-sig")
+    spelling = re.search(r"\{'(\w+)' if d\['group'\] else '([^']*)':<\d+\}", source)
+    indent = re.search(r'print\(" " \* (\d+) \+ note\)', source)
+    if not spelling or not indent:
+        return None
+    notes = re.findall(r'note = "(members:[^"]*)"', source)
+    if not notes:
+        return None
+    return [spelling.group(1), spelling.group(2)], int(indent.group(1)), notes
+
+
+def test_the_group_column_the_manual_prints_is_the_one_the_command_prints():
+    """docs/HOW-IT-WORKS.md:762-770 is the part of the `muezzin devices` screenshot that tells a
+    reader how to read it: a group says `yes` under `group` and lists its speakers on an indented
+    line below, a speaker says `-` and has no such line. Both spellings and the indentation come
+    out of cli.py:561 and :574, which pick the word from a conditional and pad the members line by
+    hand.
+
+    Nothing held them together. Change `yes` to `Y`, or move the members line to a different
+    column, and the manual keeps showing a layout nobody sees in their own terminal - and the
+    members line is the only place the command answers "which speakers are in this group", which
+    is the thing a person sets `target:` from.
+
+    So the manual's cells, its indentation, and its members notes are compared with what the
+    command prints. Nothing is frozen: a spelling or an indent moved in the code and in the manual
+    in one change reads fine."""
+
+    printed = _the_group_column_the_manual_prints()
+    printed_by_code = _the_group_column_the_command_prints()
+    assert printed is not None, (
+        "the manual no longer prints the group column of the device table, and that column is "
+        "what this check compares with the command")
+    assert printed_by_code is not None, (
+        "the group column and its members line are no longer built from a conditional spelling "
+        "and a hand-padded note, so nothing here says what the command prints")
+    cells, indents, notes = printed
+    spellings, indent, code_notes = printed_by_code
+    yes, no = spellings
+    assert set(cells) == {yes, no}, (
+        f"the manual's group column reads {' '.join(sorted(set(cells)))} while the command prints "
+        f"{yes} or {no}: the block is a report of what the command answers")
+    grouped = [cell == yes for cell in cells]
+    assert sum(grouped) == len(indents), (
+        f"the manual lists members under {sum(grouped)} of its rows but the command prints a "
+        f"members line only for a row reading {yes}, which the manual does {len(indents)} times")
+    assert all(ind == indent for ind in indents), (
+        f"the manual indents its members lines by {indents} spaces while the command pads them by "
+        f"{indent}, so the layout in the manual is not the layout on a terminal")
+    plain = [note.removeprefix("members:").strip() for note in code_notes
+             if note.removeprefix("members:").strip() == ""]
+    assert plain, (
+        f"the command no longer prints a members line as names joined by commas, only "
+        f"{' / '.join(code_notes)}: the manual lists members the plain way")
+    for note in notes:
+        assert note not in [n.removeprefix("members:").strip() for n in code_notes if n.strip()], (
+            f"the manual writes 'members: {note}', which is one of the things the command says "
+            "when a group has no readable members, shown as an ordinary group listing")
+        assert ", " in note, (
+            f"the manual writes 'members: {note}', while the command lists a group's speakers as "
+            "names joined by commas")
+
+
+def test_the_group_column_guard_follows_the_word_being_changed():
+    """Pairing, not a frozen table: `yes` changed in the manual alone reads wrong, `yes` changed
+    in the command alone reads wrong, and changed in both reads right. Built from literal pieces
+    so this file cannot match the block it quotes."""
+
+    def verdict(cells, indents, yes, no, indent):
+        return (set(cells) == {yes, no}
+                and sum(cell == yes for cell in cells) == len(indents)
+                and all(ind == indent for ind in indents))
+
+    ok = (["yes", "yes", "-", "-"], [34, 34], "yes", "-", 34)
+    assert verdict(*ok), "the manual as shipped was refused"
+    assert not verdict(["Y", "Y", "-", "-"], [34, 34], "yes", "-", 34), \
+        "a group column the manual spells differently than the command reads wrong"
+    assert not verdict(["yes", "yes", "-", "-"], [34, 34], "Y", "-", 34), \
+        "a group column the command spells differently than the manual reads wrong"
+    assert not verdict(["yes", "yes", "-", "-"], [30, 34], "yes", "-", 34), \
+        "a members line padded to a different column than the command pads it reads wrong"
+    assert verdict(["yes", "yes", "-", "-"], [30, 30], "yes", "-", 30), \
+        "a members line re-padded in the command and in the manual together has to pass"
+    assert verdict(["in", "in", "out", "out"], [30, 30], "in", "out", 30), \
+        "a column renamed to other words in the command and the manual together has to pass"
