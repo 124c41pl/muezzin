@@ -20,6 +20,7 @@ from muezzin.scheduler import (
     STATE_NAME,
     Runner,
     ScheduledEvent,
+    _let_the_retired_go,
     _wall_clock,
     clock_hours,
     events_for_date,
@@ -739,6 +740,46 @@ def test_stop_follows_the_player_a_reload_parked(tmp_path, monkeypatch):
             runner.stop_playing("nowhere")
     finally:
         runner.shutdown()
+
+
+def test_a_retired_player_that_will_not_close_is_named_and_the_rest_still_go(caplog):
+    """A reload retires whatever it replaced: an output's player, and possibly the media
+    server that was serving URLs to it. They are closed under whichever name they answer to,
+    and one that raises on the way out is written down and walked around - a reload that
+    stopped halfway would leave the schedule holding half the old players and half the new,
+    which is the state nobody is looking at when they check whether the change worked. So
+    both halves matter: the name in the log, and everything after the failure still closed."""
+
+    class Stuck:
+        def close(self):
+            raise OSError("the socket is still held")
+
+    class Closed:
+        asks = 0
+
+        def close(self):
+            self.asks += 1
+
+    class OnlyStops:
+        """A media server: it has no `close`, only `stop`, and is retired under that name."""
+
+        asks = 0
+
+        def stop(self):
+            self.asks += 1
+
+    closed, stopper = Closed(), OnlyStops()
+    retired = [closed, Stuck(), stopper]
+    with caplog.at_level(logging.WARNING):
+        _let_the_retired_go(retired)
+
+    assert retired == [], "the list was left holding a thing it had already tried to close"
+    assert closed.asks == 1
+    assert stopper.asks == 1, (
+        "a retired thing that only answers to `stop` was not stopped")
+    assert "did not close cleanly" in caplog.text, caplog.text
+    assert "the socket is still held" in caplog.text, (
+        "the complaint was swallowed without naming what would not let go")
 
 
 def test_two_speakers_hear_the_call_at_the_same_instant(tmp_path):
