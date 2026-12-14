@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from muezzin import cli, net, scheduler, web
+from muezzin import backends, cli, net, scheduler, web
 from muezzin.cli import STARTER, _fmt, main, panel_address, starter_warnings
 from muezzin.config import load_profile
 
@@ -1291,3 +1291,103 @@ events: []
     listed = "Config" + "ured: study"
     assert listed in err, (
         f"the door stopped listing the outputs the profile has ({listed!r}): {err}")
+
+
+ONE_FILE_OUTPUT = """
+location: {latitude: 40.7128, longitude: -74.006, timezone: America/New_York}
+method: {preset: isna}
+media_dir: MEDIA_HERE
+out_dir: OUT_HERE
+outputs:
+  - name: study
+    kind: file
+    host: OUT_HERE
+events: []
+"""
+
+
+def _a_folder_of_its_own(profile_text: str, media, out) -> str:
+    """The same profile with the two folders pointed at a test directory."""
+
+    return (profile_text.replace("MEDIA_HERE", str(media))
+            .replace("OUT_HERE", str(out)))
+
+
+def test_play_now_reports_the_sound_it_actually_sent(tmp_path, capsys):
+    """The other side of the same door, and the side a person needs once the refusals are
+    ruled out: the command names the output it played through and what kind it is, the shape
+    the checklist quotes for a speaker in a real room. A line that drops the kind, or counts a
+    silent output as a success, is the difference between hearing a call and reading a lie. The
+    `file` kind answers here without a network - it copies the recording into a folder, and the
+    copy is the proof the ask reached the backend rather than only the print statement."""
+
+    media, out = tmp_path / "media", tmp_path / "sent"
+    media.mkdir()
+    (media / "fajr.mp3").write_bytes(b"not really sound")
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(_a_folder_of_its_own(ONE_FILE_OUTPUT, media, out), encoding="utf-8")
+    assert main(["play-now", "-c", str(path), "--to", "study", "fajr.mp3"]) == 0
+    said = capsys.readouterr().out
+    assert "played on study (file)" in said, said
+    assert (out / "fajr.mp3").read_bytes() == b"not really sound", (
+        "the command said it played, and the output never received the recording")
+
+
+def test_play_now_says_which_output_refused_to_play(tmp_path, capsys, monkeypatch):
+    """A backend that raises is not a silent success. The command names the output, names its
+    kind, says FAILED, repeats the reason the backend gave, and hands back exit 1 - the whole
+    point of the command is to say which speaker in the house is the broken one."""
+
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "fajr.mp3").write_bytes(b"not really sound")
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(_a_folder_of_its_own(ONE_FILE_OUTPUT, media, tmp_path / "sent"),
+                    encoding="utf-8")
+
+    class _Refusing:
+        def __init__(self, cfg):
+            self.cfg = cfg
+
+        def play(self, files, volume=None):
+            raise RuntimeError("the speaker did not answer")
+
+    monkeypatch.setattr(backends, "build", lambda cfg, server=None: _Refusing(cfg))
+    assert main(["play-now", "-c", str(path), "--to", "study", "fajr.mp3"]) == 1
+    err = capsys.readouterr().err
+    assert "FAILED on study (file)" in err, err
+    assert "the speaker did not answer" in err, (
+        f"the command swallowed the reason the backend gave: {err}")
+
+
+def test_play_now_refuses_to_call_a_vanished_recording_played(tmp_path, capsys,
+                                                              monkeypatch):
+    """The door checked the names; a file can still vanish while the command runs. The backend
+    reports what it skipped, and the command must not print `played on` over a recording nobody
+    fetched. It answers exit 1, names the folder that no longer holds it, and names the file."""
+
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "fajr.mp3").write_bytes(b"not really sound")
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(_a_folder_of_its_own(ONE_FILE_OUTPUT, media, tmp_path / "sent"),
+                    encoding="utf-8")
+
+    class _Vanished:
+        def __init__(self, cfg):
+            self.cfg = cfg
+
+        def play(self, files, volume=None):
+            return list(files)
+
+    monkeypatch.setattr(backends, "build", lambda cfg, server=None: _Vanished(cfg))
+    assert main(["play-now", "-c", str(path), "--to", "study", "fajr.mp3"]) == 1
+    said = capsys.readouterr()
+    err = said.err
+    assert "FAILED on study (file)" in err, err
+    assert "none of" in err and "any more" in err, (
+        f"the refusal did not say the recording left the folder mid-run: {err}")
+    assert str(media) in err, (
+        f"the refusal did not name the folder it was playing out of: {err}")
+    assert "played on" not in said.out, (
+        f"the command printed a success line for a recording nobody fetched: {said.out}")
