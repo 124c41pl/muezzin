@@ -8558,4 +8558,89 @@ def test_the_deleted_folder_guard_follows_a_promise_reworded_without_the_test():
         "the folder was renamed in the sentence alone and the reader still agreed"
 
 
+def _the_promise_that_nothing_prunes_the_square_folder() -> tuple:
+    """The two halves of the map paragraph that say the squares are kept and the folder is
+    never tidied. Returned as the sentence fragments, because a prune is a feature somebody
+    would add on purpose and these are the words they would have to contradict."""
+    import re
+    from pathlib import Path
+
+    prose = " ".join((Path(__file__).resolve().parent.parent / "README.md").read_text(
+        encoding="utf-8").split())
+    promise = "nothing prunes tha" + "t folder"
+    assert promise in prose, "the README no longer promises the square folder is left alone"
+    window = prose[max(0, prose.index(promise) - 200):prose.index(promise) + 200]
+    assert re.search(r"kept forever", window), "the folder is no longer promised to keep squares"
+    return promise, "kept forever"
+
+
+def _the_map_code_that_reaches_the_square_folder() -> dict:
+    """Every function in web.py that names the square folder, with the names it hands to a
+    delete or a listing. A prune has to stand inside one of these, or inside a new one."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin"
+              / "web.py").read_text(encoding="utf-8")
+    marks = [(m.start(), m.group(1))
+             for m in re.finditer(r"^    def (\w+)", source, re.MULTILINE)]
+    folder = "muezzin-ti" + "les"
+    reached = {}
+    for position, name in marks:
+        stop = next((start for start, _ in marks if start > position), len(source))
+        body = source[position:stop]
+        if "_tile_dir" not in body and f'"{folder}"' not in body:
+            continue
+        deleted = re.findall(r"([A-Za-z_][\w.()\[\]]*)\.(?:unlink|remove)\(", body)
+        deleted += re.findall(r"(?:shutil\.rmtree|os\.remove)\(([A-Za-z_][\w.()\[\]]*)", body)
+        listed = re.findall(r"([A-Za-z_][\w.()\[\]]*)\.(?:glob|rglob|iterdir)\(", body)
+        reached[name] = {"deleted": deleted, "listed": listed}
+    assert reached, "no function in web.py names the square folder, so this reader is blind"
+    return reached
+
+
+def test_nothing_deletes_a_kept_square_from_the_folder_the_readme_leaves_alone():
+    """The map paragraph says the squares are "kept forever" and "nothing prunes that folder",
+    and that is a promise about the future as much as the present: the obvious next idea for a
+    folder that only grows is a cap on it. A cap would be invisible until somebody scrolled
+    back to a Ramadan two years ago and found the map asking the tile server again, at a
+    quarter past the time the times were spoken. So the code that reaches that folder may list
+    nothing and may delete only the half-written square a failed keep leaves behind."""
+    _, kept = _the_promise_that_nothing_prunes_the_square_folder()
+    assert kept == "kept forever", f"the README now promises squares are {kept!r}"
+    reached = _the_map_code_that_reaches_the_square_folder()
+    assert sorted(reached) == ["_tile_dir", "tile"], (
+        f"the square folder is now reached by {sorted(reached)}, and the README promises it is "
+        "left alone; a function that walks it is where a prune would live")
+    for name, done in sorted(reached.items()):
+        assert not done["listed"], (
+            f"{name}() lists what is inside the square folder ({done['listed']}), which is the "
+            "first half of a prune the README says never happens")
+        for target in done["deleted"]:
+            assert "writing" in target or "scratch" in target, (
+                f"{name}() deletes {target} out of the square folder; the only thing that may "
+                "go is the square being written, because nothing prunes that folder")
+
+
+def test_the_prune_guard_follows_a_promise_reworded_without_the_test():
+    """The guard above reads one sentence. Move the words and it has to say so, rather than
+    agreeing with a map paragraph that stopped promising anything about tidying."""
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "README.md"
+    keep = path.read_bytes()
+    promise, _ = _the_promise_that_nothing_prunes_the_square_folder()
+    try:
+        moved = path.read_text(encoding="utf-8").replace(promise, "tha" + "t folder is tidied up")
+        assert moved != keep.decode("utf-8"), "the reader's own words were not in the README"
+        path.write_text(moved, encoding="utf-8", newline="\n")
+        try:
+            _the_promise_that_nothing_prunes_the_square_folder()
+        except AssertionError:
+            return
+        raise AssertionError("the sentence was reworded and the reader still agreed")
+    finally:
+        path.write_bytes(keep)
+
+
 
