@@ -258,3 +258,130 @@ def test_a_chunked_request_is_answered_and_closed(box):
         reply = sock.recv(4096).decode("latin-1")
     assert reply.startswith(("HTTP/1.0 501", "HTTP/1.1 501")), reply.splitlines()[0]
 
+
+def _the_protocol_the_page_prints(text: str) -> dict:
+    """What docs/HOW-IT-WORKS.md tells a third-party implementer the wire looks like.
+
+    The block is untagged because it is what the box answers rather than what a person
+    types, and it is the only description of the protocol outside the code: {"/ping":
+    {"GET"}, "/play": {"POST"}, ...} plus, in the same entry, the JSON keys the page
+    names for that route (and the bare word it names for /ping)."""
+    import re
+
+    block = re.search(r"(?ms)^```[^\n]*\n(GET\s+/\S+\s*->.*?)^```", text)
+    assert block, "the page no longer prints the wire protocol in a block of its own"
+    routes = {}
+    current = None
+    for line in block.group(1).splitlines():
+        hit = re.match(r"^(GET|POST)\s+(/\S+)\s*->\s*(.*)$", line.strip())
+        if hit:
+            current = hit.group(2)
+            routes[current] = {"verb": hit.group(1), "text": hit.group(3)}
+        elif current:                       # a body wrapped over two lines
+            routes[current]["text"] += " " + line.strip()
+    for entry in routes.values():
+        entry["keys"] = set(re.findall(r'"([a-z_]+)":', entry["text"]))
+        entry["word"] = entry["text"].strip() if not entry["keys"] else None
+    return routes
+
+
+def _the_protocol_the_box_answers(source: str) -> dict:
+    """The same shape read out of box.py: which verb handles which path, and which JSON
+    keys travel on it. Verbs come from the do_GET / do_POST halves; keys from the
+    json.dumps a route answers with and the data.get calls a route reads."""
+    import re
+
+    halves = {}
+    for verb in ("GET", "POST"):
+        hit = re.search(rf"(?ms)def do_{verb}\(self\):(.*)?(?=\n    def |\Z)", source)
+        halves[verb] = hit.group(1) if hit else ""
+    routes = {}
+    for verb, half in halves.items():
+        starts = [(m.group(1), m.start())
+                  for m in re.finditer(r'self\.path\s*[!=]=\s*"(/[^"]*)"', half)]
+        for index, (path, start) in enumerate(starts):
+            upto = starts[index + 1][1] if index + 1 < len(starts) else len(half)
+            region = half[start:upto]
+            keys = set(re.findall(r'"([a-z_]+)":', region))
+            keys |= set(re.findall(r'\.get\("([a-z_]+)"', region))
+            word = None
+            plain = re.search(r'_send\(200,\s*"([A-Za-z][A-Za-z ]*)"', region)
+            if plain and not keys:
+                word = plain.group(1)
+            routes[path] = {"verb": verb, "keys": keys, "word": word}
+    return routes
+
+
+def test_the_protocol_the_page_prints_is_the_protocol_the_box_answers():
+    """docs/HOW-IT-WORKS.md prints four lines a person pastes into curl: `GET /ping ->
+    Pong`, `GET /status -> {"name":..., "player":..., "last":...}`, `POST /play ->
+    {"urls": [...], "files": {...}}` and `POST /stop -> {"stopped": 1}`. It is the only
+    description of the box wire outside the code, and nothing read it back: a route
+    renamed, a verb moved from GET to POST, or a key renamed in a json.dumps leaves the
+    page teaching a protocol the device on the other end of the wire refuses, and the
+    suite goes on passing because every behavioural test speaks to the box the way the
+    code now is."""
+    page = _the_protocol_the_page_prints(
+        (Path(__file__).resolve().parents[1] / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    answers = _the_protocol_the_box_answers(
+        Path(__file__).resolve().parents[1].joinpath("src", "muezzin", "box.py").read_text(encoding="utf-8"))
+    assert len(page) >= 4 and len(answers) >= 4, (
+        f"the page prints {len(page)} routes and the box answers {len(answers)}; one of the "
+        "two readers stopped reading")
+
+    missing = sorted(set(page) - set(answers))
+    assert not missing, (
+        f"the page tells a third party to call {' and '.join(missing)}, which box.py has no "
+        "handler for")
+    extra = sorted(p for p in set(answers) - set(page) if p != "/stop")
+    assert not extra, (
+        f"the box answers {' and '.join(extra)} and the page never mentions it, so the only "
+        "protocol description outside the code is short one route")
+
+    for path in sorted(set(page) & set(answers)):
+        assert page[path]["verb"] == answers[path]["verb"], (
+            f"the page sends {page[path]['verb']} {path} while the box handles it under "
+            f"{answers[path]['verb']}")
+        if page[path]["word"]:
+            assert page[path]["word"] == answers[path]["word"], (
+                f"the page says {path} answers {page[path]['word']!r} and the box answers "
+                f"{answers[path]['word']!r}")
+        else:
+            assert answers[path]["word"] is None, (
+                f"the page names JSON keys for {path} and the box sends a bare word")
+        stray = sorted(page[path]["keys"] - answers[path]["keys"])
+        assert not stray, (
+            f"the page sends {' and '.join(stray)} for {path}, which the box never reads or "
+            "returns for that route")
+
+
+def test_the_protocol_pairing_follows_a_key_renamed_on_one_side_only():
+    """Both sides move and the guard is not a freeze: a route the page adds and the box
+    builds reads fine, and one half moving alone reads wrong. Built from pieces so this
+    file cannot match its own patterns."""
+    shown = ('GET  /pi' + 'ng    -> Pong\n'
+             'POST /pl' + 'ay    -> {"ur' + 'ls": ["http://h/fajr.mp3"]}\n')
+    page = _the_protocol_the_page_prints("```text\n" + shown + "```")
+    code = ('def do_GET(self):\n    if self.path == "/pi' + 'ng":\n'
+            '        self._send(200, "Po' + 'ng")\n\n'
+            'def do_POST(self):\n    if self.path == "/pl' + 'ay":\n'
+            '        box.play(list(data.get("ur' + 'ls") or []))\n')
+    answers = _the_protocol_the_box_answers(code)
+    assert set(page) == {"/ping", "/play"} == set(answers)
+    assert page["/ping"]["word"] == answers["/ping"]["word"]
+    assert page["/play"]["keys"] == answers["/play"]["keys"]
+
+    renamed = _the_protocol_the_box_answers(
+        code.replace('data.get("ur' + 'ls")', 'data.get("cli' + 'ps")'))
+    assert page["/play"]["keys"] - renamed["/play"]["keys"], \
+        "the box stopped reading the key the page still sends and the pairing let it through"
+    moved = _the_protocol_the_box_answers(
+        code.replace('if self.path == "/pi' + 'ng"', 'if self.path == "/po' + 'ng"'))
+    assert set(page) != set(moved), \
+        "a route renamed on one side only read as agreement"
+    flipped = _the_protocol_the_box_answers(
+        code.replace('def do_GE' + 'T', 'def do_PO' + 'ST'))
+    assert page["/ping"]["verb"] != flipped["/ping"]["verb"], \
+        "a route moved from GET to POST and the page still said GET"
+
+
