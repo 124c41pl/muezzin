@@ -7875,3 +7875,94 @@ def test_the_strip_page_guard_follows_a_prose_change_on_one_side():
         "the panel reworded its connector and the page was still allowed to match"
 
 
+def _the_words_the_command_sorts_the_night_by() -> dict:
+    """cli.py prints, on every row of `muezzin methods`, where that preset's night ends -
+    the same distinction the page groups its dropdown by."""
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parent.parent.joinpath(
+        "src", "muezzin", "cli.py").read_text(encoding="utf-8")
+    body = source.split("def cmd_methods", 1)[1].split("\ndef ", 1)[0]
+    line = next((row for row in body.splitlines() if "midnight_from_fajr" in row), "")
+    assert line, "cmd_methods no longer tells a person where a preset's night ends"
+    found = re.search(r'"([^"]+)"\s*if\s+p\.midnight_from_fajr\s*else\s*"([^"]+)"', line)
+    assert found, f"the night is stated some way this reader cannot follow: {line.strip()}"
+    return {"fajr": found.group(1), "sunrise": found.group(2)}
+
+
+def _the_groups_the_page_sorts_presets_into() -> dict:
+    """page.py splits the preset dropdown into two named groups, and picks which one a
+    preset lands in by the panel's own flag rather than by a label."""
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parent.parent.joinpath(
+        "src", "muezzin", "page.py").read_text(encoding="utf-8")
+    body = source.split("function renderMethod", 1)[1].split("\nfunction ", 1)[0]
+    declared = re.search(r"const groups=\[(.*?)\];", body)
+    assert declared, "the page no longer declares two named groups for the presets"
+    titles = re.findall(r'"([^"]+)"', declared.group(1))
+    order = re.search(r"\.jafari\s*\?\s*(\d)\s*:\s*(\d)", body)
+    assert order, "the page no longer chooses a group by the panel's jafari flag"
+    web = Path(__file__).resolve().parent.parent.joinpath(
+        "src", "muezzin", "web.py").read_text(encoding="utf-8")
+    assert re.search(r'"jafari":\s*value\.midnight_from_fajr', web), \
+        "the panel no longer hands the page the engine's own flag for where the night ends"
+    return {"titles": titles, "fajr": titles[int(order.group(1))],
+            "sunrise": titles[int(order.group(2))]}
+
+
+def test_the_groups_the_page_sorts_presets_into_say_what_the_command_says():
+    """page.py names the two halves of the preset dropdown "Sunni (night ends at sunrise)"
+    and "Ja'fari (night ends at Fajr)"; cli.py spells the same thing out per row of `muezzin
+    methods`, and docs/HOW-IT-WORKS.md uses both names in the prose that explains the split.
+    All three come from one flag in calc.py, and nothing read them back to each other. Reword
+    any one of them, and the page groups presets under a description the command or the prose
+    contradicts - which is the one place a person learns that the school split here is about
+    where the night ends, not about who prays when."""
+    from pathlib import Path
+
+    said = _the_words_the_command_sorts_the_night_by()
+    grouped = _the_groups_the_page_sorts_presets_into()
+    assert len(grouped["titles"]) == 2, (
+        f"the page sorts presets into {len(grouped['titles'])} named groups, and the command "
+        "states two ways the night ends")
+    for kind in ("fajr", "sunrise"):
+        assert said[kind] in grouped[kind], (
+            f"the command says a night ending that way is {said[kind]!r}, and the page puts "
+            f"those presets under {grouped[kind]!r}")
+    assert grouped["fajr"] != grouped["sunrise"], "both groups on the page carry one name"
+    prose = Path(__file__).resolve().parent.parent.joinpath(
+        "docs", "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    for title in grouped["titles"]:
+        name = title.split(" (")[0].strip()
+        assert len(name) >= 3, (
+            f"the page group {title!r} names nobody: it only states where the night ends")
+        assert name in prose, (
+            f"the page calls one half of the picker {name!r} and the page of prose that "
+            "explains the split never uses that word")
+
+
+def test_the_preset_grouping_guard_follows_a_wording_change_on_one_side():
+    """Both wordings moving together is a rename; one alone is a contradiction. Built from
+    pieces so this file cannot match its own patterns."""
+    def wording(fajr_said):
+        return {"fa" + "jr": fajr_said, "sun" + "rise": "night ends at day"}
+
+    titles = {"fajr": "Gro" + "up B (night ends at " + "fajr)",
+              "sunrise": "Gro" + "up A (night ends at day)",
+              "titles": ["Gro" + "up A (night ends at day)",
+                         "Gro" + "up B (night ends at " + "fajr)"]}
+    assert all(wording("night ends at " + "fajr")[k] in titles[k]
+               for k in ("fajr", "sunrise")), "today's grouping was refused"
+    assert not all(wording("night en" + "ds at dawn")[k] in titles[k]
+                   for k in ("fajr", "sunrise")), \
+        "the command reworded the night and the page's group titles read as agreement"
+    renamed = {"fajr": "Gro" + "up B (night ends at ni" + "ght)", "sunrise": titles["sunrise"],
+               "titles": titles["titles"]}
+    assert not all(wording("night ends at " + "fajr")[k] in renamed[k]
+                   for k in ("fajr", "sunrise")), \
+        "the page renamed its group and the command's wording read as agreement"
+
+
