@@ -4085,7 +4085,7 @@ def test_yaml_that_multiplies_itself_is_refused_before_it_is_parsed(panel):
     web, _, tmp_path = panel
     before = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
     bomb = "l0: &l0 [" + ",".join(["x"] * 20) + "]\n"
-    bomb += "".join("l%d: &l%d [" % (i, i) + ",".join(["*l%d" % (i - 1)] * 10) + "]\n"
+    bomb += "".join(f"l{i}: &l{i} [" + ",".join([f"*l{i - 1}"] * 10) + "]\n"
                     for i in range(1, 8))
     status, reply = call(web.port, "/api/config", {"text": bomb})
     assert status == 400 and "alias" in reply["error"], reply

@@ -716,7 +716,7 @@ def test_every_room_gets_asked_even_when_the_house_has_nine(tmp_path, monkeypatc
     household of nine Minis and a capped pool of eight left the ninth room permanently
     indistinguishable from one that was asked and said nothing: never borrowed, never
     named, its level quietly never asked for."""
-    rooms = [Room(f"Speaker {i}", "%x%x222222-2222-2222-2222-222222222222" % (i, i), 0.1)
+    rooms = [Room(f"Speaker {i}", f"{i:x}{i:x}222222-2222-2222-2222-222222222222", 0.1)
              for i in range(9)]
     b = cast_group(monkeypatch, rooms)
     b.play([clip(tmp_path)])

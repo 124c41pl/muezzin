@@ -354,8 +354,8 @@ def _asr_hour_angle(decl: float, lat: float, shadow: float) -> float | None:
     return _hour_angle(-alt, decl, lat)
 
 
-def _portion_for_rule(params: MethodParams, morning: bool, fajr_angle: float = None,
-                      other_angle: float = None) -> float:
+def _portion_for_rule(params: MethodParams, morning: bool, fajr_angle: float | None = None,
+                      other_angle: float | None = None) -> float:
     rule = params.high_latitude_rule
     if rule == HIGH_LAT_ONE_SEVENTH:
         return 1.0 / 7.0

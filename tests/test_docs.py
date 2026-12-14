@@ -1433,9 +1433,7 @@ def test_the_profile_fragments_the_documents_show_use_names_the_loader_reads():
     stray = []
     for doc, body in fragments:
         for depth, name in _keys_a_profile_writes(body):
-            if depth == 0 and name not in top:
-                stray.append((doc, depth, name))
-            elif 0 < depth < 2 and name not in deep:
+            if (depth == 0 and name not in top) or (0 < depth < 2 and name not in deep):
                 stray.append((doc, depth, name))
     assert not stray, (
         f"the documents write {sorted(set(stray))}, which the loader never reads at that "
@@ -1833,7 +1831,7 @@ def test_the_arguments_a_container_is_started_with_belong_to_the_command_it_name
         "build, so the container exits on a usage error at start")
     misplaced = []
     for rel, args in examples:
-        own = declared[args[0]] if args[0] in declared else set()
+        own = declared.get(args[0], set())
         for flag in [a for a in args[1:] if a.startswith("-")]:
             if flag not in own:
                 misplaced.append((rel, args[0], flag))
@@ -3837,9 +3835,9 @@ def _the_day_walk_the_page_offers():
     in and out, and whether a row carries the outputs it resolved to."""
 
     page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
-    keys = dict((key, int(step)) for key, step in
-                re.findall(r"k==='(\w+)'\)\s*(?:else if\(k===\w+\)\s*)?upGo\((-1|1)", page)
-                if True)
+    keys = {key: int(step) for key, step in
+            re.findall(r"k==='(\w+)'\)\s*(?:else if\(k===\w+\)\s*)?upGo\((-1|1)", page)
+            if True}
     steps = dict(re.findall(r"\$\('#(upprev|upnext)'\)\.onclick=\(\)=>upGo\((-?1)\)", page))
     steps = {name: int(step) for name, step in steps.items()}
     labels = dict(re.findall(r'id="(upprev|upnext)" aria-label="([^"]+)"', page))
@@ -4538,7 +4536,7 @@ def test_the_player_order_the_document_tables_is_the_order_the_code_walks():
     The word doing the work is "first", and it is a claim about an order. localplay.candidate
     walks exactly that tuple, in exactly that order, and returns the first name `shutil.which`
     finds - so on a machine with both cvlc and ffplay installed, the document states which one
-    answers. Nothing checked the sequence: test_docs.py:3571 pairs winmm and afplay with the
+    answers. Nothing checked the sequence: test_docs.py:3569 pairs winmm and afplay with the
     constants and the branch that uses them, and test_box exercises candidate() by monkeypatching
     which() rather than by reading the table. Reordering the loop, or the table, left a document
     naming the second player as the one a person's Pi would pick.

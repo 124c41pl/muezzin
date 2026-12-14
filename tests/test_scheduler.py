@@ -45,7 +45,7 @@ events:
 """
 
 
-def profile_for(tmp_path, text: str = None):
+def profile_for(tmp_path, text: str | None = None):
     (tmp_path / "media").mkdir(exist_ok=True)
     for name in ("fajr.mp3", "dua.mp3"):
         (tmp_path / "media" / name).write_bytes(b"ID3\x03fake")
