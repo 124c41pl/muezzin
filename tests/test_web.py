@@ -8847,3 +8847,23 @@ def test_switching_an_output_over_says_which_way_it_went(panel, caplog):
     said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("output outbox ")]
     assert said == ["output outbox disabled", "output outbox enabled"], (
         f"the log did not follow the switch: {said}")
+
+
+def test_a_location_the_page_wrote_is_read_back_from_the_log_in_the_same_shape(panel, caplog):
+    """Coordinates arrive from the map with more digits than anyone can check by eye, and the
+    reply sends them back at six decimal places on purpose - one shape for a location across
+    this API. The log is the copy that outlives the reply, and it has to carry that same
+    shape: a sentence rounding to two places puts the speaker two hundred metres off wherever
+    the page thinks it is, which is exactly the distance a street-level time zone question
+    turns on."""
+    web, _, _ = panel
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        status, res = call(web.port, "/api/location", {
+            "latitude": 42.12917895, "longitude": -72.54321098,
+            "timezone": "Europe/London"})
+    assert status == 200, res
+    loc = res["location"]
+    assert loc["latitude"] == 42.129179 and loc["longitude"] == -72.543211, loc
+    said = f"location set to {loc['latitude']:.6f}, {loc['longitude']:.6f} ({loc['timezone']})"
+    saying = [r.getMessage() for r in caplog.records if "location set to" in r.getMessage()]
+    assert saying == [said], f"the log wrote a different place than the page was handed: {saying}"
