@@ -3988,3 +3988,80 @@ def test_the_stage_payload_guard_follows_a_payload_being_renamed():
     carried = (today_asked - {wrapper}) | {"winsw" + "-x64.exe"}
     assert not disagrees(moved, carried), (
         "the same name was written into both files and this has to read as fine")
+
+
+def _the_files_the_ignore_file_carries_back():
+    """The `!media/...` exceptions in `.gitignore`, as {line: path}.
+
+    The folder is ignored wholesale (`media/*`) because it holds other people's recitations,
+    and the exceptions are the only way anything in it can be committed at all."""
+
+    ignore = (HERE / ".gitignore").read_text(encoding="utf-8")
+    carried = {}
+    for number, line in enumerate(ignore.splitlines(), 1):
+        hit = re.fullmatch(r"!(media/[A-Za-z0-9_.-]+)", line.strip())
+        if hit:
+            carried[number] = hit.group(1)
+    return carried
+
+
+def _the_files_the_media_folder_commits():
+    """The paths git actually tracks under `media/`, read from the index."""
+
+    import subprocess
+
+    listed = subprocess.run(["git", "ls-files", "media"], cwd=HERE, capture_output=True,
+                            text=True, check=True)
+    return set(listed.stdout.split())
+
+
+def test_the_files_the_ignore_file_carries_back_are_the_files_the_media_folder_commits():
+    """`media/*` is gitignored - the folder holds recordings of real qaris, and the repository
+    has no business carrying them - and three `!media/...` lines are what let anything at all
+    into it: the folder's own README and the two short generated tones the README tells a
+    first-time user to play.
+
+    Nothing joined the exceptions to the index. Drop a tone from the repository and the
+    exception, with its sentence explaining why the file is checked in, stays behind as a fossil
+    that promises a file the clone does not have; add a third tone without writing its exception
+    and `git add media` declines it silently, so the README walks a reader to a file that only
+    exists on the machine that generated it.
+
+    So the two lists have to be the same set, the folder's own README excepted because it is the
+    page standing in the folder rather than one of the files the folder is for."""
+
+    carried = set(_the_files_the_ignore_file_carries_back().values())
+    committed = _the_files_the_media_folder_commits()
+    assert len(carried) >= 2, (
+        f"the ignore file came out carrying back {sorted(carried)}: this test stopped reading it")
+    assert len(committed) >= 2, (
+        f"the index came out holding {sorted(committed)} under media/: this test stopped reading it")
+
+    fossil = sorted(carried - committed)
+    assert not fossil, (
+        f"the ignore file carries back {fossil}, which is not in the index: the exception and its "
+        "sentence explain a file no clone gets")
+    untracked = sorted(committed - carried - {"media/README.md"})
+    assert not untracked, (
+        f"the index holds {untracked} under media/, which the ignore file never carries back: the "
+        "file is tracked by accident or was added before the folder was ignored")
+
+
+def test_the_media_exception_guard_follows_a_tone_being_added():
+    """The pairing is not a ban on the two tone names. A tone added with its exception written in
+    the same edit reads as one thing; a tone added without one does not. Built from pieces so
+    this file cannot match the ignore file's own patterns."""
+
+    def disagrees(carried, committed):
+        return sorted(carried - committed) + sorted(committed - carried - {"media/READ" + "ME.md"})
+
+    today_carried = set(_the_files_the_ignore_file_carries_back().values())
+    today_committed = _the_files_the_media_folder_commits()
+    assert not disagrees(today_carried, today_committed), (
+        f"today's exceptions and today's index already disagree: {disagrees(today_carried, today_committed)}")
+
+    tone = "media/test-bell" + ".wav"
+    assert disagrees(today_carried, today_committed | {tone}), (
+        "a tone was committed with no exception carrying it back and this has to read as wrong")
+    assert not disagrees(today_carried | {tone}, today_committed | {tone}), (
+        "the exception was written in the same edit and this has to read as fine")
