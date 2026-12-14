@@ -1530,3 +1530,36 @@ def test_the_box_command_shuts_the_box_down_when_the_person_presses_ctrl_c(
     assert "stopping" in said.out, "the command said nothing when the interrupt arrived"
     assert made["box"].stopped, "Ctrl-C left the box holding its port"
     assert "muezzin box" in said.out, "the banner never arrived before the box stopped"
+
+
+def test_next_refuses_a_profile_that_schedules_nothing(tmp_path, capsys):
+    """The other side of the command a household trusts: a profile with no `events:` at all -
+    typed by hand, or a starter copied before anybody filled it in - has nothing to show, and
+    the answer has to say so instead of printing a header over an empty screen. Exit 1, because
+    a script that pipes `next` into something must not read the silence as a day with no calls,
+    and the sentence names both places to look: the `events:` block, and the window this press
+    asked for."""
+
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(SPEAKERS.split("events:", 1)[0], encoding="utf-8")
+    assert main(["next", "-c", str(path)]) == 1
+    said = capsys.readouterr()
+    assert "nothing scheduled" in said.out, said.out
+    assert "events:" in said.out, f"the refusal never named the block to fix: {said.out}"
+    assert "->" not in said.out and "fajr-adhan" not in said.out, (
+        f"a profile with no events printed a row anyway: {said.out}")
+
+
+def test_the_postcode_door_asks_for_the_door_it_belongs_to(tmp_path, capsys):
+    """`--postcode` is a half of `--online`, and the offline table only knows city names. A
+    person who types the code without the door gets an answer for some other city if the
+    command stays quiet about it, and a timetable for the wrong city looks exactly like a
+    timetable for theirs - which is the one failure this whole command is here to prevent."""
+
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(SPEAKERS, encoding="utf-8")
+    assert main(["where", "orlando", "-c", str(path), "--postcode", "SW1A 1AA"]) == 0
+    said = capsys.readouterr()
+    assert "--postcode goes with --online only" in said.err, said.err
+    assert "city name" in said.err, f"the note did not say why: {said.err}"
+    assert "--online" in said.err, f"the note did not name the door to use: {said.err}"
