@@ -7552,3 +7552,98 @@ def test_the_ledger_row_guard_follows_a_row_being_renumbered():
     assert agrees(shifted, {"C1" + "3"}), (
         "the citation moved with the row and this has to read as fine")
     assert agrees(today, set()), "a citation that vanished is not this guard's business"
+
+
+def _the_hijri_offset_the_manual_bounds():
+    """The Hijri offset as the manual bounds it, read out of the yaml block in the section about
+    the Hijri date: `hijri_offset: 1  # whole days, -3 to 3; ...`.
+
+    Returns (low, high), or None when the manual no longer states a range."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    found = re.search(r"hijri_offset:\s*-?\d+\s*#\s*whole days,\s*(-\d+)\s+to\s+(\d+)",
+                      text)
+    if not found:
+        return None
+    return int(found.group(1)), int(found.group(2))
+
+
+def _the_hijri_offset_the_program_bounds():
+    """The same range as the program keeps it, as {file: (low, high)}.
+
+    Three places refuse an offset that is too far, and each one writes its own sentence about
+    it; the bound itself is the comparison in front of the sentence, so it is read off that line
+    rather than out of the prose, which is the part that drifts."""
+
+    kept = {}
+    for name in ("config.py", "hijri.py", "web.py"):
+        text = (REPO / "src" / "muezzin" / name).read_text(encoding="utf-8")
+        for found in re.finditer(r"if not (-\d+) <= \w+ <= (-?\d+):", text):
+            if "offset" in found.group(0) or "days" in found.group(0):
+                kept[name] = (int(found.group(1)), int(found.group(2)))
+    return kept
+
+
+def test_the_hijri_offset_the_manual_bounds_is_the_range_the_program_enforces():
+    """The manual's Hijri section is one yaml knob long, and the whole promise is in its
+    comment: `hijri_offset: 1     # whole days, -3 to 3; moves the date on the page only`. The
+    range is the point of the comment - a person following the moon is allowed to disagree with
+    a printed calendar by a day or two, and by nothing more.
+
+    Three files keep that bound, each with its own sentence: the loader refuses with "hijri_offset
+    must be between -3 and 3", the calendar itself refuses the same way, and the page handler says
+    "keep the offset between -3 and +3 days; further than that means the calendar you follow is
+    not this one". Nothing joined those to the manual. Widen the code and the document still sells
+    three days; narrow the code and someone following a local sighting gets a refusal their manual
+    never warned about - which is the case that actually happens, because the offset exists for
+    communities whose month-start disagrees with the arithmetic by exactly that much.
+
+    So the range is read out of the comment, and out of the three comparisons in the source, and
+    the ends are then pushed through the calendar: both documented ends accepted, the next step
+    past each end refused by name. No bound is typed in this file."""
+
+    promised = _the_hijri_offset_the_manual_bounds()
+    assert promised, ("the manual no longer bounds hijri_offset in the comment beside its yaml "
+                      "example, so there is no promise here to compare the code to")
+
+    kept = _the_hijri_offset_the_program_bounds()
+    assert len(kept) == 3, (
+        f"only {sorted(kept)} still bounds the offset with a comparison this guard can read; "
+        "the bound is kept in three places and each of them is what a person is told")
+    wrong = {name: bounds for name, bounds in kept.items() if bounds != promised}
+    assert not wrong, (
+        f"the manual bounds the Hijri offset at {promised} and {wrong} enforce something else")
+
+    import datetime
+
+    from muezzin import hijri
+
+    today = datetime.date(2026, 12, 13)
+    low, high = promised
+    for allowed in (low, high):
+        assert hijri.to_hijri(today, allowed), f"the documented end {allowed} was refused"
+    for refused in (low - 1, high + 1):
+        try:
+            hijri.to_hijri(today, refused)
+        except ValueError as exc:
+            assert "hijri" in str(exc), (
+                f"the offset {refused} was refused by {exc}, which does not say which knob it is")
+        else:
+            raise AssertionError(
+                f"the calendar accepted an offset of {refused}, past the {promised} the manual "
+                "promises, so the document now understates what the program does")
+
+
+def test_the_hijri_offset_guard_follows_the_bound_being_widened():
+    """The bound moved in the manual only, and the same move made in the code as well."""
+
+    def agrees(promised, kept):
+        return not [name for name, bounds in kept.items() if bounds != promised]
+
+    today = {"config" + ".py": (-3, 3), "web" + ".py": (-3, 3)}
+    assert agrees((-3, 3), today), "today's pairing was refused"
+    assert not agrees((-4, 4), today), (
+        "the manual promised a wider offset than the program keeps and this read as fine")
+    assert agrees((-4, 4), {name: (-4, 4) for name in today}), (
+        "both sides moved together and this has to read as fine")
+    assert agrees((-3, 3), {}), "a missing keeper is the other test's business"
