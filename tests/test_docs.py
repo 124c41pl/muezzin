@@ -5420,6 +5420,25 @@ def test_the_view_shape_guard_follows_a_view_being_resized():
     assert verdict(16, 4, 4, 4), "a view resized in the page and counted in the manual passes"
 
 
+def _the_device_table_the_manual_prints_as_lines():
+    """HOW-IT-WORKS.md shows what `muezzin devices` prints as one fenced block: the speaker
+    table first, then the box table under it. Two readers want that block - one for the column
+    headers, one for the group column - and each of them used to find the block by its own copy
+    of the same five steps, so a heading reworded in the manual could break one reader and
+    quietly change what the other one was reading.
+
+    Returns the block's non-empty, non-fence lines in order, or None when the manual no longer
+    prints a block under the speaker header."""
+
+    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
+    at = text.find("speaker / group")
+    if at < 0:
+        return None
+    block = text[text.rindex("```", 0, at):text.index("```", at)]
+    return [line for line in block.splitlines()
+            if line.strip() and not line.strip().startswith("```")]
+
+
 def _the_device_tables_the_manual_prints():
     """HOW-IT-WORKS.md:766-782 shows what `muezzin devices --timeout 8` answers: one fenced block
     with two tables, the speaker table whose header is "speaker / group  model  group  address"
@@ -5429,13 +5448,9 @@ def _the_device_tables_the_manual_prints():
     Returns (speaker header cells, box header cells, protocol column values), or None when the
     manual no longer prints both tables."""
 
-    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
-    at = text.find("speaker / group")
-    if at < 0:
+    lines = _the_device_table_the_manual_prints_as_lines()
+    if lines is None:
         return None
-    block = text[text.rindex("```", 0, at):text.index("```", at)]
-    lines = [line for line in block.splitlines()
-             if line.strip() and not line.strip().startswith("```")]
     boxes = [i for i, line in enumerate(lines) if line.strip().startswith("box")]
     if not boxes:
         return None
@@ -5540,13 +5555,9 @@ def _the_group_column_the_manual_prints():
     Returns (the column cells in row order, the indentation of each members line, the notes after
     `members: `), or None when the manual no longer prints that column."""
 
-    text = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
-    at = text.find("speaker / group")
-    if at < 0:
+    lines = _the_device_table_the_manual_prints_as_lines()
+    if lines is None:
         return None
-    block = text[text.rindex("```", 0, at):text.index("```", at)]
-    lines = [line for line in block.splitlines()
-             if line.strip() and not line.strip().startswith("```")]
     header = re.split(r"\s{2,}", lines[0].strip())
     if "group" not in header or header.index("group") != 2:
         return None

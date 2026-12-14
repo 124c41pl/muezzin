@@ -1313,6 +1313,19 @@ def _a_folder_of_its_own(profile_text: str, media, out) -> str:
             .replace("OUT_HERE", str(out)))
 
 
+def _a_recording_ready_to_play(tmp_path):
+    """One media folder holding one recording, one profile that plays it through a `file`
+    output into a folder of its own, and the path to that profile. Three presses of the
+    `play-now` door need exactly this setup, and each of them used to write it out by hand."""
+
+    media, out = tmp_path / "media", tmp_path / "sent"
+    media.mkdir()
+    (media / "fajr.mp3").write_bytes(b"not really sound")
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(_a_folder_of_its_own(ONE_FILE_OUTPUT, media, out), encoding="utf-8")
+    return media, out, path
+
+
 def test_play_now_reports_the_sound_it_actually_sent(tmp_path, capsys):
     """The other side of the same door, and the side a person needs once the refusals are
     ruled out: the command names the output it played through and what kind it is, the shape
@@ -1321,11 +1334,7 @@ def test_play_now_reports_the_sound_it_actually_sent(tmp_path, capsys):
     `file` kind answers here without a network - it copies the recording into a folder, and the
     copy is the proof the ask reached the backend rather than only the print statement."""
 
-    media, out = tmp_path / "media", tmp_path / "sent"
-    media.mkdir()
-    (media / "fajr.mp3").write_bytes(b"not really sound")
-    path = tmp_path / "muezzin.yaml"
-    path.write_text(_a_folder_of_its_own(ONE_FILE_OUTPUT, media, out), encoding="utf-8")
+    _, out, path = _a_recording_ready_to_play(tmp_path)
     assert main(["play-now", "-c", str(path), "--to", "study", "fajr.mp3"]) == 0
     said = capsys.readouterr().out
     assert "played on study (file)" in said, said
@@ -1338,12 +1347,7 @@ def test_play_now_says_which_output_refused_to_play(tmp_path, capsys, monkeypatc
     kind, says FAILED, repeats the reason the backend gave, and hands back exit 1 - the whole
     point of the command is to say which speaker in the house is the broken one."""
 
-    media = tmp_path / "media"
-    media.mkdir()
-    (media / "fajr.mp3").write_bytes(b"not really sound")
-    path = tmp_path / "muezzin.yaml"
-    path.write_text(_a_folder_of_its_own(ONE_FILE_OUTPUT, media, tmp_path / "sent"),
-                    encoding="utf-8")
+    _, _, path = _a_recording_ready_to_play(tmp_path)
 
     class _Refusing:
         def __init__(self, cfg):
@@ -1366,12 +1370,7 @@ def test_play_now_refuses_to_call_a_vanished_recording_played(tmp_path, capsys,
     reports what it skipped, and the command must not print `played on` over a recording nobody
     fetched. It answers exit 1, names the folder that no longer holds it, and names the file."""
 
-    media = tmp_path / "media"
-    media.mkdir()
-    (media / "fajr.mp3").write_bytes(b"not really sound")
-    path = tmp_path / "muezzin.yaml"
-    path.write_text(_a_folder_of_its_own(ONE_FILE_OUTPUT, media, tmp_path / "sent"),
-                    encoding="utf-8")
+    media, _, path = _a_recording_ready_to_play(tmp_path)
 
     class _Vanished:
         def __init__(self, cfg):
