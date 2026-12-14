@@ -7708,3 +7708,78 @@ def test_the_panel_route_pairing_follows_a_route_being_renamed():
         "the server stopped answering one route the panel still asks, and that has to be wrong")
     assert drift(asked | {"/api" + "/elsewhere"}, answered), (
         "the panel asked a route nobody answers, and that has to be wrong")
+
+
+def _the_words_the_refusal_is_built_from() -> list:
+    """The fixed prose in the sentence web.py raises when a profile write is refused: the
+    f-string pieces with the `{path}`, `{attempted}` and `{detail}` holes taken out."""
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parent.parent.joinpath(
+        "src", "muezzin", "web.py").read_text(encoding="utf-8")
+    body = re.search(r"(?s)def _save_refused.*?return ValueError\((.*?)\)\n\n", source)
+    assert body, "web.py no longer builds the refused-write sentence where this reader looks"
+    return [" ".join(p.split()) for p in re.split(r"\{[^{}]*\}", " ".join(
+        m.group(1) for m in re.finditer(r'f"([^"]*)"', body.group(1)))) if p.strip()]
+
+
+def _the_refusal_the_page_prints() -> str:
+    """The whole sentence as docs/HOW-IT-WORKS.md quotes it, wrapped lines joined back up."""
+    import re
+    from pathlib import Path
+
+    text = Path(__file__).resolve().parent.parent.joinpath(
+        "docs", "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    for block in re.findall(r"(?ms)^```[^\n]*\n(.*?)^```", text):
+        if "could not save the profile" in block:
+            return " ".join(block.split())
+    raise AssertionError("the page no longer prints the refused-write sentence")
+
+
+def test_the_refusal_the_page_prints_is_the_sentence_the_daemon_raises():
+    """docs/HOW-IT-WORKS.md quotes a refused profile save in full, because the page's
+    whole argument is that the daemon names the file, the step and the operating system's
+    own words instead of a bare 500. That block is untagged output, so no bash-fence guard
+    reads it, and nothing else does either: reword web.py and the page keeps quoting a
+    sentence nobody sends, which is the one claim the section is making."""
+    quoted = _the_refusal_the_page_prints()
+    pieces = _the_words_the_refusal_is_built_from()
+    assert len(pieces) >= 4, (
+        f"only {len(pieces)} fixed fragments came out of the refused-write sentence, so this "
+        "reader stopped reading it")
+    at = 0
+    for piece in pieces:
+        at = quoted.find(piece, at)
+        assert at >= 0, (
+            f"the daemon's refused-write sentence says {piece!r} and the page's quoted "
+            "sentence no longer contains it, in this order")
+    assert quoted.startswith(pieces[0]), (
+        "the page's quoted refusal no longer opens the way the daemon opens one: "
+        f"{pieces[0]!r}")
+    assert quoted.endswith(pieces[-1]), (
+        f"the daemon's refused-write sentence now ends {pieces[-1]!r} and the page's quoted "
+        "sentence ends with words it no longer sends")
+
+
+def test_the_refusal_page_guard_follows_a_sentence_reworded_on_one_side():
+    """Rewording both sides together is fine; moving one alone is caught. Built from
+    pieces so this file cannot match its own patterns."""
+    def pieces_of(fstrings):
+        import re
+        return [" ".join(p.split()) for p in re.split(r"\{[^{}]*\}", " ".join(fstrings))
+                if p.strip()]
+
+    today = pieces_of(['the program could not write at {p}: it tried {a}. ',
+                       'The system said: {d}. Try again.'])
+    quoted = "the program could not write at C:\\x\\y: it tried replace. The system said: no. Try again."
+    assert all(q in quoted for q in today), "the sentence as quoted today was refused"
+    moved = pieces_of(['the program could not write at {p}: it tried {a}. ',
+                       'The system said: {d}. Check the account and try again.'])
+    assert not all(q in quoted for q in moved), \
+        "the daemon reworded its tail and the page was still allowed to quote the old one"
+    assert quoted.endswith(today[-1]), "the sentence as quoted today does not end where it ends"
+    shorter = today[:-1]
+    assert not quoted.endswith(shorter[-1]), \
+        "the daemon dropped its closing clause and the page quoting it still read as fine"
+
