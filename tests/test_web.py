@@ -8643,4 +8643,106 @@ def test_the_prune_guard_follows_a_promise_reworded_without_the_test():
         path.write_bytes(keep)
 
 
+def _the_credit_the_documents_quote_under_the_map() -> dict:
+    """What each document says the page prints under the map, quoted out loud.
 
+    Both papers spell the credit out in their own prose instead of pointing at a name in the
+    code, so each sentence carries a string that has to keep agreeing with what the daemon
+    answers with. The quoted text is folded onto one line, because a document may wrap it."""
+
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    papers = (("the README", root / "README.md"),
+              ("the manual", root / "docs" / "HOW-IT-WORKS.md"))
+
+    import re
+
+    quoted = {}
+    for label, paper in papers:
+        text = paper.read_text(encoding="utf-8")
+        for said in re.findall(r'(?:under the map as|prints)\s+"([^"]{6,90})"', text):
+            credit = " ".join(said.split())
+            if "penStreetMap" not in credit:
+                continue
+            assert label not in quoted, f"{label} quotes the map credit twice, differently"
+            quoted[label] = credit
+    return quoted
+
+
+def test_the_map_credit_both_documents_quote_is_the_one_the_page_prints():
+    """The README and the manual each say the squares are credited where they appear, and each
+    writes the credit out in full rather than pointing at the program. So the wording lives in
+    three places at once, and the program owns it: a change to the line the daemon answers
+    with - a form the map project prefers, a sign swapped for a word - leaves two papers
+    quoting a line the page no longer prints, and every test stays green because none of them
+    read the sentences.
+
+    The credit reaches the page one way only: the state carries it and the map prints it in the
+    same sentence that invites a click to move the point. Neither document is allowed to be
+    the thing that supplies the words, so the page is checked for not hardcoding them either."""
+
+    quoted = _the_credit_the_documents_quote_under_the_map()
+    assert sorted(quoted) == ["the README", "the manual"], (
+        f"only {sorted(quoted)} quotes the credit under the map, and both papers say it appears")
+    assert len(set(quoted.values())) == 1, (
+        f"the papers quote different credits: {quoted}")
+
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    daemon = (root / "src" / "muezzin" / "web.py").read_text(encoding="utf-8")
+    drawn = (root / "src" / "muezzin" / "page.py").read_text(encoding="utf-8")
+
+    assert quoted["the README"] == geocode.MAP_CREDIT, (
+        f"both papers quote the map credit as {quoted['the README']!r} and the program answers "
+        f"{geocode.MAP_CREDIT!r}, so the documents quote a line nobody prints")
+
+    assert '"map_credit": geocode.MAP_CREDIT,' in daemon, (
+        "the state stopped carrying the credit the papers say appears under the map")
+
+    at = drawn.find("esc(st.map_credit)")
+    assert at >= 0, (
+        "the page stopped printing the credit where the squares appear, while both papers say it "
+        "is credited under the map")
+    assert "click" in drawn[at:at + 120], (
+        "the credit moved away from the map caption, where both papers say a person reads it")
+    assert "OpenStreetMap" not in drawn, (
+        "the page now spells the credit itself, so the papers could agree with the page and "
+        "disagree with whoever the map belongs to")
+
+
+def test_the_map_credit_guard_follows_a_credit_requoted_in_one_document():
+    """Re-quotting the credit in one paper is a document that quotes a line nobody answers
+    with; doing it in both at once is a rename the guard has to let through."""
+
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    readme = root / "README.md"
+    manual = root / "docs" / "HOW-IT-WORKS.md"
+    keep = (readme.read_bytes(), manual.read_bytes())
+    other_words = "(c) Open" + "StreetMap and its mappers"
+    try:
+        moved = readme.read_text(encoding="utf-8").replace(
+            "\u00a9 OpenStreetMap\ncontributors", other_words)
+        assert moved != keep[0].decode("utf-8"), "the README never quoted the credit at all"
+        readme.write_text(moved, encoding="utf-8", newline="\n")
+        apart = _the_credit_the_documents_quote_under_the_map()
+        assert len(set(apart.values())) == 2, (
+            "one paper re-quoted the credit and the two sentences still read as one agreement: "
+            f"{apart}")
+
+        both = manual.read_text(encoding="utf-8").replace(
+            "\u00a9 OpenStreetMap contributors", other_words)
+        assert both != keep[1].decode("utf-8"), "the manual never quoted the credit at all"
+        manual.write_text(both, encoding="utf-8", newline="\n")
+        together = _the_credit_the_documents_quote_under_the_map()
+        assert sorted(together) == ["the README", "the manual"], (
+            f"both papers were reworded together and the reading lost them: {together}")
+        assert len(set(together.values())) == 1, (
+            "both papers were reworded the same way and still do not agree: "
+            f"{together}")
+    finally:
+        for paper, contents in zip((readme, manual), keep):
+            paper.write_bytes(contents)
