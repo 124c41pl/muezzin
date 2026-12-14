@@ -7783,3 +7783,95 @@ def test_the_refusal_page_guard_follows_a_sentence_reworded_on_one_side():
     assert not quoted.endswith(shorter[-1]), \
         "the daemon dropped its closing clause and the page quoting it still read as fine"
 
+
+def _the_prose_the_strip_is_built_from() -> list:
+    """The fixed words the panel writes into `#overrides`, taken from the single-quoted
+    literals of the statement that fills it."""
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parent.parent.joinpath(
+        "src", "muezzin", "page.py").read_text(encoding="utf-8")
+    marker = "$('#overrides').textContent="
+    at = source.find(marker)
+    assert at >= 0, "the panel no longer fills the overrides strip from quoted prose"
+    statement = " ".join(source[at + len(marker):].splitlines()[0:2])
+    return [p for p in re.findall(r"'([^']*)'", statement) if p]
+
+
+def _the_strip_the_page_shows() -> str:
+    """docs/HOW-IT-WORKS.md shows the strip as a person sees it under a preset chosen in
+    the dropdown, which is what it prints rather than what they type."""
+    import re
+    from pathlib import Path
+
+    text = Path(__file__).resolve().parent.parent.joinpath(
+        "docs", "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    for block in re.findall(r"(?ms)^```[^\n]*\n(.*?)^```", text):
+        lines = [line for line in block.splitlines() if line.strip()]
+        if lines and lines[0].startswith("in use: "):
+            return " ".join(lines[0].split())
+    raise AssertionError("the page no longer shows the overrides strip it describes")
+
+
+def test_the_strip_the_page_shows_is_the_strip_the_panel_builds():
+    """docs/HOW-IT-WORKS.md shows `in use: ISNA (North America) · your own numbers still
+    in force: fajr_angle` to explain what the panel does when a profile pins one number
+    over a named preset. Nothing read that line back: reword the strip in page.py, rename
+    a preset label in calc.py, or stop accepting `fajr_angle` as an override, and the page
+    keeps showing a strip the panel no longer writes - which is the sentence a person
+    looks for to check their own numbers were not silently reset."""
+    import re
+    from pathlib import Path
+
+    built = _the_prose_the_strip_is_built_from()
+    assert len(built) >= 4, (
+        f"only {len(built)} quoted pieces came out of the overrides statement, so this reader "
+        "stopped reading it")
+    opening, connector, joiner = built[0], built[2], built[-1]
+    shown = _the_strip_the_page_shows()
+    assert shown.startswith(opening), (
+        f"the panel opens the strip with {opening!r} and the page shows it opening "
+        f"{shown.split(' · ')[0]!r}")
+    assert connector in shown, (
+        f"the panel joins the pinned numbers with {connector!r} and the page's strip reads "
+        f"{shown!r}")
+    label, pinned = shown[len(opening):].split(connector)
+    source = Path(__file__).resolve().parent.parent.joinpath(
+        "src", "muezzin", "calc.py").read_text(encoding="utf-8")
+    labels = set(re.findall(r'label="([^"]+)"', source))
+    assert label in labels, (
+        f"the page's strip names the preset {label!r}, which calc.py labels "
+        f"{', '.join(sorted(labels)[:4])} and others")
+    cli = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
+        encoding="utf-8")
+    pinnable = set(re.findall(r"(?m)^\s*#\s*([a-z_]+):", cli))
+    knobs = [k.strip() for k in pinned.split(joiner) if k.strip()]
+    assert knobs, f"the page names no pinned number at all: {shown!r}"
+    for knob in knobs:
+        assert knob in pinnable, (
+            f"the page says {knob} can stay in force over a preset, and the starter profile "
+            "no longer offers that field as an override")
+
+
+def test_the_strip_page_guard_follows_a_prose_change_on_one_side():
+    """Both sides moving together is fine; one alone is not. Built from pieces so this
+    file cannot match its own patterns."""
+    def prose_of(js):
+        import re
+        return [p for p in re.findall(r"'([^']*)'", js) if p]
+
+    def parts(js, shown):
+        built = prose_of(js)
+        return shown.startswith(built[0]) and built[2] in shown
+
+    today = "(cur?'no" + "w: '+lab:'untitled')" "+(extra.length?' | pin" + "ned: '+extra.join(', '):'')"
+    shown = "no" + "w: Pre set A | pin" + "ned: kn ob, other"
+    assert parts(today, shown), "the strip as the page shows it today was refused"
+    assert not parts("(cur?'n" + "o w: '+lab:'untitled')"
+                     "+(extra.length?' | pin" + "ned: '+extra.join(', '):'')", shown), \
+        "the panel reworded its opening and the page quoting the old wording read as fine"
+    assert not parts(today.replace("pin" + "ned:", "pin " + "ned:"), shown), \
+        "the panel reworded its connector and the page was still allowed to match"
+
+
