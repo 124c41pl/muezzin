@@ -1130,3 +1130,100 @@ def test_the_devices_padding_guard_follows_a_width_changed_on_one_side():
     assert not all(c in cut[0] for c in cut[2]), \
         "a row cutting a field past its own column read as fine"
 
+
+def _the_advice_the_devices_command_prints() -> list:
+    """The "-> use ... as `field:` on an output of kind ..." lines cmd_devices prints under
+    each table: what a person is told to type into the profile after running it."""
+    import re
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
+        encoding="utf-8")
+    body = source.split("def cmd_devices", 1)[1].split("\ndef ", 1)[0]
+    found = re.findall(r"use the [a-z ]+ as `([a-z_]+):` on an output of kind ([a-z_]+)", body)
+    assert found, "cmd_devices no longer tells a person what to type after reading the table"
+    return [{"field": field, "kind": kind} for field, kind in found]
+
+
+def _the_field_each_kind_reads() -> dict:
+    """Which profile field each output kind's own backend actually looks at, read out of
+    backends.py: the KINDS table and the `self.cfg.*` each class touches."""
+    import re
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "backends.py").read_text(
+        encoding="utf-8")
+    table = re.search(r"KINDS = \{(.*?)\}", source, re.DOTALL)
+    assert table, "backends.py no longer maps output kinds to backend classes"
+    classes = dict(re.findall(r'"([a-z_]+)":\s*(\w+)', table.group(1)))
+    bodies = {m.group(1): m.group(0)
+              for m in re.finditer(r"(?ms)^class (\w+)\(.*?(?=^class |\Z)", source)}
+    return {kind: set(re.findall(r"self\.cfg\.([a-z_]+)", bodies[cls]))
+            for kind, cls in classes.items() if cls in bodies}
+
+
+def _the_output_shapes_the_docs_write() -> dict:
+    """Every output the docs' example profiles write down, as kind -> the fields used with
+    it, read out of the yaml fences in README.md and docs/HOW-IT-WORKS.md."""
+    import re
+
+    pairs: dict = {}
+    for name in (("README.md",), ("docs", "HOW-IT-WORKS.md")):
+        text = (Path(__file__).resolve().parent.parent.joinpath(*name)).read_text(
+            encoding="utf-8")
+        for block in re.findall(r"(?ms)^```ya?ml\n(.*?)^```", text):
+            for entry in re.split(r"(?m)^\s*-\s+name:", block)[1:]:
+                kind = re.search(r"(?m)^\s*kind:\s*([a-z_]+)", entry)
+                if not kind:
+                    continue
+                fields = set(re.findall(r"(?m)^\s*(target|host):", entry))
+                pairs.setdefault(kind.group(1), set()).update(fields)
+    assert pairs, "no example profile in the docs names an output kind any more"
+    return pairs
+
+
+def test_the_devices_command_advises_the_field_the_kind_reads():
+    """`muezzin devices` ends by telling a person what to type: "use the name as `target:`
+    on an output of kind google_cast", "use the address as `host:` on an output of kind
+    lan_box". Nothing checked those sentences against the code or against the example
+    profiles: rename the field a backend reads, retitle a kind, or move an example profile
+    onto a different field, and the command keeps sending people to a profile line that is
+    ignored - the failure mode being silence, since a field no backend looks at produces no
+    error, just a speaker that never plays."""
+    advised = _the_advice_the_devices_command_prints()
+    assert len(advised) == 2, (
+        f"cmd_devices prints {len(advised)} follow-up instructions and the two tables it "
+        "prints call for one each")
+    reads = _the_field_each_kind_reads()
+    written = _the_output_shapes_the_docs_write()
+    for entry in advised:
+        field, kind = entry["field"], entry["kind"]
+        assert kind in reads, (
+            f"the command sends a person to kind {kind!r}, which backends.py does not know "
+            f"({', '.join(sorted(reads))})")
+        assert field in reads[kind], (
+            f"the command says to write {field!r} for kind {kind!r}, and that kind's backend "
+            f"reads {', '.join(sorted(reads[kind])) or 'nothing off the output'}")
+        assert field in written.get(kind, set()), (
+            f"the command says {kind!r} takes {field!r}, and no example profile in the docs "
+            f"writes {kind!r} with that field")
+        extras = written[kind] - {a["field"] for a in advised if a["kind"] == kind}
+        assert not extras, (
+            f"the docs write {kind!r} with {sorted(extras)}, which the command never tells "
+            "a person about")
+
+
+def test_the_devices_advice_guard_follows_a_field_that_moved():
+    """A field renamed everywhere is a rename; a field renamed in one of the three places is
+    a dead instruction. Built from pieces so this file cannot match its own patterns."""
+    advice = [{"field": "ta" + "rget", "kind": "cas" + "t"},
+              {"field": "ho" + "st", "kind": "bo" + "x"}]
+    reads = {"cas" + "t": {"ta" + "rget", "vo" + "lume"}, "bo" + "x": {"ho" + "st"}}
+    written = {"cas" + "t": {"ta" + "rget"}, "bo" + "x": {"ho" + "st"}}
+    assert all(a["field"] in reads[a["kind"]] and a["field"] in written[a["kind"]]
+               for a in advice), "today's advice was refused"
+    moved = {"cas" + "t": {"ai" + "m", "vo" + "lume"}, "bo" + "x": {"ho" + "st"}}
+    assert not all(a["field"] in moved[a["kind"]] for a in advice), \
+        "the backend renamed the field it reads and the command's sentence read as fine"
+    retyped = {"cas" + "t": {"ai" + "m"}, "bo" + "x": {"ho" + "st"}}
+    assert not all(a["field"] in retyped.get(a["kind"], set()) for a in advice), \
+        "the example profiles moved to another field and the command's sentence read as fine"
+
