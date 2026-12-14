@@ -676,3 +676,94 @@ def test_a_square_that_never_arrives_says_it_was_asked_twice(monkeypatch):
     assert len(net.calls) == 2
     note = str(caught.value)
     assert "busy" in note and "the times do not need it" in note
+
+
+def _the_measured_square_sizes_the_prose_quotes() -> dict:
+    """The two byte counts README.md and docs/HOW-IT-WORKS.md quote when they argue a small
+    square is not evidence of anything: the lake square west of Erie at zoom 12 and the one
+    beside it with a shoreline in it. Returned per document, because the two documents quote
+    the same measurement in their own words."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    quotes = {}
+    for name in ("README.md", "docs/HOW-IT-WORKS.md"):
+        prose = " ".join(root.joinpath(*name.split("/")).read_text(encoding="utf-8").split())
+        assert "lake west of Erie" in prose, f"{name} no longer quotes the Erie measurement"
+        at = prose.index("lake west of Erie")
+        window = prose[at:at + 260]
+        numbers = [int(n.replace(",", "")) for n in re.findall(r"\d{1,3}(?:,\d{3})*", window)]
+        sizes = [n for n in numbers if n > 12]          # zoom 12 is the square, not its size
+        assert len(sizes) == 2, f"{name} quotes {sizes}, and the measurement is two squares"
+        quotes[name] = tuple(sizes)
+    return quotes
+
+
+def _the_sizes_the_code_quotes_for_having_no_size_rule() -> tuple:
+    """The same two counts, in the comment beside the tile code that says there is
+    deliberately no rule about how big a square ought to be. The comment is the reason the
+    rule is absent, and it is written in terms of that measurement."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin"
+              / "geocode.py").read_text(encoding="utf-8")
+    anchor = "no rule here about how big a square"
+    assert anchor in source, "geocode.py no longer says why it has no size rule"
+    at = source.index(anchor)
+    window = source[max(0, at - 80):at + 340]
+    numbers = [int(n.replace(",", "")) for n in re.findall(r"\d{1,3}(?:,\d{3})*", window)]
+    sizes = [n for n in numbers if n > 12]
+    assert len(sizes) == 2, f"that comment quotes {sizes}, and the measurement is two squares"
+    return tuple(sizes)
+
+
+def test_the_measurement_behind_the_absent_size_rule_is_one_measurement():
+    """README.md: "the square of lake west of Erie is 103 bytes at zoom 12 and the one beside
+    it, with a shoreline in it, is 4,687", docs/HOW-IT-WORKS.md: the same two squares at the
+    same zoom, and a comment in geocode.py: "the measurement says not to have one". Three
+    copies of one number pair, and the code's copy is the argument for a rule that is
+    deliberately absent. Re-measure in one place and the other two argue from a figure nobody
+    took, which is how a size threshold comes back on the strength of a stale pair."""
+    quoted = _the_measured_square_sizes_the_prose_quotes()
+    written = _the_sizes_the_code_quotes_for_having_no_size_rule()
+    every = set(quoted.values()) | {written}
+    assert len(every) == 1, (
+        f"the documents quote {quoted} and the comment beside the tile code quotes {written}; "
+        "they are supposed to be one measurement")
+    small, large = written
+    assert small < large, (
+        f"the comment quotes {written}, and the point of it is a flat square smaller than a "
+        "shoreline one")
+
+
+def test_the_code_that_quotes_the_measurement_still_has_no_size_rule():
+    """The comment says the absence is deliberate. Add a byte floor to the fetch and the
+    comment, both documents and the household's map all start lying: the daemon would ask a
+    stranger again for a square it had already been handed."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin"
+              / "geocode.py").read_text(encoding="utf-8")
+    starts = [source.index(f"def {name}") for name in ("_one_tile", "fetch_tile")]
+    body = source[min(starts):max(starts) + 2000]
+    judged = re.findall(r"len\([a-z_]+\)\s*[<>=!]", body)
+    assert not judged, (
+        f"the tile fetch now judges a square by its size ({judged}), which is the rule the "
+        "comment and both documents say was measured away")
+
+
+def test_the_measurement_guard_follows_a_figure_remeasured_on_one_side():
+    """Re-measuring every copy together is a correction; one copy alone leaves two documents
+    quoting a number nobody took. Built from pieces so this file does not hold the pair."""
+    small, large = 103, 4_687
+    quoted = {"README.md": (small, large), "docs/HOW-IT-WORKS.md": (small, large)}
+    written = (small, large)
+    assert len(set(quoted.values()) | {written}) == 1, "today's copies were refused"
+    moved = dict(quoted)
+    moved["README.md"] = (small + 12, large)
+    assert len(set(moved.values()) | {written}) == 2, \
+        "one document re-measured and the guard still called it one measurement"
+
