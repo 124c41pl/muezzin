@@ -41,11 +41,11 @@ from zoneinfo import ZoneInfo
 from . import places
 from .places import Place
 
-__all__ = ["Hit", "search", "shorter", "reverse", "nearest_named", "GeocodeError",
-           "NeedsInternet", "RefusedLookup", "TileMissing", "TileBusy", "user_agent",
-           "provider", "zone_known", "ENDPOINT", "TILE_HOST", "MAP_CREDIT", "tile_url",
-           "fetch_tile", "TILE_SPACING", "TILE_RETRY_WAIT", "ZONE_NEAR_KM", "FAR_KM",
-           "ASK_SPACING", "ROAD_WORDS"]
+__all__ = ["ASK_SPACING", "ENDPOINT", "FAR_KM", "MAP_CREDIT", "ROAD_WORDS", "TILE_HOST",
+           "TILE_RETRY_WAIT", "TILE_SPACING", "ZONE_NEAR_KM", "GeocodeError", "Hit",
+           "NeedsInternet", "RefusedLookup", "TileBusy", "TileMissing", "fetch_tile",
+           "nearest_named", "provider", "reverse", "search", "shorter", "tile_url",
+           "user_agent", "zone_known"]
 
 # The one host a lookup goes to, unless the person running this points it at a
 # Nominatim they run themselves. Overriding is a real use case - someone in Qatar who

@@ -29,8 +29,8 @@ import math
 import re
 from dataclasses import dataclass
 
-__all__ = ["Place", "PLACES", "ALIASES", "find", "lookup", "AmbiguousPlace",
-           "UnknownPlace", "distance_km", "bearing", "nearest"]
+__all__ = ["ALIASES", "PLACES", "AmbiguousPlace", "Place", "UnknownPlace", "bearing",
+           "distance_km", "find", "lookup", "nearest"]
 
 
 @dataclass(frozen=True)
