@@ -8761,3 +8761,19 @@ def test_a_failed_speaker_scan_says_what_it_leaves_unknown(panel, monkeypatch, c
         web.warm_cast_scan()
     assert "no speaker scan, so nobody can say whether a target is a group" in caplog.text, (
         "the scan failed quietly: " + caplog.text)
+
+
+def test_a_deleted_recording_is_reported_with_the_folder_it_came_out_of(panel, caplog):
+    """Deleting a recording takes one file out of one folder, and the log is where a
+    household finds out which folder that was - a library moved to a memory card in
+    October leaves two candidates, and a name without its folder says nothing about which
+    one went quiet. The page is told the name; only the log pairs it with the directory."""
+    web, _, tmp_path = panel
+    assert post_raw(web.port, "/api/media/upload?name=spare.mp3", b"ID3\x03fake")[0] == 200
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        status, reply = call(web.port, "/api/library/delete", {"name": "spare.mp3"})
+    assert status == 200 and reply["deleted"] == "spare.mp3", reply
+    saying = [rec.getMessage() for rec in caplog.records if "deleted" in rec.getMessage()]
+    assert saying, "the recording went out of the library without a word in the log"
+    assert saying[0] == f"deleted the recording spare.mp3 from {tmp_path / 'media'}", (
+        f"the sentence did not name both the file and the folder it came out of: {saying[0]}")
