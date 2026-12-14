@@ -1482,15 +1482,19 @@ class WebPanel:
                 body = geocode.fetch_tile(zoom, x, y)
             except geocode.GeocodeError as exc:
                 raise _Status(502, str(exc)) from None
+        scratch = target.with_name(f"{x}-{y}.writing")
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            scratch = target.with_name(f"{x}-{y}.writing")
             scratch.write_bytes(body)
             os.replace(scratch, target)       # never a half-written square on disk
         except OSError as exc:
             # The map is a courtesy; a read-only volume or a full disk should not cost
             # anyone the picture they asked for right now.
             log.info("the map square was not kept: %s", exc)
+            try:
+                scratch.unlink(missing_ok=True)   # a refused keep leaves no litter
+            except OSError:
+                pass                            # the folder itself is the problem
         return body
 
     def _event_row(self, rows: list[dict], at: str, friday: bool) -> dict | None:

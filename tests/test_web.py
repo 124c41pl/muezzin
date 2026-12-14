@@ -8087,6 +8087,36 @@ def test_the_map_log_guard_follows_a_sentence_reworded_on_one_side():
         "the panel reworded its line and the paragraph quoting the old one read as fine"
 
 
+def test_a_refused_keep_leaves_no_scratch_square_behind_it(tmp_path, monkeypatch, caplog):
+    """The keep writes `{x}-{y}.writing` beside the name and moves it onto the name, so a
+    crash mid-write never leaves half a square where the page would read it. When it is the
+    move that fails - the folder is writable, the bytes are down, only the old square will not
+    be stepped aside for - the scratch file is left sitting in the cache folder. A household
+    that keeps asking for a square it cannot keep would accumulate one junk file per try, in
+    the folder the installer went to some trouble to get the rights on."""
+    from pathlib import Path
+
+    web, _, _ = _serve(tmp_path, MAPPED)
+    try:
+        monkeypatch.setattr(geocode, "_open", lambda url, accept="application/json": PNG)
+
+        def refuse(src, dst):
+            raise OSError(13, "the old square will not move aside")
+
+        monkeypatch.setattr(os, "replace", refuse)
+        with caplog.at_level("INFO"):
+            status, body, ctype = get_bytes(web.port, "/api/tile?z=12&x=7&y=3")
+        assert status == 200 and body == PNG and ctype == "image/png", (
+            status, body[:40], ctype)
+        cache_folder = Path(web.runner.profile.path).parent / "muezzin-tiles"
+        left = sorted(p.name for p in cache_folder.rglob("*")) if cache_folder.is_dir() else []
+        assert not [name for name in left if name.endswith(".writing")], (
+            f"the refused keep left {left} in the cache folder")
+        assert "the map square was not kept" in " ".join(caplog.text.split()), caplog.text
+    finally:
+        web.runner.shutdown()
+
+
 def _the_log_lines_the_acceptance_row_hunts_for() -> list:
     """The log sentences docs/UAT-CHECKLIST.md tells whoever runs the tile-rights row to look
     for in the daemon's log: the cache line, plus every `no <phrase>` listed after it. A row
