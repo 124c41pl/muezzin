@@ -1444,19 +1444,7 @@ def test_the_fragment_guard_follows_a_renamed_knob():
     """The guard does not freeze any knob name. A fragment and the loader moved to the new
     name read as one thing; a fragment left teaching the old name does not. Built from
     pieces so this file cannot match its own patterns."""
-    import yaml
-
-    def written(text):
-        def walk(node, depth=0):
-            if isinstance(node, dict):
-                for key, value in node.items():
-                    yield depth, str(key)
-                    yield from walk(value, depth + 1)
-            elif isinstance(node, list):
-                for item in node:
-                    yield from walk(item, depth)
-
-        return sorted(set(walk(yaml.safe_load(text))))
+    from test_config import _keys_a_profile_writes as written
 
     deep = {"preset", "ish" + "a_angle", "fajr" + "_angle"}
     moved = "meth" + "od:\n  preset: moonsighting\n  isha_angle: 15.0\n"
@@ -4706,7 +4694,7 @@ def test_the_player_order_the_document_tables_is_the_order_the_code_walks():
     The word doing the work is "first", and it is a claim about an order. localplay.candidate
     walks exactly that tuple, in exactly that order, and returns the first name `shutil.which`
     finds - so on a machine with both cvlc and ffplay installed, the document states which one
-    answers. Nothing checked the sequence: test_docs.py:3772 pairs winmm and afplay with the
+    answers. Nothing checked the sequence: test_docs.py:3760 pairs winmm and afplay with the
     constants and the branch that uses them, and test_box exercises candidate() by monkeypatching
     which() rather than by reading the table. Reordering the loop, or the table, left a document
     naming the second player as the one a person's Pi would pick.
