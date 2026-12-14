@@ -8241,3 +8241,82 @@ def test_the_packaging_table_guard_follows_a_script_being_added():
     carried = set(today.values()) | {new}
     assert not agrees(carried, held | {new}), (
         "the table gained the new script and this has to read as fine")
+
+
+# Both the front page and the internals page show the same four-line example of
+# overriding one number of a preset, typed out separately in each. The pairing is
+# not decoration: a reader who copies the README's and a reader who copies the
+# internals page's are supposed to end up with the same profile, and an edit to one
+# ("13.5 is closer to my masjid") leaves the other promising something else. The
+# snippet is also the one place the documents name a preset and two profile fields
+# as words a person would type, so it is read against the code that has to honour
+# them.
+_A_YAML_BLOCK = re.compile(r"```yaml\n(.*?)```", re.DOTALL)
+
+
+def _the_override_example_a_page_shows(text):
+    """The yaml block that names a preset and overrides an angle in the same breath."""
+
+    return [block for block in _A_YAML_BLOCK.findall(text)
+            if "preset:" in block and "isha_angle:" in block and block.strip()]
+
+
+def test_the_override_example_the_two_pages_show_is_one_example():
+    """The README and the internals page quote the same override example, character for
+    character, and every name inside it is a name the code answers to.
+
+    A preset the loader does not know, a knob the method block would ignore, or a
+    comment calling something the default when the loader falls back to another word is
+    the same class of document bug as a diverged snippet: the reader copies it and the
+    program disagrees. Nothing is frozen below the pairing - a fifth line, or another
+    preset name, is one edit to both pages.
+    """
+
+    import inspect
+
+    from muezzin import calc
+    from muezzin.config import MethodParams, load_profile
+
+    front = _the_override_example_a_page_shows((REPO / "README.md").read_text(
+        encoding="utf-8-sig"))
+    internals = _the_override_example_a_page_shows((REPO / "docs" / "HOW-IT-WORKS.md").read_text(
+        encoding="utf-8-sig"))
+
+    assert len(front) == 1, f"the README shows {len(front)} preset-override examples, expected one"
+    assert len(internals) == 1, (
+        f"the internals page shows {len(internals)} preset-override examples, expected one")
+    assert front[0] == internals[0], (
+        "the two pages no longer show the same example:\n"
+        f"--- README ---\n{front[0]}--- HOW-IT-WORKS ---\n{internals[0]}")
+
+    snippet = front[0]
+    preset = re.search(r"preset:\s*([a-z_0-9]+)", snippet).group(1)
+    assert preset in calc.PRESETS, (
+        f"the example starts from preset {preset!r}, which the loader does not know")
+
+    # Everything under `method:` except the preset and the shadow reaches
+    # calc.method_from_config, which is where an unknown knob would be refused.
+    knobs = {name for name in re.findall(r"^  ([a-z_]+):", snippet, re.MULTILINE)} - {"preset"}
+    honoured = set(MethodParams.__dataclass_fields__) | {"asr_shadow"}
+    assert knobs and knobs <= honoured, (
+        f"the example writes {sorted(knobs - honoured)}, which the method block ignores")
+
+    claimed = re.search(r"^  ([a-z_]+):.*#\s*([a-z_]+)\s*\(default\)", snippet, re.MULTILINE)
+    if claimed:
+        knob, word = claimed.group(1), claimed.group(2)
+        assert f'"{knob}", "{word}"' in inspect.getsource(load_profile), (
+            f"the example calls {word!r} the default for {knob} and the loader no longer "
+            "falls back to that word")
+
+
+def test_the_override_guard_catches_a_snippet_one_page_edited():
+    """Pairing, not freezing: one page renumbering the angle is the break."""
+
+    def agrees(front_block, internals_block):
+        return front_block == internals_block
+
+    typed = "method:\n  preset: qom\n  isha_angle: 13.5\n"
+    moved = "method:\n  preset: qom\n  isha_angle: 13.6\n"
+    assert agrees(typed, typed), "two pages quoting the same example were refused"
+    assert not agrees(typed, moved), (
+        "one page renumbered the angle and the pairing still read as fine")
