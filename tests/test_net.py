@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import http.server
 import socket
+from pathlib import Path
 
 import pytest
 from test_scheduler import profile_for
@@ -25,6 +26,8 @@ from muezzin.box import Box
 from muezzin.media import MediaServer
 from muezzin.scheduler import Runner
 from muezzin.web import WebPanel
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 class Quiet(http.server.BaseHTTPRequestHandler):
@@ -125,3 +128,45 @@ def test_every_listener_hands_its_listening_socket_back(tmp_path, monkeypatch):
         socket_left = server.socket
         assert socket_left is None or socket_left.fileno() == -1, \
             f"{who} stopped without closing its listening socket"
+
+
+def test_every_module_that_builds_a_listener_hands_it_to_the_one_helper():
+    """`net.let_go_of_the_listener` says the panel, the media server and a box each hold
+    their `LANServer` in `_httpd`, and `LANServer.stop_listening` says "every one of the
+    three listeners closes this way; this is the one place that says so".
+
+    The test above proves that for the three it instantiates. It cannot see a fourth: a
+    new listener would have to be added here as well to be checked, and the sentence in
+    net.py would be quietly false for every listener until someone remembered. So this
+    reads the source instead - every module that binds a `LANServer` has to release it
+    through the helper, which is the only place that both ends the accept loop and lets
+    go of the socket."""
+
+    builders = sorted(
+        path.name for path in (REPO / "src" / "muezzin").glob("*.py")
+        if "= net.LANServer(" in path.read_text(encoding="utf-8-sig"))
+    assert builders == ["box.py", "media.py", "web.py"], (
+        "the listeners are no longer the three net.py names: " + ", ".join(builders))
+
+    for name in builders:
+        text = (REPO / "src" / "muezzin" / name).read_text(encoding="utf-8-sig")
+        assert "let_go_of_the_listener(self)" in text, (
+            f"{name} binds a LANServer and never hands it to the helper that closes it, "
+            f"so {name} keeps the listening socket after a stop and a reload cannot bind "
+            f"the port again")
+
+
+def test_the_listener_guard_notices_an_owner_that_never_lets_go():
+    """The check above reads source text, so it has to be shown to read it. An owner that
+    binds a listener and releases it the way the helper does passes; one that binds and
+    stops saying nothing about the socket does not."""
+
+    def released(text):
+        return "let_go_of_the_listener(self)" in text
+
+    binds = "        self._httpd = net.LANServer((\"0.0.0.0\", 0), Handler)\n"
+    assert released(binds + "        net.let_go_of_the_listener(self)\n"), \
+        "an owner that closes through the helper was refused"
+    assert not released(binds + "        self._thread.join()\n"), (
+        "an owner that binds a listener and never hands it over read as fine")
+
