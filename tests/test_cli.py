@@ -1563,3 +1563,30 @@ def test_the_postcode_door_asks_for_the_door_it_belongs_to(tmp_path, capsys):
     assert "--postcode goes with --online only" in said.err, said.err
     assert "city name" in said.err, f"the note did not say why: {said.err}"
     assert "--online" in said.err, f"the note did not name the door to use: {said.err}"
+
+
+def test_the_timetable_header_names_the_place_the_table_was_computed_for(tmp_path, capsys):
+    """The two lines above the timetable are the only place the command says what it read out
+    of the file: the coordinates, the clock, the school of asr, and the rule that decides what
+    a northern night means. A header carried over from a default - or from the starter's city,
+    which is a real city with plausible numbers - leaves a person reading a table for somewhere
+    they do not live, with every time in it looking reasonable. So the header is pressed against
+    a profile whose location was deliberately swapped: the printed lines have to name the new
+    place, and must not name the one that was edited out."""
+
+    root = Path(__file__).resolve().parents[1]
+    example = (root / "config" / "example.yaml").read_text(encoding="utf-8")
+    moved = (example.replace("latitude: 35.6892            # Tehran", "latitude: -33.8688")
+             .replace("longitude: 51.3890", "longitude: 151.2093")
+             .replace("timezone: Asia/Tehran", "timezone: Australia/Sydney"))
+    assert moved != example, "config/example.yaml no longer carries the Tehran location"
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(moved, encoding="utf-8")
+    assert main(["times", "-c", str(path), "--date", "2027-01-01"]) == 0
+    header = capsys.readouterr().out.split("date ")[0]
+    assert "-33.8688, 151.2093 Australia/Sydney" in header, (
+        f"the header did not name the place in this file: {header}")
+    assert "35.6892" not in header and "Asia/Tehran" not in header, (
+        f"the header still names a city this profile does not have: {header}")
+    assert "hl rule:" in header, (
+        f"the header never said which night rule the table used: {header}")
