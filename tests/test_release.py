@@ -4269,3 +4269,97 @@ def test_the_scaffolding_payload_guard_follows_a_file_being_renamed():
     extra = "muezzin" + "-service-helper.xml"
     assert disagrees(staged | {extra}, asked), (
         "a file was added to the folder the script never copies and this has to read as wrong")
+
+
+def _the_names_the_setup_program_reads():
+    """Every `{#Name}` the Inno source reads, as {name: [lines]}."""
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8")
+    read = {}
+    for number, line in enumerate(setup.splitlines(), 1):
+        for hit in re.finditer(r"\{#([A-Za-z][A-Za-z0-9_]*)\}", line):
+            read.setdefault(hit.group(1), []).append(number)
+    return read
+
+
+def _the_names_the_setup_program_defends():
+    """The names the Inno source supplies for itself, from its own `#define` and `#ifndef`
+    lines, as {name: [lines]}. Those are the names that survive a build that does not pass them."""
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8")
+    guarded = {}
+    for number, line in enumerate(setup.splitlines(), 1):
+        hit = re.match(r"\s*#(?:ifndef|define)\s+([A-Za-z][A-Za-z0-9_]*)", line)
+        if hit:
+            guarded.setdefault(hit.group(1), []).append(number)
+    return guarded
+
+
+def _the_names_the_build_hands_the_setup_program():
+    """The `/DName=value` arguments build.ps1 puts on the ISCC command line, as
+    {name: [lines]} - the only way the release the build was told to stamp reaches the
+    installer."""
+
+    build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+    handed = {}
+    for number, line in enumerate(build.splitlines(), 1):
+        for hit in re.finditer(r'"/D([A-Za-z][A-Za-z0-9_]*)=', line):
+            handed.setdefault(hit.group(1), []).append(number)
+    return handed
+
+
+def test_the_names_the_setup_program_reads_are_the_names_the_build_hands_it():
+    """`build.ps1:149` runs ISCC with `/DVersion=$release` and `/DStageDir=$stage`; the
+    .iss reads `{#Version}` and `{#StageDir}`, and keeps an `#ifndef` fallback for both.
+
+    The two halves are spelled by hand in two files, and the failure is quiet in both
+    directions. Rename the read side - `{#Version}` to `{#Release}` - and ISCC still
+    compiles: the fallback at :57 supplies `0.0.0-dev`, so the setup file calls itself
+    `muezzin-0.0.0-dev-setup.exe` and Programs and Features repeats it, while the build
+    printed `dist/muezzin-0.2.0-r3-setup.exe` and the stamp inside the exe says r3. The
+    other way, a `/D` the .iss stopped reading is a release nobody can find on the
+    artifact. And a name read with no `/D` and no fallback is the one loud case: ISCC
+    refuses to compile it."""
+
+    read = _the_names_the_setup_program_reads()
+    guarded = _the_names_the_setup_program_defends()
+    handed = _the_names_the_build_hands_the_setup_program()
+    assert len(read) >= 3, (
+        f"the setup program came out reading {sorted(read)}: this test stopped reading it")
+    assert len(handed) >= 2, (
+        f"the build came out handing {sorted(handed)}: this test stopped reading its ISCC line")
+
+    unexplained = sorted(name for name in read if name not in handed and name not in guarded)
+    assert not unexplained, (
+        f"the setup program reads {unexplained}, which the build never hands it and its own "
+        "#define block never supplies: ISCC refuses to compile the file")
+    ignored = sorted(name for name in handed if name not in read)
+    assert not ignored, (
+        f"the build hands the setup program {ignored}, which it never reads: whatever the build "
+        "was told to stamp is dropped on the floor and the artifact names itself by its fallback")
+
+
+def test_the_setup_program_define_guard_follows_a_rename():
+    """A name renamed on both sides stays fine; renamed on one side does not. Built from
+    literal pieces so this file cannot match either file's own strings."""
+
+    def disagreements(read, guarded, handed):
+        missing = sorted(name for name in read if name not in handed and name not in guarded)
+        dropped = sorted(name for name in handed if name not in read)
+        return missing + dropped
+
+    read = set(_the_names_the_setup_program_reads())
+    guarded = set(_the_names_the_setup_program_defends())
+    handed = set(_the_names_the_build_hands_the_setup_program())
+    assert not disagreements(read, guarded, handed), (
+        f"today's two files already disagree: {disagreements(read, guarded, handed)}")
+
+    version = "Ver" + "sion"
+    assert not disagreements(read - {version}, guarded | {version}, handed - {version}), (
+        "the fallback block took over the name and the build stopped handing it, which is one "
+        "decision and has to read as fine")
+    assert disagreements(read - {version}, guarded, handed), (
+        "the setup program stopped reading the name the build stamps and this has to read as wrong")
+    assert disagreements(read | {"St" + "age"}, guarded, handed), (
+        "the setup program read a name nobody hands it and has no fallback for, and that has to "
+        "read as wrong")
