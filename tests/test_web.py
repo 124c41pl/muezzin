@@ -7565,4 +7565,64 @@ def test_the_id_rule_guard_follows_an_id_the_page_renamed():
         "an id built with no rule of its own is not drift")
 
 
+def _the_message_kinds_the_page_says_and_the_ones_it_colours():
+    """The kinds the page asks the message line to wear, and the kinds its two style rules
+    colour: the banner at the top of the page and the quiet line inside a card."""
+    from muezzin import page as page_mod
+
+    page = page_mod.PAGE
+    style = re.search(r"<style>(.*?)</style>", page, re.DOTALL)
+    assert style, "the page no longer keeps its rules in one style block this can read"
+    sheet = re.sub(r"/\*.*?\*/", "", style.group(1), flags=re.DOTALL)
+    said = set(re.findall(r"\bsay\((?:[^();]|\([^()]*\))*?,\s*'([a-z]+)'\s*\)", page))
+    banner = set(re.findall(r"#msg\.([a-z]+)", sheet))
+    line = set(re.findall(r"\.fine\.said\.([a-z]+)", sheet))
+    return said, banner, line
+
+
+def test_every_kind_of_message_the_page_says_is_one_it_colours_both_places():
+    """The page answers an action by writing one line at the top and, when the action belonged
+    to a card, a quiet line inside that card; both take their colour from the kind the call
+    passes: `say(text, 'ok')` or `say(text, 'err')`. The stylesheet colours each kind twice -
+    `#msg.ok` for the banner and `.fine.said.ok` for the line in the card.
+
+    A kind added on the saying side and not in the sheet draws black text that reads as neither
+    a refusal nor an acceptance, and only in one of the two places if just one rule is written.
+    A rule for a kind nothing ever says looks cared for and paints nothing. None of it raises an
+    error: the text still arrives, just uncoloured."""
+    said, banner, line = _the_message_kinds_the_page_says_and_the_ones_it_colours()
+    assert len(said) >= 2, (
+        f"the page says {len(said)} kind(s) by name, so this guard is pairing almost nothing")
+    assert banner and line, (
+        "the stylesheet no longer colours a message kind in both the banner and the card line")
+    drift = [f"the page says {kind} and the banner has no colour for it"
+             for kind in sorted(said - banner)]
+    drift += [f"the page says {kind} and the card line has no colour for it"
+              for kind in sorted(said - line)]
+    drift += [f"the banner colours {kind} and the page never says it"
+              for kind in sorted(banner - said)]
+    drift += [f"the card line colours {kind} and the page never says it"
+              for kind in sorted(line - said)]
+    assert not drift, "; ".join(drift)
+
+
+def test_the_message_kind_guard_follows_a_kind_only_one_place_coloured():
+    """The self-proof: today's kinds are coloured in both places, a kind missing from one of the
+    two rule families is drift, and a kind carried into both reads as fine."""
+    said, banner, line = _the_message_kinds_the_page_says_and_the_ones_it_colours()
+
+    def drift(kinds, top, quiet):
+        return sorted(set(kinds) - set(top)) + sorted(set(kinds) - set(quiet)) + sorted(
+            set(top) - set(kinds)) + sorted(set(quiet) - set(kinds))
+
+    assert not drift(said, banner, line), f"today's kinds were refused: {drift(said, banner, line)}"
+    half = {"wa" + "rn"}
+    assert drift(said | half, banner | half, line), (
+        "a kind coloured in the banner and not in the card line slipped past the guard")
+    assert not drift(said | half, banner | half, line | half), (
+        "the same kind coloured in both places is not drift")
+    assert drift(said - {"e" + "rr"}, banner, line), (
+        "a colour left behind for a kind the page stopped saying slipped past the guard")
+
+
 
