@@ -261,6 +261,109 @@ def test_a_speaker_is_handed_an_address_it_can_reach(tmp_path, monkeypatch):
         "with no device in mind there is nothing newer to ask"
 
 
+def test_the_address_handed_to_a_speaker_ages_out_and_is_asked_again(tmp_path, monkeypatch):
+    """An address chosen once at start-up goes wrong without anyone noticing: the laptop moves
+    from wifi to ethernet, or the router hands out a new lease, and every speaker then fails to
+    fetch a file that is sitting right there - at 5 am, with nothing in the log to say so. The
+    media server therefore asks twice on two separate clocks, one for the general answer and one
+    per device, and both windows are the same number written down twice. Nothing joined the two,
+    so shortening one turns the per-device cache into a routing question asked on every play,
+    and lengthening the other leaves one half of the daemon believing an address the network has
+    already moved on from."""
+    from muezzin import media as media_module
+
+    class FakeClock:
+        def __init__(self):
+            self.now = 1_000.0
+
+        def time(self):
+            return self.now
+
+        def advance(self, seconds):
+            self.now += seconds
+
+    clock = FakeClock()
+    monkeypatch.setattr(media_module, "time", clock)
+
+    asked: list[str] = []
+    source = ["192.168.0.8"]
+
+    class FakeSocket:
+        def connect(self, addr):
+            asked.append(addr[0])
+            self.source = source[0]
+
+        def getsockname(self):
+            return (self.source, 0)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(backends.socket, "socket", lambda family, kind: FakeSocket())
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    clip = media_dir / "adhan.mp3"
+    clip.write_bytes(b"ID3")
+    server = media_module.MediaServer(media_dir, port=8010)
+
+    assert server.url_for(clip, "192.168.0.44").startswith("http://192.168.0.8:8010/")
+    assert server.host_ip == "192.168.0.8", "the general answer is the same address"
+    asked.clear()
+
+    # The network moved under the machine, and a play five minutes later must not care.
+    source[0] = "192.168.0.31"
+    clock.advance(120)
+    assert server.url_for(clip, "192.168.0.44").startswith("http://192.168.0.8:8010/")
+    assert server.host_ip == "192.168.0.8"
+    assert asked == [], "the address was re-asked on every play, which is the routing question"
+
+    clock.advance(301)
+    assert server.url_for(clip, "192.168.0.44").startswith("http://192.168.0.31:8010/"), \
+        "a speaker kept being handed an address the network had already moved off"
+    assert server.host_ip == "192.168.0.31", \
+        "the general answer kept an address the network had already moved off"
+    assert asked.count("8.8.8.8") == 1 and asked.count("192.168.0.44") == 1, (
+        f"the two clocks did not age together: {asked}")
+
+
+def test_a_network_that_has_fallen_to_loopback_does_not_lose_the_address_speakers_use(
+        tmp_path, monkeypatch):
+    """Between the wifi dropping and the router answering again, this machine's best guess at
+    its own address is 127.0.0.1. Handing a speaker that is a URL on the machine itself, which
+    no speaker can fetch, so once a real address is known it is kept through the gap - and the
+    first answer is still kept if it is loopback, because refusing to name any address at all
+    would leave the media server with no URL to build."""
+    from muezzin import media as media_module
+
+    class FakeClock:
+        def time(self):
+            return self.now
+
+        def sleep(self, seconds):
+            pass
+
+        def __init__(self):
+            self.now = 1_000.0
+
+    clock = FakeClock()
+    monkeypatch.setattr(media_module, "time", clock)
+    answers = iter(["192.168.0.8", "127.0.0.1", "127.0.0.1"])
+    monkeypatch.setattr(media_module, "local_ip", lambda peer=None: next(answers))
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    server = media_module.MediaServer(media_dir, port=8010)
+
+    assert server.host_ip == "192.168.0.8"
+    clock.now += 301
+    assert server.host_ip == "192.168.0.8", (
+        "a momentary 127.0.0.1 replaced the address the speakers can actually reach")
+
+    fresh = media_module.MediaServer(media_dir, port=8010)
+    monkeypatch.setattr(media_module, "local_ip", lambda peer=None: "127.0.0.1")
+    assert fresh.host_ip == "127.0.0.1", (
+        "a machine with no LAN address at all gets no answer, rather than the honest one")
+
+
 def test_a_computer_output_is_never_handed_a_level(tmp_path, monkeypatch, caplog):
     """pc_speakers is this machine's own speaker, so neither the profile's `volume:`
     nor an event's override may reach it. And a profile that wrote the knob anyway
