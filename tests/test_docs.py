@@ -2524,6 +2524,78 @@ def test_the_range_guard_follows_a_span_whose_paragraph_moved():
     assert not current([("a.md", 2, 9)], {"a.md": page}), "a far end past the end of the file read as fine"
 
 
+# The second and later numbers of one citation are the ones nobody writes down twice:
+# "cli.py line 571 and line 582" spends its characters naming the file once and then
+# trusts a bare number. Both guards above need a file name in front of the colon, so a
+# bare number is a pointer that no test has ever opened - and it is the half that stays
+# unedited when the file is re-flowed, because the sentence reads fine either way.
+CONTINUED = re.compile(
+    r"\b((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|toml|xml)):"
+    r"(\d+(?:\s*(?:,|and|through|to)\s*:\d+)*)")
+_AFTER_THE_FIRST = re.compile(r"\s*(?:,|and|through|to)\s*:(\d+)")
+
+
+def _the_number_lists_this_citation_writes(text):
+    """Each citation that names a file once and then several bare numbers after it."""
+
+    return [
+        (match.group(1), int(re.match(r"\d+", match.group(2)).group()),
+         [int(n) for n in _AFTER_THE_FIRST.findall(match.group(2))])
+        for match in CONTINUED.finditer(text)
+        if _AFTER_THE_FIRST.findall(match.group(2))
+    ]
+
+
+def test_every_bare_line_number_after_a_named_pointer_still_has_something_on_it():
+    """Nine citations say "line N of that file and line M"; the second number is a
+    pointer no guard reads, because a file name never stands in front of it.
+
+    Each one resolves: the numbers are read against the file the citation named, and
+    a bare number that lands past the end of that file, or on a blank line, is the same
+    silent drift the pointer guard was written for. A citation that spells out its
+    folder is followed to that file, and a shared name passes if any file of that name
+    carries all the numbers, as in the two guards above.
+    """
+
+    sources = _the_files_whose_pointers_this_guard_reads()
+    lines_of = {path: path.read_text(encoding="utf-8-sig").splitlines() for path in sources}
+
+    broken = []
+    seen = 0
+    for path in sources:
+        for name, first, rest in _the_number_lists_this_citation_writes("\n".join(lines_of[path])):
+            seen += len(rest)
+            holding = ([other for other in lines_of
+                        if other.relative_to(REPO).as_posix() == name] if "/" in name
+                       else [other for other in lines_of if other.name == name])
+            if not holding:
+                broken.append(f"{path.name} continues {name}, which nothing here is called")
+            elif not any(all(1 <= n <= len(lines_of[other]) and lines_of[other][n - 1].strip()
+                             for n in [first] + rest) for other in holding):
+                broken.append(f"{path.name} points at lines {first} and {', '.join(map(str, rest))}"
+                              f" of {name}, and every file called that stops short of one of "
+                              "them or has a blank on one")
+    assert seen >= 8, (
+        f"only {seen} bare continuation numbers were read, and these files write more than "
+        "that; the guard stopped finding them rather than the repo stopping using them")
+    assert not broken, "; ".join(broken)
+
+
+def test_the_continued_pointer_guard_follows_a_number_it_kept_up_with():
+    """A bare number retyped when the line under it moved is a kept pointer."""
+
+    def current(named, first, rest, files):
+        if named not in files:
+            return False
+        return all(1 <= n <= len(files[named]) and files[named][n - 1].strip()
+                   for n in [first] + rest)
+
+    code = ["print(one)", "", "print(two)", "print(three)"]
+    assert current("a.py", 1, [3, 4], {"a.py": code}), "numbers on real lines were refused"
+    assert not current("a.py", 1, [2], {"a.py": code}), "a bare number on a blank read as fine"
+    assert not current("a.py", 1, [9], {"a.py": code}), "a bare number past the end read as fine"
+
+
 # A name spelled with a capital and a dot - `Panel.test_play` - is the prose saying
 # "this is the code". The class half is what goes stale, because the file a person
 # opens is `web.py`, and the word in it is `WebPanel`.
