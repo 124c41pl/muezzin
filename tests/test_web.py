@@ -262,17 +262,22 @@ def test_a_test_play_really_reaches_the_output(panel):
     assert (out / "fajr.mp3").read_bytes() == b"ID3\x03fake"
 
 
-def test_a_test_can_ask_the_library_for_one_recording(panel):
+def test_a_test_can_ask_the_library_for_one_recording(panel, caplog):
     """The drawing has always belonged to an event, so a test had nothing to draw from and the
     random choice was only ever audible at the moment a prayer fired - which is not a time you
     can stand in front of a speaker to listen to. Asking for a draw now goes through the same
-    picker the schedule uses, hands out exactly one recording, and really reaches the output."""
+    picker the schedule uses, hands out exactly one recording, and really reaches the output.
+    The log says which one was drawn, because a random choice that the page does not name is a
+    recording nobody can go back and listen to again."""
     web, out, _ = panel
-    status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 1})
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        status, res = call(web.port, "/api/test", {"output": "outbox", "draw": 1})
     assert status == 200, res
     assert len(res["played"]) == 1, "a test draws one recording, not a playlist"
     assert res["played"][0] in ("fajr.mp3", "dua.mp3"), res["played"]
     assert (out / res["played"][0]).read_bytes() == b"ID3\x03fake", "the draw never reached the output"
+    assert f"test drew 1 from the library: {res['played'][0]}" in caplog.text, (
+        f"the log did not name what the page was handed: {caplog.text}")
 
 
 def test_a_drawn_test_never_reaches_what_the_library_holds_back(panel):
