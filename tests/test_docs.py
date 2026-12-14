@@ -6331,24 +6331,43 @@ def test_the_environment_variable_guard_follows_a_variable_being_renamed():
         "a documented variable the program never reads reads wrong"
 
 
+def _the_yaml_the_documents_show(with_sample: bool = False) -> list:
+    """Every YAML mapping a reader is shown: the fenced blocks in the README and the manual,
+    and the sample profile when asked for. Each one is parsed rather than pattern-matched, and
+    a fence that will not parse is skipped, because these guards read blocks a reader could
+    copy into their own profile."""
+
+    import yaml
+
+    shown = []
+    places = ("README.md", "docs/HOW-IT-WORKS.md")
+    if with_sample:
+        places += ("config/example.yaml",)
+    for doc in places:
+        path = REPO / doc
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        pieces = ([text] if doc.endswith("example.yaml")
+                  else re.findall(r"(?s)```yaml\n(.*?)```", text))
+        for piece in pieces:
+            try:
+                parsed = yaml.safe_load(piece)
+            except yaml.YAMLError:
+                continue
+            if isinstance(parsed, dict):
+                shown.append(parsed)
+    return shown
+
+
 def _the_method_keys_the_documents_write_out():
     """The keys of every `method:` block the README and the manual write out.
 
     Returns one list of keys per block, or None when no document shows a method block."""
 
-    import yaml
-
-    blocks = []
-    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
-        text = (REPO / doc).read_text(encoding="utf-8")
-        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
-            try:
-                parsed = yaml.safe_load(fence)
-            except yaml.YAMLError:
-                continue
-            if isinstance(parsed, dict) and isinstance(parsed.get("method"), dict):
-                blocks.append([str(key) for key in parsed["method"]])
-    return blocks or None
+    return [[str(key) for key in shown["method"]]
+            for shown in _the_yaml_the_documents_show()
+            if isinstance(shown.get("method"), dict)] or None
 
 
 def _the_keys_a_method_block_accepts():
@@ -6520,24 +6539,14 @@ def _the_prayer_names_the_documents_nudge():
 
     Returns one list of names per block, or None when no document shows one."""
 
-    import yaml
-
     blocks = []
-    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
-        text = (REPO / doc).read_text(encoding="utf-8")
-        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
-            try:
-                parsed = yaml.safe_load(fence)
-            except yaml.YAMLError:
-                continue
-            if not isinstance(parsed, dict):
-                continue
-            tables = [parsed.get("adjustments")]
-            method = parsed.get("method")
-            if isinstance(method, dict):
-                tables.append(method.get("adjustments"))
-            blocks += [[str(name) for name in table]
-                       for table in tables if isinstance(table, dict)]
+    for shown in _the_yaml_the_documents_show():
+        tables = [shown.get("adjustments")]
+        method = shown.get("method")
+        if isinstance(method, dict):
+            tables.append(method.get("adjustments"))
+        blocks += [[str(name) for name in table]
+                   for table in tables if isinstance(table, dict)]
     return blocks or None
 
 
@@ -6705,27 +6714,9 @@ def _the_location_keys_the_documents_write_out():
     """The keys of every `location:` block the README, the manual and the sample profile
     write out. Returns one list of keys per block, or None when none is written."""
 
-    import yaml
-
-    blocks = []
-    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
-        text = (REPO / doc).read_text(encoding="utf-8")
-        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
-            try:
-                parsed = yaml.safe_load(fence)
-            except yaml.YAMLError:
-                continue
-            if isinstance(parsed, dict) and isinstance(parsed.get("location"), dict):
-                blocks.append([str(key) for key in parsed["location"]])
-    sample = REPO / "config" / "example.yaml"
-    if sample.is_file():
-        try:
-            parsed = yaml.safe_load(sample.read_text(encoding="utf-8"))
-        except yaml.YAMLError:
-            parsed = None
-        if isinstance(parsed, dict) and isinstance(parsed.get("location"), dict):
-            blocks.append([str(key) for key in parsed["location"]])
-    return blocks or None
+    return [[str(key) for key in shown["location"]]
+            for shown in _the_yaml_the_documents_show(with_sample=True)
+            if isinstance(shown.get("location"), dict)] or None
 
 
 def test_the_location_blocks_the_documents_write_use_the_keys_a_location_is_read_by():
@@ -6799,30 +6790,11 @@ def _the_output_keys_the_documents_write_out():
     """The keys of every speaker entry the README, the manual and the sample profile write
     under `outputs:`. Returns one list of keys per entry, or None when none is written."""
 
-    import yaml
-
     entries = []
-
-    def harvest(parsed):
-        if not isinstance(parsed, dict):
-            return
-        for item in parsed.get("outputs") or []:
+    for shown in _the_yaml_the_documents_show(with_sample=True):
+        for item in shown.get("outputs") or []:
             if isinstance(item, dict):
                 entries.append([str(key) for key in item])
-
-    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
-        text = (REPO / doc).read_text(encoding="utf-8")
-        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
-            try:
-                harvest(yaml.safe_load(fence))
-            except yaml.YAMLError:
-                continue
-    sample = REPO / "config" / "example.yaml"
-    if sample.is_file():
-        try:
-            harvest(yaml.safe_load(sample.read_text(encoding="utf-8")))
-        except yaml.YAMLError:
-            pass
     return entries or None
 
 
@@ -6907,30 +6879,11 @@ def _the_event_entries_the_documents_write_out():
     """The keys of every entry the README, the manual and the sample profile write under
     `events:`. Returns one list of keys per entry, or None when none is written."""
 
-    import yaml
-
     entries = []
-
-    def harvest(parsed):
-        if not isinstance(parsed, dict):
-            return
-        for item in parsed.get("events") or []:
+    for shown in _the_yaml_the_documents_show(with_sample=True):
+        for item in shown.get("events") or []:
             if isinstance(item, dict):
                 entries.append([str(key) for key in item])
-
-    for doc in ("README.md", "docs/HOW-IT-WORKS.md"):
-        text = (REPO / doc).read_text(encoding="utf-8")
-        for fence in re.findall(r"(?s)```yaml\n(.*?)```", text):
-            try:
-                harvest(yaml.safe_load(fence))
-            except yaml.YAMLError:
-                continue
-    sample = REPO / "config" / "example.yaml"
-    if sample.is_file():
-        try:
-            harvest(yaml.safe_load(sample.read_text(encoding="utf-8")))
-        except yaml.YAMLError:
-            pass
     return entries or None
 
 
