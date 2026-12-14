@@ -7447,4 +7447,68 @@ def test_the_class_guard_follows_a_class_the_page_stops_drawing():
         "a class drawn under the name the markup uses is not drift")
 
 
+def _the_zooms_the_page_asks_between():
+    """The three zoom numbers the page keeps to itself: the one it opens on, and the two the
+    closer and farther buttons stop at."""
+    from muezzin import page as page_mod
+
+    page = page_mod.PAGE
+    deepest = re.search(r"if\(MZ<(\d+)\)\{ MZ\+\+", page)
+    shallowest = re.search(r"if\(MZ>(\d+)\)\{ MZ--", page)
+    opening = re.search(r"\bMZ=(\d+)\b", page)
+    assert deepest and shallowest and opening, (
+        "the page no longer clamps its map zoom where this can read the numbers")
+    return int(opening.group(1)), int(shallowest.group(1)), int(deepest.group(1))
+
+
+def test_the_zooms_the_page_asks_for_are_ones_the_daemon_will_answer():
+    """The map card keeps its zoom range in JavaScript: it opens at one zoom and the closer and
+    farther buttons stop at two numbers. The daemon answers a square for any zoom from 0 up to
+    `geocode.TILE_MAX_ZOOM` and refuses anything past it, and the refusal is not a message the
+    person reads - the square is fetched as a picture, and a refused square arrives as a broken
+    image with a retry button beside it.
+
+    So a range moved on one side only is invisible until the map stops drawing: raising the
+    page's deepest zoom past the ceiling, or lowering the ceiling under the page's own range,
+    both leave every square after a certain press broken."""
+    from muezzin import geocode
+
+    opening, shallowest, deepest = _the_zooms_the_page_asks_between()
+    ceiling = geocode.TILE_MAX_ZOOM
+    assert ceiling >= 12, (
+        f"the daemon's map stops at zoom {ceiling}, so this guard is pairing almost nothing")
+    drift = []
+    if not 0 <= shallowest:
+        drift.append(f"the page goes down to zoom {shallowest}, and there is no zoom below 0")
+    if deepest > ceiling:
+        drift.append(f"the page asks down to zoom {deepest}, past the map's zoom {ceiling}")
+    if not shallowest <= opening <= deepest:
+        drift.append(f"the page opens at zoom {opening}, outside its own {shallowest} to "
+                     f"{deepest}")
+    assert not drift, "; ".join(drift)
+
+
+def test_the_zoom_guard_follows_a_ceiling_the_daemon_lowered():
+    """The self-proof: today's range sits inside the ceiling, a page allowed to zoom past the
+    map is caught, and a ceiling raised to meet it reads as fine."""
+    opening, shallowest, deepest = _the_zooms_the_page_asks_between()
+    from muezzin import geocode
+
+    def drift(bottom, top, ceiling):
+        return not 0 <= bottom <= top <= ceiling
+
+    today = geocode.TILE_MAX_ZOOM
+    assert not drift(shallowest, deepest, today), (
+        f"today's zoom range was refused: {shallowest} to {deepest} against {today}")
+    assert not drift(opening, opening, today), (
+        "the zoom the map opens on has to be one the daemon answers")
+    assert drift(shallowest, deepest, shallowest - 1), (
+        "the page asks for squares past the map's ceiling, and the guard let it through")
+    assert not drift(shallowest, deepest, deepest), (
+        "a ceiling that reaches the deepest zoom the page asks for is not drift")
+    assert not drift(shallowest, deepest, today + 1), (
+        "a ceiling deeper than the page ever asks is not drift")
+    assert drift(0 - 2, deepest, today), "a zoom below zero slipped past the guard"
+
+
 
