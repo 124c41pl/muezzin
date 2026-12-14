@@ -7626,3 +7626,92 @@ def test_the_message_kind_guard_follows_a_kind_only_one_place_coloured():
 
 
 
+
+
+def _the_paths_the_panel_asks_for():
+    """Every `/api/...` the shipped panel reaches for, as {path: [lines]}.
+
+    The panel is one HTML document inside page.py, and it only ever talks to its own
+    server through quoted `/api/...` strings: `api('/api/state')`, the `<img
+    src="/api/tile?z=...">` tiles, the `<audio>` preview. The query part is dropped,
+    because the server matches on the path."""
+
+    page = pathlib.Path(webmod.__file__).with_name("page.py").read_text(encoding="utf-8")
+    asked = {}
+    for number, line in enumerate(page.splitlines(), 1):
+        for hit in re.finditer(r"['\"](/api/[A-Za-z0-9_/]+)", line):
+            asked.setdefault(hit.group(1), []).append(number)
+    return asked
+
+
+def _the_paths_the_server_answers():
+    """The dispatch chain in web.py: each `self.path == "/api/x"` or
+    `self.path.startswith("/api/x")`, as {path: [lines]}."""
+
+    web = pathlib.Path(webmod.__file__).read_text(encoding="utf-8")
+    answered = {}
+    for number, line in enumerate(web.splitlines(), 1):
+        for hit in re.finditer(r'self\.path(?: ==|\.startswith\()\s*"(/api/[A-Za-z0-9_/]+)"', line):
+            answered.setdefault(hit.group(1), []).append(number)
+    return answered
+
+
+def test_the_paths_the_panel_asks_for_are_the_paths_the_server_answers():
+    """The panel and its server are one package, shipped as one exe, and they agree on a
+    list of URLs by nobody writing it down.
+
+    Rename a route in web.py and the panel still asks the old name: the click does nothing
+    visible, because the server answers the unknown path with its ordinary refusal and the
+    page shows whatever the last good answer said. Add a route and leave the panel alone and
+    the dispatch chain carries a door no shipped client walks through, which is a door the
+    read-only guard, the audit trail, and the test suite all have to keep paying for.
+
+    Both directions are compared as paths, so a panel call carrying a query string still
+    lands on the prefix the server matches."""
+
+    asked = _the_paths_the_panel_asks_for()
+    answered = _the_paths_the_server_answers()
+    assert len(asked) >= 20, (
+        f"the panel came out asking {sorted(asked)}: this test stopped reading page.py")
+    assert len(answered) >= 20, (
+        f"the server came out answering {sorted(answered)}: this test stopped reading web.py")
+
+    mute = sorted(path for path in asked
+                  if not any(path == route or path.startswith(route) for route in answered))
+    assert not mute, (
+        f"the panel asks {mute}, which no dispatch in web.py answers: the click returns the "
+        "server's plain refusal and the page keeps showing whatever was there before")
+    unused = sorted(route for route in answered
+                    if not any(path == route or path.startswith(route) for path in asked))
+    assert not unused, (
+        f"web.py dispatches {unused}, which nothing in the shipped panel asks for: a route "
+        "with no client is a surface the read-only guard and the audit trail pay for alone")
+
+
+def test_the_panel_route_pairing_follows_a_route_being_renamed():
+    """A route renamed on both sides stays fine; renamed on one side does not. Built from
+    literal pieces so this file cannot match either side's own strings."""
+
+    asked = set(_the_paths_the_panel_asks_for())
+    answered = set(_the_paths_the_server_answers())
+
+    def drift(asked_paths, answered_paths):
+        return sorted(
+            path for path in asked_paths
+            if not any(path == route or path.startswith(route) for route in answered_paths)
+        ) + sorted(
+            route for route in answered_paths
+            if not any(path == route or path.startswith(route) for path in asked_paths)
+        )
+
+    assert not drift(asked, answered), (
+        f"today's panel and today's server already disagree: {drift(asked, answered)}")
+    moved = "/api" + "/state"
+    assert not drift(asked - {moved}, answered - {moved}), (
+        "the same route moved on both sides, which has to read as fine")
+    assert drift(asked - {moved}, answered), (
+        "the panel stopped asking one route the server still answers, and that has to be wrong")
+    assert drift(asked, answered - {moved}), (
+        "the server stopped answering one route the panel still asks, and that has to be wrong")
+    assert drift(asked | {"/api" + "/elsewhere"}, answered), (
+        "the panel asked a route nobody answers, and that has to be wrong")
