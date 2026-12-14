@@ -23,9 +23,9 @@ Conventions
   ``true_night`` always carries the Kuwaiti value, whichever way you count.
 """
 
-from dataclasses import dataclass, replace
 import logging
 import math
+from dataclasses import dataclass, replace
 from typing import Optional
 
 log = logging.getLogger(__name__)

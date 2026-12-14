@@ -28,7 +28,6 @@ and kept, and what comes back is only passed on if it really is a picture.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import ipaddress
 import json
 import os
@@ -36,6 +35,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from . import places

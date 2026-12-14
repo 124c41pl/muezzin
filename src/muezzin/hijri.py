@@ -11,8 +11,8 @@ up with whatever your community follows.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import datetime as dt
+from dataclasses import dataclass
 
 #: Day number of 1 Muharram 1 AH in this reckoning, fitted to published
 #: arithmetic rather than remembered: measured against 26 Hijri dates from

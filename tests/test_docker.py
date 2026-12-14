@@ -8,7 +8,6 @@ needs a Docker daemon.
 """
 from __future__ import annotations
 
-from pathlib import Path
 import dataclasses
 import inspect
 import json
@@ -16,6 +15,7 @@ import re
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import yaml
 

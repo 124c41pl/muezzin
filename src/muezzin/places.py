@@ -25,9 +25,9 @@ because picking one silently would put someone's prayer times in another country
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 import re
+from dataclasses import dataclass
 
 __all__ = ["Place", "PLACES", "ALIASES", "find", "lookup", "AmbiguousPlace",
            "UnknownPlace", "distance_km", "bearing", "nearest"]

@@ -1496,7 +1496,6 @@ def test_the_ports_a_compose_example_publishes_are_ports_the_container_answers_o
     The left half is deliberately unconstrained: it is the reader's own choice of port on
     their own machine, which is exactly what the surrounding prose tells them to move."""
     import re
-
     from dataclasses import fields
 
     from muezzin.config import Profile
@@ -2097,8 +2096,8 @@ def test_the_licence_table_names_the_versions_this_environment_ran():
     redistribution question stays silently incomplete. Nothing else in the
     suite reads this file's rows."""
     import sys
-    from importlib import metadata
     import tomllib
+    from importlib import metadata
 
     rows = _the_versions_the_licence_table_names()
     assert rows, "no version row was read out of the licence table"
@@ -5056,9 +5055,10 @@ def _the_moments_the_times_table_prints():
 
     Returns the column names in the header, in order."""
 
-    from muezzin.cli import main  # noqa: PLC0415 - only this check runs the command
     import contextlib  # noqa: PLC0415
     import io  # noqa: PLC0415
+
+    from muezzin.cli import main  # noqa: PLC0415 - only this check runs the command
 
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):

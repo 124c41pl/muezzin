@@ -401,7 +401,7 @@ def load_profile(path) -> Profile:
         exclude.append(name)
 
     outputs = []
-    from .backends import KINDS          # lazy: keeps config importable without the players
+    from .backends import KINDS  # lazy: keeps config importable without the players
     for item in raw.get("outputs") or []:
         kind = str(item["kind"])
         if kind not in KINDS:

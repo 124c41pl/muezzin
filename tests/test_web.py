@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 import pytest
+from test_scheduler import BASE, profile_for
 
 import muezzin
 from muezzin import RELEASE_FILE, geocode
@@ -26,9 +27,8 @@ from muezzin import web as webmod
 from muezzin.cli import STARTER
 from muezzin.config import AUDIO_SUFFIXES, load_profile
 from muezzin.scheduler import PRAYER_KEYS, Runner
-from muezzin.web import AUDIO_SUFFIXES as WEB_AUDIO_SUFFIXES, WebPanel, _fmt, _lead_shown
-
-from test_scheduler import BASE, profile_for
+from muezzin.web import AUDIO_SUFFIXES as WEB_AUDIO_SUFFIXES
+from muezzin.web import WebPanel, _fmt, _lead_shown
 
 
 def call(port, path, body=None, raw=False, headers=None):
