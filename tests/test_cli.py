@@ -1227,3 +1227,67 @@ def test_the_devices_advice_guard_follows_a_field_that_moved():
     assert not all(a["field"] in retyped.get(a["kind"], set()) for a in advice), \
         "the example profiles moved to another field and the command's sentence read as fine"
 
+
+def test_play_now_refuses_an_output_that_is_not_configured(tmp_path, capsys):
+    """`play-now` is the command a person reaches for when a speaker is not making sound, and
+    the name they type at it is one they read off the page a minute earlier. A name that is not
+    in the profile is the kind of mistake that could answer with a traceback or, worse, with
+    exit 0 and no sound at all; the door answers 2, names what was asked for, and prints the
+    outputs that do exist so the next try is typed from that line."""
+
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(SPEAKERS, encoding="utf-8")
+    assert main(["play-now", "-c", str(path), "--to", "study-room", "fajr.mp3"]) == 2
+    err = capsys.readouterr().err
+    assert "no such output(s)" in err, err
+    assert "study-room" in err, "the refusal did not name the output a person mistyped"
+    assert "Configured: study, porch" in err, (
+        f"the refusal did not list what the profile does have, so it cannot be re-typed: {err}")
+    assert "Traceback" not in err, "a mistyped output name should not print a stack trace"
+
+
+def test_play_now_refuses_a_recording_that_is_not_in_the_folder(tmp_path, capsys):
+    """The other half of the same door: media_dir holds the files by name, and a name typed at
+    the command is not always the name on disk. The refusal says which file and where it looked,
+    because `media not found` without the folder is the message that sends someone to check the
+    speaker instead of the spelling."""
+
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "fajr.mp3").write_bytes(b"not really sound")
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(SPEAKERS.replace("media_dir: media", f"media_dir: {media}"),
+                    encoding="utf-8")
+    assert main(["play-now", "-c", str(path), "--to", "study", "fajr-old.mp3"]) == 2
+    err = capsys.readouterr().err
+    assert "media not found" in err, err
+    assert "fajr-old.mp3" in err, "the refusal did not name the recording it could not find"
+    assert str(media) in err, (
+        f"the refusal did not say which folder it searched, so the fix is a guess: {err}")
+    assert "Traceback" not in err, "a missing recording should not print a stack trace"
+
+
+def test_play_now_door_guard_follows_a_refusal_that_reworded_itself(tmp_path, capsys):
+    """The two guards above read the command's own sentences, so a rewording that drops the
+    listing of configured outputs, or the folder it searched, breaks a promise rather than
+    changing a style. The words are assembled from pieces here so this file cannot be matching
+    its own copy of them."""
+
+    profile = """
+location: {latitude: 40.7128, longitude: -74.006, timezone: America/New_York}
+method: {preset: isna}
+media_dir: media
+outputs:
+  - name: study
+    kind: file
+    host: out
+events: []
+"""
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(profile, encoding="utf-8")
+    asked = main(["play-now", "-c", str(path), "--to", "else" + "where", "fajr.mp3"])
+    assert asked == 2, "the door stopped refusing an output the profile does not have"
+    err = capsys.readouterr().err
+    listed = "Config" + "ured: study"
+    assert listed in err, (
+        f"the door stopped listing the outputs the profile has ({listed!r}): {err}")
