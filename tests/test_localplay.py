@@ -130,6 +130,37 @@ def test_the_machine_speakers_report_their_name_in_the_error(tmp_path, monkeypat
     assert "attic-pc" in str(caught.value) and "mpg123" in str(caught.value)
 
 
+
+def test_a_local_player_ended_by_the_stop_button_reports_a_stop_not_a_refusal(
+        tmp_path, monkeypatch):
+    """`muezzin stop`, and the page's stop button, end a file that was still going. A player
+    that is told to stop nearly always comes back with a nonzero code, and the code right
+    below this one reads any nonzero code as "the machine refused this recording". Without
+    the distinction, every stop a person asked for would be logged as a failed adhan, and a
+    household looking for whether the prayer was played would read a refusal that never
+    happened."""
+
+    class FakeProc:
+        def __init__(self, args):
+            self.returncode = 0
+
+        def terminate(self):
+            # a player told to stop comes back nonzero, which is the whole trap
+            self.returncode = 1
+
+        def wait(self, timeout=None):
+            if self.returncode == 0:
+                localplay.stop_all()   # the ask, arriving while the wait sits on it
+            return self.returncode
+
+    monkeypatch.setattr(localplay.subprocess, "Popen", FakeProc)
+    clip = tmp_path / "adhan.wav"
+    clip.write_bytes(b"RIFF")
+    with pytest.raises(localplay.Stopped) as caught:
+        localplay.play_file(clip, player=["stub-player", "-x"])
+    assert "stopped playing adhan.wav when asked to" in str(caught.value), (
+        f"the stop a person asked for is reported as something else: {caught.value}")
+
 def test_a_box_refuses_before_it_fetches_anything(tmp_path):
     """No point pulling a recording across the house to find there is nothing to
     play it with."""
