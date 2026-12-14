@@ -8429,3 +8429,65 @@ def test_the_map_promise_guard_follows_a_number_changed_on_one_side():
         "the daemon started spacing its asks differently and the README still read as fine"
 
 
+def _the_scan_moment_the_acceptance_row_reads_by_name() -> dict:
+    """Which route docs/UAT-CHECKLIST.md says names the moment of the last scan, and under
+    what key. The row reads a finished scan back off the panel rather than out of the log, so
+    the two spellings it quotes are the only way somebody following it can see when the LAN
+    was last asked."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    text = " ".join(root.joinpath("docs", "UAT-CHECKLIST.md").read_text(encoding="utf-8").split())
+    anchor = "calls the same moment"
+    assert anchor in text, "the acceptance row no longer reads the scan moment off the panel"
+    at = text.index(anchor)
+    window = text[max(0, at - 420):at + 90]
+    named = dict(re.findall(r"`(/api/[a-z]+)`.+?`([a-z_]+_at)`", window))
+    assert len(named) == 2, f"the row names {named}, and the sentence quotes two routes"
+    return named
+
+
+def test_the_scan_moment_the_row_reads_by_name_is_one_moment(panel, monkeypatch):
+    """The row says `/api/speakers` with no refresh keeps the moment under one name while
+    `/api/state` calls the same moment by another. Both names come out of web.py: `scan_at`
+    is set when a scan finishes and handed over by both routes, one directly and one inside
+    its own reply. Rename one and the row's evidence - `seen_at 10:48:01` - becomes a blank
+    the person following it reads as a scan that never happened."""
+    from muezzin import web as web_module
+
+    web, _, _ = panel
+    named = _the_scan_moment_the_acceptance_row_reads_by_name()
+    monkeypatch.setattr(
+        web_module, "scan_speakers",
+        lambda timeout=5.0, ask_members=True: {"speakers": [], "groups": [], "boxes": [],
+                                               "asked": 0, "silent": []})
+    status, _ = call(web.port, "/api/speakers?refresh=1")
+    assert status == 200, status
+    answers = {}
+    for route in named:
+        status, answers[route] = call(web.port, route)
+        assert status == 200, (route, status)
+    for route, key in named.items():
+        assert key in answers[route], (
+            f"{route} answers with {sorted(answers[route])}, and the acceptance row reads the "
+            f"last scan off it under {key}")
+    moments = {answers[route][named[route]] for route in named}
+    assert len(moments) == 1, (
+        f"the row quotes one moment and the routes answer {named} as {moments}")
+
+
+def test_the_scan_moment_guard_follows_a_name_renamed_on_one_side():
+    """Renaming the key and the row together is a rename; the code alone strands the person
+    following the row with a blank where a time should be. Built from pieces so this file does
+    not hold the row's own spellings."""
+    named = {"/api/spe" + "akers": "seen" + "_at", "/api/s" + "tate": "scan" + "_at"}
+    answers = {"/api/spe" + "akers": {"seen" + "_at": "10:48:01"},
+               "/api/s" + "tate": {"scan" + "_at": "10:48:01"}}
+    assert all(named[route] in answers[route] for route in named), "today's pair was refused"
+    moved = dict(named)
+    moved["/api/s" + "tate"] = "last_s" + "can"
+    assert not all(moved[route] in answers[route] for route in moved), \
+        "the panel renamed the key the state route answers under and the row read as fine"
+
+
