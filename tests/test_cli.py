@@ -974,62 +974,81 @@ def test_the_promised_exit_code_guard_follows_a_refusal_that_moved():
 
 
 def _the_header_the_devices_command_prints() -> list:
-    """The column labels `muezzin devices` writes above its rows, read out of cli.py."""
+    """The column labels `muezzin devices` writes above its rows - one header per table the
+    command can print, speakers then boxes - read out of cli.py."""
     import re
 
     source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
         encoding="utf-8")
-    line = next((row for row in source.splitlines()
-                 if re.match(r"""\s*print\(f"\{'[a-z /]+':<\d+\}""", row)), "")
-    assert line, "cli.py no longer prints a column header built from padded labels"
-    labels = re.findall(r"""\{'([^']*)':<""", line)
-    tail = re.search(r"""\} ([a-z /]+)"\)\s*$""", line)
-    assert tail, f"the header line ends somewhere this reader cannot follow: {line.strip()}"
-    return labels + [tail.group(1)]
+    lines = [row for row in source.splitlines()
+             if re.match(r"""\s*print\(f"\{'[a-z /]+':<\d+\}""", row)]
+    assert lines, "cli.py no longer prints a column header built from padded labels"
+    headers = []
+    for line in lines:
+        labels = re.findall(r"""\{'([^']*)':<""", line)
+        tail = re.search(r"""\} ([a-z /]+)"\)\s*$""", line)
+        assert tail, f"the header line ends somewhere this reader cannot follow: {line.strip()}"
+        headers.append(labels + [tail.group(1)])
+    return headers
 
 
 def _the_header_the_page_shows() -> list:
     """The same labels as docs/HOW-IT-WORKS.md shows them, in the block that is what the
-    command printed rather than what a person types, and which no bash-fence guard reads."""
+    command printed rather than what a person types, and which no bash-fence guard reads.
+    Only blocks that carry an address:port row are tables; inside one, a header is a line of
+    three or more lowercase-word fields, which is what separates it from the rows."""
     import re
 
     text = (Path(__file__).resolve().parent.parent / "docs" / "HOW-IT-WORKS.md").read_text(
         encoding="utf-8")
-    for block in re.findall(r"(?ms)^```[^\n]*\n(.*?)^```", text):
-        lines = block.splitlines()
-        first = lines[0].strip() if lines else ""
-        if first.startswith("speaker / group"):
-            return re.split(r"\s{2,}", first)
-    raise AssertionError("the page no longer shows what `muezzin devices` prints")
+    tables = [block for block in re.findall(r"(?ms)^```[^\n]*\n(.*?)^```", text)
+              if re.search(r"\d+\.\d+\.\d+\.\d+:\d+", block)]
+    assert tables, "no fenced block in the page carries an address:port row any more"
+    headers = []
+    for block in tables:
+        for line in block.splitlines():
+            fields = re.split(r"\s{2,}", line.strip())
+            if len(fields) >= 3 and all(re.fullmatch(r"[a-z][a-z /]*", f) for f in fields):
+                headers.append(fields)
+    return headers
 
 
 def test_the_devices_table_the_page_shows_has_the_columns_the_command_prints():
-    """docs/HOW-IT-WORKS.md shows a whole `muezzin devices` table so a reader can see which
-    column a `target:` name comes from and which rows are groups. It sits in an untagged
-    fence, so the bash-fence guards in test_docs never look at it, and nothing else read it
-    either: add a column to the command, drop one, or rename one, and the page goes on
-    teaching a table the command no longer prints - a reader then points an output at
-    whatever now stands in the column they were told to read."""
+    """docs/HOW-IT-WORKS.md shows both whole `muezzin devices` tables so a reader can see
+    which column a `target:` name comes from, which rows are groups, and what a `host:`
+    looks like for a box. They sit in an untagged fence, so the bash-fence guards in
+    test_docs never look at them, and nothing else read them either: add a column to the
+    command, drop one, or rename one, and the page goes on teaching a table the command no
+    longer prints - a reader then points an output at whatever now stands in the column
+    they were told to read. Both tables are priced, because the command prints two headers
+    and a guard over only one of them leaves the box half of the output unguarded."""
     printed, shown = _the_header_the_devices_command_prints(), _the_header_the_page_shows()
     assert printed == shown, (
-        f"the command's header reads {' | '.join(printed)} and the page shows "
-        f"{' | '.join(shown)}: one of the two moved and the other did not follow")
+        f"the command's headers read {' / '.join(' | '.join(h) for h in printed)} and the page "
+        f"shows {' / '.join(' | '.join(h) for h in shown)}: one of the two moved and the other "
+        "did not follow")
 
 
 def test_the_devices_page_guard_follows_a_column_that_moved():
     """The labels are not a frozen list either: a column the command gains is fine as long
-    as the page gains it too, and a half-change is not. Built from pieces so this file
-    cannot match its own patterns."""
+    as the page gains it too, and a half-change is not - in either of its two tables. Built
+    from pieces so this file cannot match its own patterns."""
     import re
 
-    def shown_as(line):
-        return re.split(r"\s{2,}", line.strip())
+    def shown_as(*lines):
+        return [re.split(r"\s{2,}", line.strip()) for line in lines
+                if not any(ch.isdigit() for ch in line)]
 
-    printed = ["speaker / group", "mo" + "del", "gro" + "up", "add" + "ress"]
-    shown = shown_as("speaker / group       mo" + "del            gro" + "up   add" + "ress")
-    assert printed == shown, "the table as the page shows it today was refused"
-    assert printed != shown_as("speaker / group       mo" + "del            add" + "ress"), \
-        "a column dropped from the page alone read as agreement"
-    assert printed != shown_as("speaker / group       mak" + "er             gro" + "up   add" + "ress"), \
-        "a column renamed on the page alone read as agreement"
+    printed = [["speaker / group", "mo" + "del", "gro" + "up", "add" + "ress"],
+               ["bo" + "x", "prot" + "ocol", "play" + "er", "add" + "ress"]]
+    both = ("speaker / group       mo" + "del            gro" + "up   add" + "ress",
+            "bo" + "x              prot" + "ocol        play" + "er    add" + "ress")
+    assert printed == shown_as(*both), "the tables as the page shows them today were refused"
+    assert printed != shown_as(both[0], "bo" + "x              prot" + "ocol        add" + "ress"), \
+        "a box column dropped from the page alone read as agreement"
+    assert printed != shown_as("speaker / group       mak" + "er             gro" + "up   add"
+                               + "ress", both[1]), \
+        "a speaker column renamed on the page alone read as agreement"
+    assert printed != shown_as(*both[:1]), \
+        "the box table vanishing from the page read as agreement"
 
