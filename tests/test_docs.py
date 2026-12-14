@@ -7717,3 +7717,65 @@ def test_the_preset_count_guard_follows_a_preset_being_added():
     moved = {(readme, 124): 19, (manual, 1208): 19}
     assert not agrees(moved, 19), (
         "both sentences moved with the package and this has to read as fine")
+
+
+def _the_preset_names_a_ledger_row_lists():
+    """The preset names written into the Method row of the ledger, as a set.
+
+    Row A5 records what the card was seen to offer, and rather than trust the count it lists
+    them: "the card offers 18 presets (dubai, egyptian, france, isna, karachi, kuwait,
+    makkah_interval, ...)". The parenthesised list is harvested from every row that writes one,
+    so the guard follows the row as it is re-recorded."""
+
+    names = set()
+    for line in LEDGER.read_text(encoding="utf-8-sig").splitlines():
+        for hit in re.finditer(r"presets? \(([^)]*)\)", line):
+            for word in hit.group(1).split(","):
+                word = word.strip().strip("`")
+                if re.fullmatch(r"[a-z0-9_]{3,}", word):
+                    names.add(word)
+    return names
+
+
+def test_the_preset_names_a_ledger_row_lists_are_the_presets_the_package_ships():
+    """The count in the ledger's Method row is now compared with the package, and this test does
+    the same for the names beside it.
+
+    Row A5 is the record a person re-reads when the Method card is re-tested: it says which
+    presets the card offered on 2026-12-03, by name. Those names are what the dropdown is built
+    from - `calc.PRESETS` - and they are also what a tester types into the YAML editor to check
+    an override survives. A preset renamed or dropped in `calc.py` leaves the row pointing at a
+    method the card no longer offers, and the next pass then fails on something the row claims
+    was already seen working; a preset added stays invisible to whoever re-runs the row, whose
+    list still says eighteen.
+
+    So the names in the row and the keys in the package have to be the same set. The count test
+    above catches the size drifting; this one catches the membership."""
+
+    from muezzin import calc
+
+    listed = _the_preset_names_a_ledger_row_lists()
+    assert len(listed) >= 10, (
+        f"the Method row came out naming {sorted(listed)}: this test stopped reading the list")
+
+    shipped = set(calc.PRESETS)
+    assert listed == shipped, (
+        f"the ledger names presets the package does not ship: {sorted(listed - shipped)}; "
+        f"presets the package ships the ledger never names: {sorted(shipped - listed)}")
+
+
+def test_the_ledger_preset_name_guard_follows_a_preset_being_renamed():
+    """`qom` renamed in the package only, and then in the row too. Built from pieces so this
+    file cannot name a preset of its own."""
+
+    def agrees(row_names, shipped):
+        return sorted(row_names - shipped) + sorted(shipped - row_names)
+
+    renamed = "qo" + "m_x"
+    today = _the_preset_names_a_ledger_row_lists()
+    assert not agrees(today, today), "a set was refused against itself"
+    moved = {renamed if name == "qo" + "m" else name for name in today}
+    assert agrees(moved, today), (
+        "a preset was renamed in the package and the row still carries the old name")
+    assert not agrees(moved, moved), (
+        "the row was re-recorded with the new name and this has to read as fine")
