@@ -1052,3 +1052,81 @@ def test_the_devices_page_guard_follows_a_column_that_moved():
     assert printed != shown_as(*both[:1]), \
         "the box table vanishing from the page read as agreement"
 
+
+def _the_columns_cmd_devices_pads() -> list:
+    """One entry per table cmd_devices prints: (column widths from its header line, the same
+    widths from the row line under it, and the truncation caps the row line applies)."""
+    import re
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
+        encoding="utf-8")
+    body = source.split("def cmd_devices", 1)[1].split("\ndef ", 1)[0]
+    statements, pending = [], None
+    for line in body.splitlines():
+        if re.match(r"\s*print\(f\"", line):
+            pending = line
+        elif pending is not None and re.match(r'\s*f"', line):
+            pending += line
+        elif pending is not None:
+            statements.append(pending)
+            pending = None
+    if pending is not None:
+        statements.append(pending)
+    tables = []
+    for index, statement in enumerate(statements):
+        fields = re.findall(r"\{([^{}]*)\}", statement)
+        if not fields or not all(re.fullmatch(r"'[a-z /]+':<\d+", f) for f in fields):
+            continue
+        if index + 1 >= len(statements):
+            continue
+        tables.append((re.findall(r":<(\d+)", statement),
+                       re.findall(r":<(\d+)", statements[index + 1]),
+                       re.findall(r"\[:\s*(\d+)\]", statements[index + 1])))
+    return tables
+
+
+def test_the_devices_columns_are_padded_to_the_width_they_are_cut_at():
+    """`muezzin devices` says how wide a column is twice over: `{'model':<26}` above the
+    rows and `{d['model'][:26]:<26}` in them, and the same pair again for the box table.
+    Nothing read those numbers back to each other, so changing one of the four or six of
+    them leaves the tables printing ragged - the label sitting over the wrong column, or a
+    long name running into the next field - on a command whose whole job is to be read off
+    a terminal while a person points a speaker at a profile."""
+    tables = _the_columns_cmd_devices_pads()
+    assert len(tables) == 2, (
+        f"cmd_devices prints {len(tables)} padded tables and the page shows two: speakers "
+        "and boxes")
+    for header, row, caps in tables:
+        assert header == row, (
+            f"the header pads its columns to {header} and the rows under it to {row}")
+        assert caps, "the rows no longer cut long names at all, so they overrun their columns"
+        assert all(cap in header for cap in caps), (
+            f"the rows cut their fields at {caps}, which are not among the column widths "
+            f"{header}")
+
+
+def test_the_devices_padding_guard_follows_a_width_changed_on_one_side():
+    """Both numbers moving together is a column resize; one alone is ragged output. Built
+    from pieces so this file cannot match its own patterns."""
+    import re
+
+    def read(header_line, row_line):
+        return (re.findall(r":<(\d+)", header_line), re.findall(r":<(\d+)", row_line),
+                re.findall(r"\[:\s*(\d+)\]", row_line))
+
+    today = read("{'na" + "me':<28} {'mod" + "el':<26}",
+                 "{d['na" + "me'][:28]:<28} {d['mod" + "el'][:26]:<26}")
+    assert today[0] == today[1] and all(c in today[0] for c in today[2]), \
+        "the table as it prints today was refused"
+    resized = read("{'na" + "me':<30} {'mod" + "el':<26}",
+                   "{d['na" + "me'][:30]:<30} {d['mod" + "el'][:26]:<26}")
+    assert resized[0] == resized[1] and all(c in resized[0] for c in resized[2]), \
+        "a column widened on both sides was refused"
+    half = read("{'na" + "me':<30} {'mod" + "el':<26}",
+                "{d['na" + "me'][:28]:<28} {d['mod" + "el'][:26]:<26}")
+    assert half[0] != half[1], "the header widened a column the rows did not follow"
+    cut = read("{'na" + "me':<28} {'mod" + "el':<26}",
+               "{d['na" + "me'][:34]:<28} {d['mod" + "el'][:26]:<26}")
+    assert not all(c in cut[0] for c in cut[2]), \
+        "a row cutting a field past its own column read as fine"
+
