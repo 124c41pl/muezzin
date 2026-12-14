@@ -4789,12 +4789,12 @@ def _the_changes_the_read_only_refusal_names():
 
 
 def test_the_changes_the_read_only_help_lists_are_the_ones_the_panel_refuses():
-    """cli.py:897-900 sells `--read-only` as stopping three things: "no saving the profile, no
+    """cli.py:902-905 sells `--read-only` as stopping three things: "no saving the profile, no
     adding recordings, no playing test files". web.py:2745-2745 is where a person meets the flag,
     and it answers the same three: "restart without --read-only to change the profile, add
     recordings or play test files".
 
-    cli.py:889-896 spells out, in a comment, that those two lists are meant to be the same words -
+    cli.py:894-901 spells out, in a comment, that those two lists are meant to be the same words -
     which is exactly the situation where a list goes stale, because the intent is written down and
     nothing checks it. Dropping "test files" from the help text, or shortening the refusal to
     "change the profile", left both sides passing: test_docker.py:1333 only asserts that
@@ -5052,7 +5052,7 @@ def _the_moments_the_manual_says_times_prints():
 
 
 def _the_moments_the_times_table_prints():
-    """cli.py:210-229 prints the table with a header row built from its own column list.
+    """cli.py:210-234 prints the table with a header row built from its own column list.
 
     Returns the column names in the header, in order."""
 
@@ -5075,7 +5075,7 @@ def test_the_moments_the_manual_says_times_gives_are_the_ones_the_table_prints()
     the API still give every one of them".
 
     The API half was checked - test_web.py:143 asserts the day the daemon sends carries exactly
-    `PRAYER_KEYS`. The command half was not: cli.py:211 carried its own list of eight columns,
+    `PRAYER_KEYS`. The command half was not: the command carried its own list of eight columns,
     written before `shurf` and `sunset` joined PRAYER_KEYS and the page's own ORDER, and no test
     read the header. `muezzin times` was printing eight of ten moments for a profile that can
     schedule all ten with `at: shurf` (the manual itself lists all ten at :491), while the manual
@@ -5290,7 +5290,7 @@ def _the_device_tables_the_manual_prints():
 
 
 def _the_device_tables_the_command_prints():
-    """cli.py:558-580 prints those two tables: the speaker header names its columns from
+    """cli.py:563-585 prints those two tables: the speaker header names its columns from
     `{'speaker / group':<28} {'model':<26} {'group':<6}`, and the box header from
     `{'box':<28} {'protocol':<16} {'player':<10}`, each followed by a plain `address`. The box
     rows print `b["kind"]` under protocol, and backends.py:1774-1782 stamps that kind on every
@@ -5323,7 +5323,7 @@ def test_the_device_tables_the_manual_prints_are_the_ones_the_command_prints():
     daemon stamps on a box it found over mDNS, and the word a reader would grep for in a bug
     report.
 
-    Nothing compared them. The printed headers come from cli.py:559 and :577, which build each
+    Nothing compared them. The printed headers come from cli.py:564 and :582, which build each
     column out of a literal label; the protocol value comes from backends.py:1777. Rename a
     column, or call a box something else, and the manual keeps showing a table nobody can
     reproduce - the same class of stale as the wire-protocol block, where a renamed route left
@@ -5408,7 +5408,7 @@ def _the_group_column_the_manual_prints():
 
 
 def _the_group_column_the_command_prints():
-    """cli.py:559-574 prints that column as `{'yes' if d['group'] else '-':<6}`, and under a row
+    """cli.py:564-579 prints that column as `{'yes' if d['group'] else '-':<6}`, and under a row
     that took the first spelling it prints a members line indented by `" " * 34`, whose text comes
     from one of three notes: `members: ` followed by the names, `members: unknown, ...`, or
     `members: nobody claimed it`. A row taking the other spelling prints nothing under it.
@@ -5431,7 +5431,7 @@ def test_the_group_column_the_manual_prints_is_the_one_the_command_prints():
     """docs/HOW-IT-WORKS.md:770-778 is the part of the `muezzin devices` screenshot that tells a
     reader how to read it: a group says `yes` under `group` and lists its speakers on an indented
     line below, a speaker says `-` and has no such line. Both spellings and the indentation come
-    out of cli.py:561 and :574, which pick the word from a conditional and pad the members line by
+    out of cli.py:566 and :579, which pick the word from a conditional and pad the members line by
     hand.
 
     Nothing held them together. Change `yes` to `Y`, or move the members line to a different
@@ -5553,8 +5553,8 @@ def test_the_ports_the_readme_names_are_the_ones_the_program_takes():
     names one spelling per command: `--web 8080` on the daemon, `--port 8080` on the bare
     `web` command, and the media port as the profile field `http_port: 8010`.
 
-    Those four names live in three places. The flags are declared in cli.py:956 and
-    cli.py:964, where the page's port is a flag on two different subcommands under two
+    Those four names live in three places. The flags are declared in cli.py:961 and
+    cli.py:969, where the page's port is a flag on two different subcommands under two
     different spellings, and the field is a dataclass default in config.py. Nothing
     compared them: the suite runs `daemon --web 9000` and `web --port` because those are
     convenient argv, and the compose guard reads `--web` out of example blocks it parses

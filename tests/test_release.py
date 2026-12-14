@@ -2493,8 +2493,8 @@ def test_the_shipped_commands_leave_the_panel_port_to_the_environment():
     MUEZZIN_WEB_PORT, and docker-compose.yml carries no command of its own.
 
     What makes the bare spelling load-bearing is the parser, and that half is already
-    pinned: cli.py:955 gives --web a const that reads the environment, and
-    tests/test_cli.py:352 proves a number typed out loud beats the variable. Neither one
+    pinned: cli.py:960 gives --web a const that reads the environment, and
+    tests/test_cli.py:357 proves a number typed out loud beats the variable. Neither one
     looks at the two commands that decide this on other people's machines. Pin a number in
     one of them and nothing complains: the container comes up, the page answers, and the
     commented port lines at docker-compose.yml:41-42 - the documented way to run a second
@@ -2518,7 +2518,7 @@ def test_the_shipped_commands_leave_the_panel_port_to_the_environment():
     following = asked[asked.index("--web") + 1:]
     assert not (following and following[0].isdigit()), (
         f"the definition pins the page to {following[0]} inside the command, and a port said "
-        "there outranks MUEZZIN_WEB_PORT (cli.py:955), which is the line another test in "
+        "there outranks MUEZZIN_WEB_PORT (cli.py:960), which is the line another test in "
         "this file insists the definition sets")
 
     image = (HERE / "Dockerfile").read_text(encoding="utf-8")
@@ -3830,7 +3830,7 @@ def _the_version_words_the_build_demands():
 
     `build.ps1:87-89` asks the finished exe `--version` and refuses the build unless the
     answer is exactly `muezzin $release`, because the name on disk proves nothing about the
-    bytes under it. `cli.py:862` is what answers, as argparse's `version=` string:
+    bytes under it. `cli.py:867` is what answers, as argparse's `version=` string:
     `f"muezzin {release_version()}"`. Both files write the words before the number by
     hand.
 
@@ -3850,7 +3850,7 @@ def test_the_version_the_build_script_asks_for_is_the_version_the_program_gives(
     """A build that cannot say which try it is gets thrown away by build.ps1:90, and that
     refusal is only worth having if the string it compares against is the string the
     program actually prints. Three places hold that sentence: the words before
-    `$release` in build.ps1:88, the words before `{release_version()}` in cli.py:862, and
+    `$release` in build.ps1:88, the words before `{release_version()}` in cli.py:867, and
     the answer `--version` gives from this checkout. Nothing joined them, so a rewording
     of the version line - the kind of thing that goes in while fixing how the panel's
     bottom line reads - leaves every future Windows build dying on `refusing to build a

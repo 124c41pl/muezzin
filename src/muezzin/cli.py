@@ -208,7 +208,12 @@ def _fmt(h):
 
 
 def cmd_times(profile: Profile, date, days: int) -> int:
-    keys = "fajr sunrise dhuhr asr maghrib isha midnight true_night shurf sunset".split()
+    # The daemon's own list of the moments it counts, in the order it counts them: a
+    # second copy typed out here is a table that quietly loses a column the day the
+    # scheduler gains one.
+    from .scheduler import PRAYER_KEYS
+
+    keys = list(PRAYER_KEYS)
     print(f"# {profile.params.label}  "
           f"asr={'hanafi' if profile.asr_shadow == calc.ASR_SHADOW_HANAFI else 'standard'}")
     print(f"# {profile.location.latitude}, {profile.location.longitude} {profile.location.timezone}"
