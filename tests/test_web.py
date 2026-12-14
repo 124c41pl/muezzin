@@ -8777,3 +8777,39 @@ def test_a_deleted_recording_is_reported_with_the_folder_it_came_out_of(panel, c
     assert saying, "the recording went out of the library without a word in the log"
     assert saying[0] == f"deleted the recording spare.mp3 from {tmp_path / 'media'}", (
         f"the sentence did not name both the file and the folder it came out of: {saying[0]}")
+
+
+def test_the_panel_says_when_the_profile_folder_closes_and_when_it_opens(panel, monkeypatch,
+                                                                         caplog):
+    """The page shows a refusal, and the log is where the reason is written down whole: the
+    panel asks the folder once, keeps the answer, and only speaks when the answer changes. A
+    panel that goes quiet in both directions leaves a person comparing a page that refuses
+    saves with a log that says nothing about the folder, which is how a read-only mount gets
+    debugged by restarting the service. Both sentences are quoted in the troubleshooting page,
+    so they have to be the words the panel really says."""
+    web, _, tmp_path = panel
+    asked: list = []
+
+    def refuse(path):
+        asked.append(path)
+        return "Read-only file system"
+
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        monkeypatch.setattr(webmod, "_folder_write_probe", refuse)
+        web.check_profile_writable()
+        assert web.unwritable == "Read-only file system"
+        # Asked again with the same answer: nothing new to say.
+        web.check_profile_writable()
+        monkeypatch.setattr(webmod, "_folder_write_probe", lambda path: None)
+        web.check_profile_writable()
+        assert web.unwritable is None
+    assert asked == [tmp_path / "muezzin.yaml", tmp_path / "muezzin.yaml"], (
+        f"the panel asked about somewhere other than its own profile: {asked}")
+    closed = [r.getMessage() for r in caplog.records
+              if "will not let muezzin write" in r.getMessage()]
+    opened = [r.getMessage() for r in caplog.records if "taking writes again" in r.getMessage()]
+    assert len(closed) == 1, f"the folder was asked twice and said no twice: {closed}"
+    assert "Read-only file system" in closed[0], (
+        f"the sentence left out the reason the folder gave: {closed[0]}")
+    assert "until the folder lets go" in closed[0], closed[0]
+    assert len(opened) == 1, f"the folder let go without saying so: {opened}"
