@@ -1729,3 +1729,96 @@ def test_the_copied_compose_guard_follows_a_mount_the_file_added():
         "a mount added to the file while the printed block kept the old shape read as fine")
     assert verdict(two, two) == [], (
         "the same mount carried into the printed block is a change, and it has to read as fine")
+
+def _the_paths_the_build_copies():
+    """Every source the Dockerfile copies, as {path: [lines]}.
+
+    Reuses `_copy_lines`; the last argument of a COPY is the destination inside the
+    image, and a leading `--` is a flag such as `--from=stage`."""
+
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    copied = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip().upper().startswith("COPY "):
+            continue
+        parts = _copy_lines(line)[0]
+        for src in parts[:-1] if len(parts) > 1 else parts:
+            if src.startswith("--"):
+                continue
+            copied.setdefault(src, []).append(number)
+    return copied
+
+
+def _the_entries_the_docker_ignore_carries():
+    """The .dockerignore lines that say something, as {entry: [lines]} - comments and
+    blanks dropped, patterns kept."""
+
+    ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    return {line.strip(): [number] for number, line in enumerate(ignore.splitlines(), 1)
+            if line.strip() and not line.strip().startswith("#")}
+
+
+def _a_docker_ignore_entry_reaches(entry, path):
+    """Whether one .dockerignore entry would keep `path` out of the build context.
+
+    A trailing slash makes it a folder, matched at the top of the context and at any
+    depth; a pattern with a wildcard is matched against the path and against its last
+    segment, which is how `*.yaml` covers `config/example.yaml`'s kind; anything else
+    names one path, or the folder under it."""
+
+    from fnmatch import fnmatch
+
+    if "*" in entry:
+        return fnmatch(path, entry) or fnmatch(path.split("/")[-1], entry)
+    name = entry.rstrip("/")
+    if entry.endswith("/"):
+        return path == name or path.startswith(name + "/") or f"/{name}/" in f"/{path}"
+    return path == name or path.startswith(name + "/")
+
+
+def test_the_paths_the_build_copies_survive_the_docker_ignore():
+    """The Dockerfile says what the image needs; .dockerignore says what the build may
+    not see. They are read by one program in the order it drops things first, and
+    nothing in this repository reads them together.
+
+    Add `src/` to .dockerignore - a perfectly reasonable looking line beside `tests/` -
+    and `COPY src ./src` finds an empty context: the build either fails on a missing
+    path or, for a folder COPY, succeeds while shipping an image with no muezzin code
+    in it. The image workflow builds that image, so the mistake surfaces as a container
+    that will not start, several steps and one push after the line was added."""
+
+    copied = _the_paths_the_build_copies()
+    entries = _the_entries_the_docker_ignore_carries()
+    assert len(copied) >= 3, (
+        f"the Dockerfile came out copying {sorted(copied)}: this test stopped reading it")
+    assert len(entries) >= 10, (
+        f"the ignore file came out carrying {len(entries)} entries: this test stopped reading it")
+
+    dropped = sorted(f"{path} (by {entry})" for path in copied
+                     for entry in entries if _a_docker_ignore_entry_reaches(entry, path))
+    assert not dropped, (
+        f"the build copies {dropped}: .dockerignore keeps that path out of the build context, "
+        "so the COPY lands on nothing")
+
+
+def test_the_copied_path_guard_follows_an_ignore_entry_being_added(tmp_path):
+    """An ignore line naming a folder the build copies reads wrong; the same line beside a
+    folder nobody copies reads fine. Built in a temporary tree so this file cannot match the
+    real files' own lines."""
+
+    def dropped(sources, carried):
+        return sorted(f"{path} (by {entry})" for path in sources
+                      for entry in carried if _a_docker_ignore_entry_reaches(entry, path))
+
+    shipped = (set(_the_paths_the_build_copies()), set(_the_entries_the_docker_ignore_carries()))
+    assert not dropped(*shipped), f"today's files already disagree: {dropped(*shipped)}"
+
+    src = "sr" + "c"
+    assert dropped({src}, {"tests/", src + "/"}), (
+        "an ignore entry was added for a folder the build copies and this has to read as wrong")
+    assert not dropped({src}, {"tests/", "docs" + "/"}), (
+        "an ignore entry beside a folder nobody copies has to stay fine")
+    assert dropped({src + "/muezzin/web" + ".py"}, {"*" + ".py"}), (
+        "a wildcard reaching a copied source has to read as wrong")
+    assert not dropped({"Dockerfile"}, {"*" + ".yaml"}), (
+        "a wildcard that does not reach the source has to stay fine")
