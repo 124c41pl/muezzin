@@ -545,7 +545,6 @@ def _names_read_by_the_loader():
     written down here: the names read off the profile itself, and the wider set (a block's
     own names, and the fields the blocks are built into) for the keys one level down."""
     import re
-
     from dataclasses import fields
 
     from muezzin import calc
@@ -587,7 +586,7 @@ def test_the_example_profile_writes_only_names_the_loader_reads():
     method block (`asr_shadow`, config.py:331), so the example's line was never looked at:
     flipping it to `hanafi` left `asr_shadow` at 1.0, while the same word inside `method:`
     moved it to 2.0. The starter profile the program writes itself (`muezzin init`,
-    cli.py:98) has always put it in the right place, and README:149 and HOW-IT-WORKS:402
+    cli.py:105) has always put it in the right place, and README:149 and HOW-IT-WORKS:402
     show it there; the shipped example was the only file in the tree teaching the wrong
     shape, and it was the one file a person is told to copy.
 

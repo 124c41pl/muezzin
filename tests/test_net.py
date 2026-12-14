@@ -18,14 +18,13 @@ import http.server
 import socket
 
 import pytest
+from test_scheduler import profile_for
 
 from muezzin import net
 from muezzin.box import Box
 from muezzin.media import MediaServer
 from muezzin.scheduler import Runner
 from muezzin.web import WebPanel
-
-from test_scheduler import profile_for
 
 
 class Quiet(http.server.BaseHTTPRequestHandler):

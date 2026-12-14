@@ -14,10 +14,9 @@ indent that is one space off is a crash at 5 am, not a test failure.
 import pytest
 import yaml
 
+from muezzin import yamledit as ye
 from muezzin.cli import STARTER
 from muezzin.config import load_profile
-from muezzin import yamledit as ye
-
 
 # A sample profile, not the shipped one: a fixture with enough rows in it to
 # edit, and loaded back with load_profile in every test below the way a real

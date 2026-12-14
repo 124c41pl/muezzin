@@ -13,8 +13,15 @@ import pytest
 
 from muezzin import calc
 from muezzin.config import load_profile
-from muezzin.scheduler import (PRAYER_KEYS, ScheduledEvent, _wall_clock, clock_hours,
-                               events_for_date, printed_minute, upcoming)
+from muezzin.scheduler import (
+    PRAYER_KEYS,
+    ScheduledEvent,
+    _wall_clock,
+    clock_hours,
+    events_for_date,
+    printed_minute,
+    upcoming,
+)
 
 # 2026-11-09 is a Monday; 2026-11-10 is a Tuesday.
 MONDAY = dt.date(2026, 11, 9)
@@ -380,7 +387,7 @@ def test_a_daemon_that_restarts_says_the_last_adhan_only_once(tmp_path, caplog, 
     a file, because a variable dies with the process that is being replaced - and the
     next daemon reads it back before it opens its mouth."""
     from muezzin import scheduler as sched
-    from muezzin.scheduler import Runner, STATE_NAME
+    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, out = profile_for(tmp_path)
     sev = _heard_recently(profile, 5)
@@ -427,7 +434,7 @@ def test_saving_the_page_does_not_make_a_passed_call_fire_again(tmp_path):
     that call back. What is remembered is now the moment, event and minute together:
     a moved event is a new moment and still fires, an untouched one is not."""
     from muezzin.config import load_profile
-    from muezzin.scheduler import Runner, STATE_NAME
+    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, _ = profile_for(tmp_path)
     sev = _heard_recently(profile, 4)
@@ -453,7 +460,7 @@ def test_a_daemon_that_cannot_keep_its_note_says_so(tmp_path, caplog):
     set up - the hole the installer leaves open. A daemon that cannot keep its note
     has to say that, because the alternative is one that quietly goes back to
     repeating the house's last call every time it restarts."""
-    from muezzin.scheduler import Runner, STATE_NAME
+    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, _ = profile_for(tmp_path)
     # standing where the note belongs is a portable way to be unable to read it or
@@ -481,7 +488,7 @@ def test_the_note_does_not_carry_moments_past_the_grace_window(tmp_path):
     able to write. The file is also written by hand here, because a person does
     sometimes open these things, and an entry that is not a moment is none of the
     daemon's business."""
-    from muezzin.scheduler import Runner, STATE_NAME
+    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, _ = profile_for(tmp_path)
     old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=9)

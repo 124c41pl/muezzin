@@ -855,7 +855,7 @@ def _what_the_starter_has(starter: str):
 
 def test_the_starter_counts_what_a_person_would_count_in_it():
     """`muezzin init` hands this text over, and three of its sentences count the text:
-    cli.py:82 says "the three lines under `location`", :116 tells a reader to delete the
+    cli.py:89 says "the three lines under `location`", :116 tells a reader to delete the
     `# ` marks on "the four lines below" before naming a speaker by hand, and :128-130 says
     none of "these five" name a recording and that naming files would "hand over five
     appointments". Measured against the same string today: three location lines, four

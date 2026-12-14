@@ -35,8 +35,17 @@ import yaml
 
 from . import calc, fileserve, geocode, hijri, localplay, net, release_version, yamledit
 from .backends import KINDS, call_level, lead_for, scan_speakers
-from .config import (AUDIO_SUFFIXES, MAX_RANDOM_PICKS, STARTER_LATITUDE, STARTER_LONGITUDE,
-                     STARTER_TIMEZONE, load_profile, uses_starter_location, valid_host, zone_of)
+from .config import (
+    AUDIO_SUFFIXES,
+    MAX_RANDOM_PICKS,
+    STARTER_LATITUDE,
+    STARTER_LONGITUDE,
+    STARTER_TIMEZONE,
+    load_profile,
+    uses_starter_location,
+    valid_host,
+    zone_of,
+)
 from .page import PAGE
 from .scheduler import PRAYER_KEYS, Runner, clock_hours, printed_minute, upcoming
 

@@ -598,7 +598,7 @@ def test_the_scan_seconds_the_documents_state_are_the_ones_the_code_waits():
     five before a single HTTPS round trip has started; `find_cast`, which is what a
     playback runs when it looks one name up, gives 4.0 s to its first look and 9.0 s to its
     second. Those two figures are restated six times - HOW-IT-WORKS.md:40 and :824,
-    web.py:1733 and :1781, page.py:1483 and the docstring of a scan test - and the 9 sat
+    web.py:1742 and :1781, page.py:1483 and the docstring of a scan test - and the 9 sat
     inside a conditional expression with nothing near it.
 
     So a reader is told the program is patient in figures, and the patience is a number
@@ -2298,7 +2298,7 @@ def test_the_endpoints_the_documents_name_are_the_ones_the_panel_answers():
     :167 that a Cast device pulls the clip with `GET /api/clip`, :231 that adding a box is
     `POST /api/box/add`, :634-645 that the library is edited through `POST
     /api/library/hold`, `insert` and `delete`; packaging/windows-service/README.md:59 reads
-    a build number out of `/api/state`. web.py:2643 and :2715 hold the two handlers, and
+    a build number out of `/api/state`. web.py:2652 and :2715 hold the two handlers, and
     inside them the route is whichever string `self.path` is compared against.
 
     Nothing in this file had ever read one of those paths out of either side. Drop a route
@@ -2477,7 +2477,7 @@ def _the_names_the_program_answers_to():
 
 def test_a_document_that_names_a_method_names_one_the_program_has():
     """HOW-IT-WORKS.md:626 sent a test press to `Panel.test_play`. The method is real
-    (`web.py:1066`); the class is not - the module spells itself `WebPanel`, at `web.py:562`,
+    (`web.py:1075`); the class is not - the module spells itself `WebPanel`, at `web.py:571`,
     and nothing in this repository has ever been called `Panel`.
 
     That is the shape this is worth catching: the sentence reads as a pointer into the code,
@@ -2980,7 +2980,7 @@ def _the_height_line_and_the_boxes_the_page_offers():
 
 def test_the_height_line_the_readme_calls_a_line_you_write_yourself_has_no_box():
     """`README.md:66` tells the reader that height "goes under `location:` as `elevation_m`,
-    … and the page has no box for it, so it is a line to write yourself", and `web.py:830`
+    … and the page has no box for it, so it is a line to write yourself", and `web.py:839`
     repeats it in the block that answers "what can I change here": "No elevation: the page has
     no box for it, as the README says out loud".
 
@@ -3980,7 +3980,7 @@ def test_what_the_readme_says_the_band_reports_is_what_the_band_reports():
     all of it says out loud whatever is still missing: a location nobody chose, no speakers,
     every speaker switched off, nothing assigned to play, or a folder that refuses writes."
 
-    Measured on 2026-12-13, `notices()` in web.py:685-722 appends exactly those five: the
+    Measured on 2026-12-13, `notices()` in web.py:694-722 appends exactly those five: the
     starter's placeholder location, no outputs configured, every output switched off, nothing
     assigned to play, and a profile folder this machine will not let muezzin write in. Before
     this change the README named only three of them, so a first run whose schedule held no
@@ -4701,8 +4701,8 @@ def test_the_http_version_the_page_document_states_is_the_one_its_handler_speaks
 
     That sentence is a claim about which HTTP the page answers in, and web.py says the same thing
     back at the person whose request is refused: _Status(501, "this page speaks HTTP/1.0 with
-    Content-Length only") at web.py:2556. Neither of them is where the version lives. The version
-    is the class attribute http.server.BaseHTTPRequestHandler.protocol_version, which web.py:2460
+    Content-Length only") at web.py:2565. Neither of them is where the version lives. The version
+    is the class attribute http.server.BaseHTTPRequestHandler.protocol_version, which web.py:2469
     never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4036 sends a real chunked
     POST and asserts the answer is a 501, so it notices the refusal disappearing - and a handler
     that moved to HTTP/1.1 while both sentences still said 1.0 would pass every test in this
@@ -4786,12 +4786,12 @@ def _the_changes_the_read_only_refusal_names():
 
 
 def test_the_changes_the_read_only_help_lists_are_the_ones_the_panel_refuses():
-    """cli.py:902-905 sells `--read-only` as stopping three things: "no saving the profile, no
-    adding recordings, no playing test files". web.py:2744-2745 is where a person meets the flag,
+    """cli.py:909-905 sells `--read-only` as stopping three things: "no saving the profile, no
+    adding recordings, no playing test files". web.py:2753-2745 is where a person meets the flag,
     and it answers the same three: "restart without --read-only to change the profile, add
     recordings or play test files".
 
-    cli.py:894-901 spells out, in a comment, that those two lists are meant to be the same words -
+    cli.py:901-901 spells out, in a comment, that those two lists are meant to be the same words -
     which is exactly the situation where a list goes stale, because the intent is written down and
     nothing checks it. Dropping "test files" from the help text, or shortening the refusal to
     "change the profile", left both sides passing: test_docker.py:1333 only asserts that
@@ -5049,7 +5049,7 @@ def _the_moments_the_manual_says_times_prints():
 
 
 def _the_moments_the_times_table_prints():
-    """cli.py:210-234 prints the table with a header row built from its own column list.
+    """cli.py:217-234 prints the table with a header row built from its own column list.
 
     Returns the column names in the header, in order."""
 
@@ -5288,7 +5288,7 @@ def _the_device_tables_the_manual_prints():
 
 
 def _the_device_tables_the_command_prints():
-    """cli.py:563-585 prints those two tables: the speaker header names its columns from
+    """cli.py:570-585 prints those two tables: the speaker header names its columns from
     `{'speaker / group':<28} {'model':<26} {'group':<6}`, and the box header from
     `{'box':<28} {'protocol':<16} {'player':<10}`, each followed by a plain `address`. The box
     rows print `b["kind"]` under protocol, and backends.py:1773-1782 stamps that kind on every
@@ -5321,7 +5321,7 @@ def test_the_device_tables_the_manual_prints_are_the_ones_the_command_prints():
     daemon stamps on a box it found over mDNS, and the word a reader would grep for in a bug
     report.
 
-    Nothing compared them. The printed headers come from cli.py:564 and :582, which build each
+    Nothing compared them. The printed headers come from cli.py:571 and :582, which build each
     column out of a literal label; the protocol value comes from backends.py:1776. Rename a
     column, or call a box something else, and the manual keeps showing a table nobody can
     reproduce - the same class of stale as the wire-protocol block, where a renamed route left
@@ -5406,7 +5406,7 @@ def _the_group_column_the_manual_prints():
 
 
 def _the_group_column_the_command_prints():
-    """cli.py:564-579 prints that column as `{'yes' if d['group'] else '-':<6}`, and under a row
+    """cli.py:571-579 prints that column as `{'yes' if d['group'] else '-':<6}`, and under a row
     that took the first spelling it prints a members line indented by `" " * 34`, whose text comes
     from one of three notes: `members: ` followed by the names, `members: unknown, ...`, or
     `members: nobody claimed it`. A row taking the other spelling prints nothing under it.
@@ -5429,7 +5429,7 @@ def test_the_group_column_the_manual_prints_is_the_one_the_command_prints():
     """docs/HOW-IT-WORKS.md:770-778 is the part of the `muezzin devices` screenshot that tells a
     reader how to read it: a group says `yes` under `group` and lists its speakers on an indented
     line below, a speaker says `-` and has no such line. Both spellings and the indentation come
-    out of cli.py:566 and :579, which pick the word from a conditional and pad the members line by
+    out of cli.py:573 and :579, which pick the word from a conditional and pad the members line by
     hand.
 
     Nothing held them together. Change `yes` to `Y`, or move the members line to a different
@@ -5551,8 +5551,8 @@ def test_the_ports_the_readme_names_are_the_ones_the_program_takes():
     names one spelling per command: `--web 8080` on the daemon, `--port 8080` on the bare
     `web` command, and the media port as the profile field `http_port: 8010`.
 
-    Those four names live in three places. The flags are declared in cli.py:961 and
-    cli.py:969, where the page's port is a flag on two different subcommands under two
+    Those four names live in three places. The flags are declared in cli.py:968 and
+    cli.py:976, where the page's port is a flag on two different subcommands under two
     different spellings, and the field is a dataclass default in config.py. Nothing
     compared them: the suite runs `daemon --web 9000` and `web --port` because those are
     convenient argv, and the compose guard reads `--web` out of example blocks it parses
@@ -7807,7 +7807,7 @@ def _the_test_names_the_suite_answers_to():
     a test file, and every function defined in the package.
 
     The package is in here because the documents write a method name the same way they write a
-    test name: docs/UAT-CHECKLIST.md:127 says "`test_play` (`web.py:595`) takes `self.testing`
+    test name: docs/UAT-CHECKLIST.md:127 says "`test_play` (`web.py:604`) takes `self.testing`
     with `acquire(blocking=False)`", and that is `WebPanel.test_play`, a handler, cited between
     backticks exactly as a test would be. A citation has to resolve to something real, not
     specifically to a test."""

@@ -11,8 +11,17 @@ import datetime as dt
 
 import pytest
 
-from muezzin.hijri import (LEAP_POSITIONS, MONTHS, MONTHS_AR, OBSERVANCES,
-                           from_hijri, is_leap, month_days, to_hijri, year_days)
+from muezzin.hijri import (
+    LEAP_POSITIONS,
+    MONTHS,
+    MONTHS_AR,
+    OBSERVANCES,
+    from_hijri,
+    is_leap,
+    month_days,
+    to_hijri,
+    year_days,
+)
 
 # Hijri dates api.aladhan.com publishes for these Gregorian dates (its arithmetic
 # Kuwaiti calendar), fetched on 2026-11-10. (year, month, day).
