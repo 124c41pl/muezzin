@@ -7647,3 +7647,73 @@ def test_the_hijri_offset_guard_follows_the_bound_being_widened():
     assert agrees((-4, 4), {name: (-4, 4) for name in today}), (
         "both sides moved together and this has to read as fine")
     assert agrees((-3, 3), {}), "a missing keeper is the other test's business"
+
+
+PRESET_DOCS = ["README.md", "SECURITY.md", "config/README.md", "docs/HOW-IT-WORKS.md",
+               "docs/UAT-CHECKLIST.md", "docs/RELEASE.md"]
+
+
+def _the_preset_counts_the_repo_states():
+    """Every place the repo states how many calculation presets there are, as {(file, line): N}.
+
+    The number is written into prose in more than one document, and each copy is a sentence a
+    reader copies a preset name out of, so they are harvested rather than listed: `the 18 presets
+    below are starting points`, `muezzin methods lists the 18 presets inside it`."""
+
+    states = {}
+    for rel in PRESET_DOCS:
+        path = REPO / rel
+        if not path.is_file():
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for found in re.finditer(r"\b(\d+)\s+presets?\b", line):
+                states[(rel, number)] = int(found.group(1))
+    return states
+
+
+def test_the_preset_counts_the_repo_states_are_the_presets_the_package_ships():
+    """`calc.PRESETS` is the whole menu: `muezzin methods` prints it, the Method dropdown is
+    built from it, and the README table copies it. One of those copies - "The 18 presets below
+    are starting points" - is pinned to the package by the table guard, which compares every row
+    and both angles in each one.
+
+    The count was written three times. docs/HOW-IT-WORKS.md:1208 reports what a Docker image was
+    checked by: "`muezzin methods` lists the 18 presets inside it". docs/UAT-CHECKLIST.md row A5
+    records what the page was seen to do: "the card offers 18 presets (dubai, egyptian, france,
+    ...)". Both are the report of a pass, and the number in each belongs to the package rather
+    than to the run; adding a preset - the plausible edit is a new national calculation - leaves
+    the table guard red, and leaves these sentences claiming a count no build produces, in the two
+    documents a packager reads to decide what to re-run.
+
+    So every stated count is harvested and compared with the shipped collection. Not the other
+    direction: the package holding presets nobody wrote a sentence about is normal."""
+
+    from muezzin import calc
+
+    states = _the_preset_counts_the_repo_states()
+    assert len(states) >= 2, (
+        f"only {states} states a preset count anywhere, so this guard is reading one document "
+        "and calling it a pairing")
+
+    shipped = len(calc.PRESETS)
+    wrong = {where: said for where, said in states.items() if said != shipped}
+    assert not wrong, (
+        f"the package ships {shipped} presets and {wrong} state a different count: the sentence "
+        "and the menu it counts have come apart")
+
+
+def test_the_preset_count_guard_follows_a_preset_being_added():
+    """A preset added to the package only, and the same addition written into the document too.
+    Built from pieces so this file cannot state a count of its own."""
+
+    def agrees(stated, shipped):
+        return [where for where, said in stated.items() if said != shipped]
+
+    readme, manual = "READ" + "ME.md", "HOW-IT-WORKS" + ".md"
+    today = {(readme, 124): 18, (manual, 1208): 18}
+    assert not agrees(today, 18), "today's counts were refused"
+    assert agrees(today, 19), (
+        "a preset was added to the package and both documents still said eighteen")
+    moved = {(readme, 124): 19, (manual, 1208): 19}
+    assert not agrees(moved, 19), (
+        "both sentences moved with the package and this has to read as fine")
