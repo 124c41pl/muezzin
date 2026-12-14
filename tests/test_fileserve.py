@@ -8,6 +8,10 @@ both, tested here without either server in the way.
 """
 from __future__ import annotations
 
+import logging
+import os
+from pathlib import Path
+
 import pytest
 
 from muezzin import fileserve
@@ -144,3 +148,39 @@ def test_the_pieces_are_small_and_still_every_byte(tmp_path, monkeypatch):
     client = _Client()
     assert fileserve.deliver(client, path, "audio/mpeg", fileserve.plan("bytes=3-11", 50)) == 9
     assert bytes(client.body) == b"345678901"
+
+
+def test_a_file_shortened_under_a_transfer_sends_what_exists_and_says_so(tmp_path, monkeypatch,
+                                                                         caplog):
+    """The length a speaker is promised at the top of a response is measured before the first
+    byte is read, and the recording can be replaced or trimmed by a reload while the transfer
+    is in flight. The headers have gone already, so the only honest move left is to send what
+    there is, stop, and write down the shortfall: raising here would drop the connection partway
+    through an adhan with nothing in the log to explain the silence."""
+    monkeypatch.setattr(fileserve, "CHUNK", 4)
+    path = tmp_path / "adhan.mp3"
+    path.write_bytes(b"012345678")
+
+    # The length was measured a moment before the transfer, and the recording was
+    # replaced by a shorter one in between - which is what a reload does to a file
+    # whose request is already on its way out.
+    real = os.path.getsize
+
+    def measured_but_gone(target):
+        return 20 if Path(target) == path else real(target)
+
+    monkeypatch.setattr(os.path, "getsize", measured_but_gone)
+    client = _Client()
+    with caplog.at_level(logging.WARNING):
+        sent = fileserve.deliver(client, path, "audio/mpeg", None)
+
+    assert bytes(client.body) == b"012345678", (
+        "the transfer kept going past the end of the file instead of stopping at it")
+    assert sent == 9, f"the caller was told {sent} bytes went out, not 9"
+    assert client.status == 200
+    assert client.sent["Content-Length"] == "20", (
+        "the header had already promised the original length; the test is about what happens "
+        "after that promise, so it has to stay the original")
+    assert "shrank" in caplog.text, caplog.text
+    assert "wanted 20 bytes from 0 and found 9" in caplog.text, (
+        "the log did not say how much was missing, which is the whole point of the line")

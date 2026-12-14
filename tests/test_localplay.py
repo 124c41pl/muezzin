@@ -10,6 +10,7 @@ the same behaviour out of whichever machine it landed on.
 from __future__ import annotations
 
 import base64
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -192,3 +193,42 @@ def test_the_file_is_closed_even_when_playback_fails(tmp_path, monkeypatch):
     with pytest.raises(localplay.LocalPlaybackError):
         localplay.play_file(tmp_path / "fajr.mp3")
     assert winmm.sent == ["open", "play", "close"]
+
+
+def test_a_local_player_that_refused_the_ask_to_stop_is_still_told_it_was_asked(
+        tmp_path, monkeypatch, caplog):
+    """`muezzin stop`, and the page's stop button, end with a count of how many players were
+    silenced. A player that exited on its own in the moment between the file finishing and the
+    ask complains when it is told to stop, and that complaint is not the daemon's problem: the
+    house is already quiet. So it is logged at information level and left out of the count -
+    while still being marked as asked, because the thread that was watching that player reads
+    the mark to decide whether an exit was one it caused (which is nothing to report) or one
+    that came from nowhere (which is a failed adhan). Mark only the successes and every
+    self-exited player becomes a playback error in the log."""
+
+    class Calm:
+        def __init__(self):
+            self.asked = False
+            self.asks = 0
+
+        def stop_with(self):
+            self.asks += 1
+
+    class Grumpy:
+        def __init__(self):
+            self.asked = False
+
+        def stop_with(self):
+            raise OSError("the player closed the door")
+
+    calm, grumpy = Calm(), Grumpy()
+    monkeypatch.setattr(localplay, "_playing", [calm, grumpy])
+    with caplog.at_level(logging.INFO):
+        assert localplay.stop_all() == 1, (
+            "a player that had already gone was counted as one this call silenced")
+    assert calm.asks == 1
+    assert calm.asked and grumpy.asked, (
+        "the player that refused was not marked as asked, so the thread watching it will read "
+        "its exit as one that came from nowhere")
+    assert "the player closed the door" in caplog.text, (
+        "the complaint was dropped without a word, which is how a silent house stays a mystery")
