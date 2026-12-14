@@ -1081,3 +1081,57 @@ def test_the_table_and_the_appointment_line_cannot_name_two_minutes_for_one_call
     assert swept > 20, f"the sweep stopped covering days: {swept} rows"
     assert half_past > 4, f"the sweep stopped reaching the half-minute cases: {half_past}"
 
+
+def test_an_event_whose_only_speaker_was_switched_off_says_who_it_skipped(tmp_path, caplog):
+    """Switching a speaker off from the panel is a thing people do before bed, and an event
+    that used to reach it now reaches nothing. The schedule still runs, the log is the only
+    trace left, and "the daemon is quiet" looks the same as "the daemon worked"."""
+
+    profile, out = profile_for(tmp_path)
+    runner = Runner(profile)
+    try:
+        runner.set_enabled("outbox", False)
+        with caplog.at_level(logging.WARNING):
+            runner.fire(events_for_date(profile, TUESDAY)[0])
+        assert not list(out.glob("*")), (
+            "an output that is off still received the adhan; the guard below is about a fire "
+            "that should reach nothing")
+        assert "no enabled output matched" in caplog.text, caplog.text
+        assert "fajr-adhan" in caplog.text, (
+            "the log did not name the event that reached nothing")
+        assert "(all)" in caplog.text, (
+            "an event with no `targets:` line has to be reported as aimed at everything, or a "
+            "quiet morning leaves no clue about which output was missing")
+    finally:
+        runner.shutdown()
+
+
+def test_an_output_named_as_a_target_with_no_player_behind_it_does_not_silence_the_rest(
+        tmp_path, caplog):
+    """The profile can name an output that this daemon has no player for - switched off in
+    the file, or left out of the set the daemon built. The house still has to hear the adhan
+    from the speakers that do have a player, and the log has to say which name stayed quiet
+    instead of the fire dying on a lookup."""
+
+    text = BASE.replace(
+        '  - name: outbox\n    kind: file\n    host: "{out}"',
+        '  - name: outbox\n    kind: file\n    host: "{out}"\n'
+        '  - name: porch\n    kind: file\n    host: "{out}/porch"',
+    ).replace("media: [fajr.mp3]", "media: [fajr.mp3]\n    targets: [porch, outbox]")
+    profile, out = profile_for(tmp_path, text)
+    porch = out / "porch"
+    assert {o.name for o in profile.outputs} == {"outbox", "porch"}, (
+        "this profile stopped having the two outputs the test needs")
+    runner = Runner(profile)
+    try:
+        del runner.backends["outbox"]
+        with caplog.at_level(logging.WARNING):
+            runner.fire(events_for_date(profile, TUESDAY)[0])
+        assert (porch / "fajr.mp3").exists(), (
+            "one output with no player behind it took the whole event down with it")
+        assert not (out / "fajr.mp3").exists(), "the nameless output played anyway"
+        assert "outbox" in caplog.text, caplog.text
+        assert "no player" in caplog.text, (
+            "the log did not say that the missing player is why this one stayed quiet")
+    finally:
+        runner.shutdown()
