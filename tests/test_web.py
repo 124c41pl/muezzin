@@ -5014,7 +5014,7 @@ def test_the_palette_is_the_only_place_the_page_writes_a_colour_down(panel):
             "which of its numbers the alpha rules repeat by hand"
 
 
-def test_the_page_only_asks_for_paths_the_panel_answers():
+def test_the_page_only_asks_for_paths_the_panel_answers(panel_routes_by_verb):
     """The page and the panel are two files that speak to each other, and the suite presses
     them from opposite ends: the tests call `POST /api/...` at a live panel, and other tests
     look at the page's markup. Nothing read the page's own requests back against the paths the
@@ -5024,13 +5024,10 @@ def test_the_page_only_asks_for_paths_the_panel_answers():
     the 404 sentence `no such path: /api/...`, with the control that used to work doing nothing
     at all. Renaming it in the page alone is the mirror image: the page asks for a path the
     panel never heard of."""
-    import inspect
-
     from muezzin.page import PAGE
 
-    source = inspect.getsource(webmod)
-    served = set(re.findall(r'self\.path == "(/api/[a-z_/]+)"', source))
-    served |= set(re.findall(r'self\.path\.startswith\("(/api/[a-z_/]+)"', source))
+    reads, writes = panel_routes_by_verb
+    served = reads | writes
     assert served, "the panel no longer routes by comparing self.path, so this guard is blind"
 
     asked = {"/" + path for path in re.findall(r"/(api/[a-z_/]+)", PAGE)}
@@ -5878,7 +5875,7 @@ def test_every_profile_word_the_panel_writes_is_one_the_profile_loader_reads():
         "that word back, so the save says it worked and the profile says nothing")
 
 
-def test_the_page_asks_every_path_with_the_verb_the_panel_answers_it():
+def test_the_page_asks_every_path_with_the_verb_the_panel_answers_it(panel_routes_by_verb):
     """Paths were paired; the verb they are asked with was not. The panel keeps its reads and
     its writes in two branches, and a path the page asks with the other verb falls through to
     the tail of the branch it landed in, which answers `no such path: /api/reload` - a 404 for a
@@ -5892,21 +5889,9 @@ def test_the_page_asks_every_path_with_the_verb_the_panel_answers_it():
     are routed through a helper rather than asked in place - one helper that always carries a
     body, and an audio element whose source the browser fetches for itself - and those are read
     here too, so no press on the page escapes the pairing."""
-    import inspect
-
     from muezzin.page import PAGE
 
-    source = inspect.getsource(webmod)
-    getter = source[source.index("def do_GET"):source.index("def do_POST")]
-    poster = source[source.index("def do_POST"):]
-
-    def arms(text):
-        found = set(re.findall(r'self\.path == "(/api/[a-z_/]+)"', text))
-        found |= set(re.findall(r'self\.path\.startswith\("(/api/[a-z_/]+)"', text))
-        return found
-
-    reads, writes = arms(getter), arms(poster)
-    assert reads and writes, "the panel no longer splits its routes by verb, so this is blind"
+    reads, writes = panel_routes_by_verb
 
     asked: dict[str, str] = {}
     for found in re.finditer(r"\bapi\(\s*'(/api/[a-z_/]+)[^']*'(\s*,)?", PAGE):

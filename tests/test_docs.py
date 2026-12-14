@@ -7496,7 +7496,8 @@ def test_the_borrower_order_guard_follows_the_book_being_resequenced():
         "the sentence and the book moved to last-writer-notes together, which reads as fine"
 
 
-def test_every_route_the_documents_call_by_verb_is_one_the_panel_answers_that_way():
+def test_every_route_the_documents_call_by_verb_is_one_the_panel_answers_that_way(
+        panel_routes_by_verb):
     """The manual and the acceptance checklist describe presses a person can make by hand, and
     they name them the way a terminal would say them: `POST /api/audio`, `GET /api/clip?name=`.
     The panel keeps its reads and its writes in two separate branches, so a route can move
@@ -7509,17 +7510,7 @@ def test_every_route_the_documents_call_by_verb_is_one_the_panel_answers_that_wa
     the route arms of the panel's two branches. The floor prices the eleven pairs written today
     so a harvest that stops finding them cannot leave the pairing vacuously true."""
 
-    source = (REPO / "src/muezzin/web.py").read_text(encoding="utf-8")
-    getter = source[source.index("def do_GET"):source.index("def do_POST")]
-    poster = source[source.index("def do_POST"):]
-
-    def arms(text):
-        found = set(re.findall(r'self\.path == "(/api/[a-z_/]+)"', text))
-        found |= set(re.findall(r'self\.path\.startswith\("(/api/[a-z_/]+)"', text))
-        return found
-
-    reads, writes = arms(getter), arms(poster)
-    assert reads and writes, "the panel no longer splits its routes by verb, so this reads blind"
+    reads, writes = panel_routes_by_verb
 
     promised: set = set()
     papers = sorted((REPO / "docs").glob("*.md")) + sorted(REPO.glob("*.md"))
