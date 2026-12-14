@@ -3906,3 +3906,85 @@ def test_the_version_line_guard_follows_the_words_being_reworded():
     together = ("muezzin version ", "muezzin version ", "muezzin version 0.2.0")
     assert not verdict(*together), \
         "the words reworded in the build script and in the program together has to pass"
+
+
+def _the_payload_names_the_build_script_stages():
+    """The names build.ps1 copies into its stage folder, as {line: name}.
+
+    Stage is a build leftover with no schema: the script decides the names, and the only prose
+    about it is the comment at the top of the stage block in build.ps1, which says the wrapper
+    keeps its own name there and the setup program renames it later."""
+
+    build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+    staged = {}
+    for number, line in enumerate(build.splitlines(), 1):
+        for hit in re.finditer(r'\(Join-Path \$stage "([^"]+)"\)', line):
+            staged[number] = hit.group(1)
+    return staged
+
+
+def _the_payload_names_the_setup_program_reaches_for():
+    """The names the `.iss` reads out of the stage folder with `{#StageDir}`, as {line: name}.
+
+    The other `[Files]` rows read the licence and the documents straight from the repository,
+    and the guard ignores those: only the stage is built rather than shipped."""
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    asked = {}
+    for number, line in enumerate(setup.splitlines(), 1):
+        for hit in re.finditer(r'Source: "\{#StageDir\}\\([^"]+)"', line):
+            asked[number] = hit.group(1)
+    return asked
+
+
+def test_the_payload_the_build_stages_is_the_payload_the_setup_program_installs():
+    """`build.ps1` fills its stage folder with three files and then hands the folder to Inno's
+    compiler; `muezzin-setup.iss` reaches into it by name under `[Files]`. Those two name lists
+    are the whole interface between the two files, and nothing compared them.
+
+    Rename one side and the build stays green until someone actually runs it: `iscc` fails on a
+    missing `Source:` with a message about the `.iss`, so the failure names the wrong file, and
+    the other direction - a payload quietly dropped from `[Files]` - produces an installer that
+    compiles, ships, and starts a service whose wrapper is not in the program folder.
+
+    So the two lists have to be the same set: everything the build stages is installed, and
+    everything the installer installs is staged."""
+
+    staged = set(_the_payload_names_the_build_script_stages().values())
+    asked = set(_the_payload_names_the_setup_program_reaches_for().values())
+    assert len(staged) >= 3, (
+        f"the build script came out staging {sorted(staged)}: this test stopped reading it")
+    assert len(asked) >= 3, (
+        f"the setup program came out reaching for {sorted(asked)}: this test stopped reading it")
+
+    uninstalled = sorted(staged - asked)
+    assert not uninstalled, (
+        f"the build stages {uninstalled}, which the setup program never installs: the payload "
+        "folder holds a file no installer ever ships")
+    missing = sorted(asked - staged)
+    assert not missing, (
+        f"the setup program installs {missing}, which the build never stages: iscc would fail on "
+        "a missing Source, naming the .iss rather than the script that stopped putting it there")
+
+
+def test_the_stage_payload_guard_follows_a_payload_being_renamed():
+    """The pairing is not a ban on the three names. A payload renamed in the build script and in
+    the setup program together reads as one thing; renamed on one side only does not. Built from
+    pieces so neither file can hold this test's own name."""
+
+    def disagrees(staged, asked):
+        return sorted(staged - asked) + sorted(asked - staged)
+
+    today_staged = set(_the_payload_names_the_build_script_stages().values())
+    today_asked = set(_the_payload_names_the_setup_program_reaches_for().values())
+    assert not disagrees(today_staged, today_asked), (
+        f"today's stage and today's installer already disagree: {disagrees(today_staged, today_asked)}")
+
+    wrapper = "WinSW" + "-x64.exe"
+    moved = (today_staged - {wrapper}) | {"winsw" + "-x64.exe"}
+    assert disagrees(moved, today_asked), (
+        "the wrapper was renamed in the build script alone and the setup program still reaches "
+        "for the old name")
+    carried = (today_asked - {wrapper}) | {"winsw" + "-x64.exe"}
+    assert not disagrees(moved, carried), (
+        "the same name was written into both files and this has to read as fine")
