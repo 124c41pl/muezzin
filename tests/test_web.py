@@ -7511,4 +7511,58 @@ def test_the_zoom_guard_follows_a_ceiling_the_daemon_lowered():
     assert drift(0 - 2, deepest, today), "a zoom below zero slipped past the guard"
 
 
+def _the_ids_the_page_draws_rules_for_and_the_ones_it_builds():
+    """The ids the page's stylesheet hangs rules on, and the ids the page actually builds.
+
+    In the sheet, `#` also opens a colour, so tokens that are only hex digits are dropped; the
+    page's palette is written as six of them."""
+    from muezzin import page as page_mod
+
+    style = re.search(r"<style>(.*?)</style>", page_mod.PAGE, re.DOTALL)
+    assert style, "the page no longer keeps its rules in one style block this can read"
+    sheet = re.sub(r"/\*.*?\*/", "", style.group(1), flags=re.DOTALL)
+    drawn = {token for token in re.findall(r"#([A-Za-z][\w-]*)", sheet)
+             if not re.fullmatch(r"[0-9a-fA-F]{3,8}", token)}
+    built = set(re.findall(r"""id=["']([A-Za-z][\w-]*)["']""", page_mod.PAGE))
+    return drawn, built
+
+
+def test_every_id_the_page_draws_a_rule_for_is_one_the_page_builds():
+    """The stylesheet hangs a few rules on an id - `#next`, `#outputstbl`, `#upday` - because
+    those are the parts of the page whose size or position is fixed by the layout rather than by
+    a class the row markup carries. The page builds those ids inside the strings it writes.
+
+    Renaming one on the markup side is invisible both ways: the element still exists and still
+    works, and the rule that sized it simply stops matching anything, so the card shifts or the
+    table loses the column widths it was given. A rule for an id the page stopped building is the
+    same drift from the other side, and there is no browser in the test run to notice either."""
+    drawn, built = _the_ids_the_page_draws_rules_for_and_the_ones_it_builds()
+    assert len(drawn) >= 10, (
+        f"the stylesheet hangs rules on {len(drawn)} id(s), so this guard is pairing almost "
+        "nothing")
+    assert len(built) >= 25, (
+        f"the page builds {len(built)} id(s), so this guard is pairing almost nothing")
+    inert = sorted(drawn - built)
+    assert not inert, (
+        f"the page draws a rule for #{' and #'.join(inert)} and builds no such id, so that rule "
+        "matches nothing")
+
+
+def test_the_id_rule_guard_follows_an_id_the_page_renamed():
+    """The self-proof: today's rules all land, a rule left behind by a renamed id is caught, and
+    the rule renamed along with the id reads as fine."""
+    drawn, built = _the_ids_the_page_draws_rules_for_and_the_ones_it_builds()
+
+    def drift(sheet, ids):
+        return sorted(set(sheet) - set(ids))
+
+    assert not drift(drawn, built), f"today's rules were refused: {drift(drawn, built)}"
+    assert drift(drawn | {"hi" + "ddyn"}, built) == ["hiddyn"], (
+        "a rule for an id the page never builds slipped past the guard")
+    assert not drift(drawn | {"hi" + "ddyn"}, built | {"hi" + "ddyn"}), (
+        "a rule drawn under the name the page builds is not drift")
+    assert not drift(drawn - {"hi" + "ddyn"}, built), (
+        "an id built with no rule of its own is not drift")
+
+
 
