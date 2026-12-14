@@ -1446,3 +1446,87 @@ def test_devices_says_what_to_check_when_the_scan_comes_back_empty(monkeypatch, 
     for hint in ("same LAN", "mDNS", "client-isolated"):
         assert hint in printed, (
             f"the empty answer dropped the thing to check: {hint}")
+
+
+class _ABoxThatStops:
+    """A stand-in for the box server that answers at once, so the command's own words can be
+    read without a network, a player, or a thread. It records whether it was shut down, which
+    is the part that is easy to lose: the banner promises Ctrl-C works, and a box left holding
+    its port after the console has gone is a machine that has to be rebooted."""
+
+    def __init__(self, name, port, player=None, allow_hosts=()):
+        self.name, self.port, self.allow_hosts = name, port, allow_hosts
+        self.player_name = "none"
+        self.stopped = False
+
+    def run_forever(self):
+        raise KeyboardInterrupt
+
+    def shutdown(self):
+        self.stopped = True
+
+
+def _make_the_box_answer(cli_module, monkeypatch, player_name="none"):
+    made = {}
+
+    class _StandingIn(_ABoxThatStops):
+        def __init__(self, name, port, player=None, allow_hosts=()):
+            super().__init__(name, port, player, allow_hosts)
+            self.player_name = player_name
+            made["box"] = self
+
+    monkeypatch.setattr("muezzin.box.Box", _StandingIn)
+    return made
+
+
+def test_the_box_command_says_what_it_is_playing_on_and_what_it_will_not_do(
+        monkeypatch, capsys):
+    """`muezzin box` runs on a machine nobody is sitting in front of, usually over SSH, and the
+    first thing a person does is read its opening lines and decide whether this is the box they
+    meant and whether it can hear the media server. Three things are promised there: which box
+    on which port with which player; that no player was found and what to pass; and that a box
+    without `--allow-host` will not fetch URLs. Drop the second and the machine plays silence
+    with no hint that `--player` exists; drop the third and the daemon hands out URLs that the
+    box quietly ignores, which reads as a broken speaker."""
+
+    _make_the_box_answer(cli, monkeypatch)
+    assert cli.cmd_box("attic-pi", 8090, None) == 0
+    said = capsys.readouterr()
+    assert "muezzin box 'attic-pi' on port 8090" in said.out, said.out
+    assert "player: none" in said.out, said.out
+    assert "Ctrl-C" in said.out, said.out
+    assert "no player found on this machine" in said.err, said.err
+    assert "--player" in said.err, f"the warning never mentioned the flag that fixes it: {said.err}"
+    assert "this box will not fetch URLs" in said.err, said.err
+    assert "--allow-host" in said.err, said.err
+
+
+def test_the_box_command_says_quietly_when_a_player_and_a_host_are_both_there(
+        monkeypatch, capsys):
+    """The same door the other way: with a player found and an address allowed, the two warnings
+    have to stop. A box that prints "no player found" on a machine that has one sends somebody
+    installing it down a path that does not apply, and the note about fetching URLs beside a box
+    that was told to fetch them is the sentence that made the row in the ledger a lie."""
+
+    made = _make_the_box_answer(cli, monkeypatch, player_name="mpv")
+    assert cli.cmd_box("attic-pi", 8090, None, ("192.168.0.5",)) == 0
+    said = capsys.readouterr()
+    assert "player: mpv" in said.out, said.out
+    assert said.err == "", f"the box warned about something it was given: {said.err!r}"
+    assert made["box"].allow_hosts == ("192.168.0.5",), "the ask never reached the box"
+    assert made["box"].stopped, "the box was left holding its port after the command returned"
+
+
+def test_the_box_command_shuts_the_box_down_when_the_person_presses_ctrl_c(
+        monkeypatch, capsys):
+    """The banner says Ctrl-C to stop, and that is a promise about the port: a box process that
+    exits without shutting down can leave the port held and the machine needing a reboot before
+    the next try. The command answers the interrupt with a word and exit 0, and shuts the box
+    down on the way out."""
+
+    made = _make_the_box_answer(cli, monkeypatch, player_name="mpv")
+    assert cli.cmd_box("attic-pi", 8090, None, ("192.168.0.5",)) == 0
+    said = capsys.readouterr()
+    assert "stopping" in said.out, "the command said nothing when the interrupt arrived"
+    assert made["box"].stopped, "Ctrl-C left the box holding its port"
+    assert "muezzin box" in said.out, "the banner never arrived before the box stopped"
