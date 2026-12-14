@@ -8393,3 +8393,68 @@ def test_the_two_formatters_agree_only_because_the_guard_reads_both():
         "guard read it as fine")
     assert not agrees("23:28", "23:29"), (
         "the two named different minutes for one instant and the guard read it as fine")
+
+
+_A_YAML_FENCE = re.compile(r"(?m)^```yaml[^\n]*\n(.*?)^```", re.DOTALL)
+
+
+def _the_yaml_fences_on_the_pages():
+    """Every block a page marks as yaml, with the page that shows it.
+
+    Returns (page, block) pairs, each page read once, in page order."""
+
+    pages = {REPO / name for name in DOCS if name.endswith(".md")}
+    pages.update((REPO / "docs").glob("*.md"))
+    return [(page, block)
+            for page in sorted(pages)
+            for block in _A_YAML_FENCE.findall(page.read_text(encoding="utf-8"))]
+
+
+def test_what_a_page_marks_yaml_is_yaml():
+    """A fenced block labelled yaml is a thing a person copies into their profile, and the
+    loader reads that file with the same parser used here. A block that does not parse -
+    an indent moved while rewording the sentence around it, a colon dropped in a rename -
+    is a snippet that refuses to load the moment it is tried, which is the one thing a
+    labelled block promises it will not do.
+
+    Nothing here freezes what the block says: only that the words inside it are yaml, and
+    yaml of a shape a profile is written in rather than a paragraph the fence happened to
+    swallow."""
+
+    import yaml
+
+    fences = _the_yaml_fences_on_the_pages()
+    assert len(fences) >= 12, (
+        f"only {len(fences)} blocks on the pages are marked yaml, so this check stopped "
+        f"reading the pages it is meant to read")
+    for page, block in fences:
+        try:
+            parsed = yaml.safe_load(block)
+        except yaml.YAMLError as exc:
+            raise AssertionError(
+                f"{page.relative_to(REPO)} shows a block marked yaml that does not parse: "
+                f"{exc}") from exc
+        assert isinstance(parsed, (dict, list)), (
+            f"{page.relative_to(REPO)} shows a block marked yaml that reads as a plain "
+            f"{type(parsed).__name__}, which is a profile shape no loader is handed")
+
+
+def test_the_yaml_fence_guard_notices_one_bad_indent():
+    """The check above reads the pages rather than remembering them, and a page that
+    cannot be pasted has to be what it refuses."""
+
+    import yaml
+
+    def reads(block):
+        try:
+            return isinstance(yaml.safe_load(block), (dict, list))
+        except yaml.YAMLError:
+            return False
+
+    assert reads("method:\n  preset: qom\n"), "a block that loads was refused"
+    assert reads("- name: dhuhr-friday\n  at: dhuhr\n"), "a block of a list shape was refused"
+    assert not reads("method:\n  preset: qom\n   isha_angle: 13.5\n"), (
+        "a block whose indent moved under the key above it read as fine")
+    assert not reads("method:\n  preset: qom: 15\n"), (
+        "a rename that left a stray colon read as fine")
+
