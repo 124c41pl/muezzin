@@ -735,7 +735,7 @@ def test_the_image_the_documents_name_is_the_one_the_workflow_publishes():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "image.yml").read_text(
         encoding="utf-8"))
     remote = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT,
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, check=False)
     assert remote.returncode == 0, "this clone has no origin, so nothing can say where it is"
     published = _the_address_the_build_pushes(workflow, remote.stdout)
     assert published.count("/") == 2 and published.startswith("ghcr.io/"), (
@@ -1212,13 +1212,13 @@ def test_the_commented_compose_shape_names_arguments_the_program_takes():
     flags = [token for token in argv if token.startswith("--")]
     assert flags, "the commented shape has no flag to pair, so this check is vacuous"
 
-    listing = subprocess.run([sys.executable, "-m", "muezzin", "--help"],
-                             capture_output=True, text=True, cwd=ROOT).stdout
+    listing = subprocess.run([sys.executable, "-m", "muezzin", "--help"], capture_output=True,
+                             text=True, cwd=ROOT, check=False).stdout
     assert sub in listing, (
         f"`muezzin {sub}` is not a subcommand the program lists, so the commented shape "
         "starts a container that exits at once")
     help_text = subprocess.run([sys.executable, "-m", "muezzin", sub, "--help"],
-                               capture_output=True, text=True, cwd=ROOT).stdout
+                               capture_output=True, text=True, cwd=ROOT, check=False).stdout
     unknown = [flag for flag in flags if not _a_flag_the_program_lists(flag, help_text)]
     assert not unknown, (
         f"the commented compose shape passes {unknown} to `muezzin {sub}`, which does not "
@@ -1309,7 +1309,7 @@ def _the_help_the_program_gives(*args):
     """What `python -m muezzin <args> --help` prints, straight from this checkout."""
 
     listing = subprocess.run([sys.executable, "-m", "muezzin", *args, "--help"],
-                             capture_output=True, text=True, cwd=ROOT)
+                             capture_output=True, text=True, cwd=ROOT, check=False)
     assert listing.returncode == 0, (
         f"`muezzin {' '.join(args)} --help` failed, so nothing downstream can be checked")
     return listing.stdout
