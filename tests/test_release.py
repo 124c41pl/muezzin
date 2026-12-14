@@ -4190,3 +4190,82 @@ def test_the_dependency_guard_follows_an_import_being_added():
         "and this has to read as wrong")
     assert not disagrees(imported, provided | {fresh}, collected | {fresh}), (
         "the package is collected by the build in the same edit, which has to read as fine")
+
+
+def _the_payload_the_build_leaves_for_the_scaffolding():
+    """What step 3 of build.ps1 puts in the scaffolding folder, as {name: [lines]}.
+
+    Only the copies that name a destination - `Copy-Item $exe (Join-Path $out "muezzin.exe")` -
+    count as payload. The line that carries install.ps1 and uninstall.ps1 along hands them over
+    under their own names, and nobody reads them back out."""
+
+    build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+    staged = {}
+    for number, line in enumerate(build.splitlines(), 1):
+        for hit in re.finditer(r'\(Join-Path \$out "([^"]+)"\)', line):
+            staged.setdefault(hit.group(1), []).append(number)
+    return staged
+
+
+def _the_payload_the_scaffolding_script_copies():
+    """What install.ps1 reaches for in the folder it is standing in, as {name: [lines]}."""
+
+    install = (PACKAGING / "install.ps1").read_text(encoding="utf-8")
+    asked = {}
+    for number, line in enumerate(install.splitlines(), 1):
+        for hit in re.finditer(r'\(Join-Path \$here "([^"]+)"\)', line):
+            asked.setdefault(hit.group(1), []).append(number)
+    return asked
+
+
+def test_the_payload_the_build_leaves_is_the_payload_the_scaffolding_script_installs():
+    """build.ps1 has two routes out. Step 4 stages a folder for Inno, which round 86 paired with
+    the setup program; step 3 assembles `dist/muezzin-service/muezzin-service-<release>` with the
+    program, the wrapper renamed to its service name, and the wrapper's xml, because a tester who
+    wants to see the four moving parts separately runs install.ps1 from that folder.
+
+    Nothing joined that folder to the script standing in it. Drop a `Copy-Item` from step 3 and
+    install.ps1 throws at its copy with a message about a path, three steps after the build that
+    stopped producing it; add a fifth file to the folder that the script never copies, and the
+    scaffolding route quietly installs something the wizard route does not, which is the whole
+    reason both routes exist to be compared."""
+
+    staged = _the_payload_the_build_leaves_for_the_scaffolding()
+    asked = _the_payload_the_scaffolding_script_copies()
+    assert len(staged) >= 3, (
+        f"the build came out leaving {sorted(staged)} in the scaffolding folder: this test "
+        "stopped reading step 3")
+    assert len(asked) >= 3, (
+        f"install.ps1 came out copying {sorted(asked)}: this test stopped reading it")
+
+    uninstalled = sorted(set(staged) - set(asked))
+    assert not uninstalled, (
+        f"the build leaves {uninstalled} in the scaffolding folder, which install.ps1 never "
+        "copies: the folder holds a part the scaffolding route leaves on disk unused")
+    unbuilt = sorted(set(asked) - set(staged))
+    assert not unbuilt, (
+        f"install.ps1 copies {unbuilt} from its own folder, which the build never assembles: "
+        "the script fails at the copy line, naming a path rather than the build step")
+
+
+def test_the_scaffolding_payload_guard_follows_a_file_being_renamed():
+    """The pairing is not a ban on renaming the payload. A name changed in build.ps1 and
+    install.ps1 in the same edit reads as one thing; a name changed on one side does not. Built
+    from pieces so this file cannot match either script's own strings."""
+
+    def disagrees(staged, asked):
+        return sorted(set(staged) - set(asked)) + sorted(set(asked) - set(staged))
+
+    staged = set(_the_payload_the_build_leaves_for_the_scaffolding())
+    asked = set(_the_payload_the_scaffolding_script_copies())
+    assert not disagrees(staged, asked), (
+        f"today's folder and today's script already disagree: {disagrees(staged, asked)}")
+
+    moved = "muezzin" + "-service.exe"
+    assert disagrees(staged - {moved}, asked), (
+        "the build stopped leaving one payload file and this has to read as wrong")
+    assert not disagrees(staged - {moved}, asked - {moved}), (
+        "the same file was dropped from both halves in one edit, which has to read as fine")
+    extra = "muezzin" + "-service-helper.xml"
+    assert disagrees(staged | {extra}, asked), (
+        "a file was added to the folder the script never copies and this has to read as wrong")
