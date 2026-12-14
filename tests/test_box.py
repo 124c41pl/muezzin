@@ -385,3 +385,99 @@ def test_the_protocol_pairing_follows_a_key_renamed_on_one_side_only():
         "a route moved from GET to POST and the page still said GET"
 
 
+def _a_zeroconf_that_remembers(monkeypatch, ip="192.168.0.44"):
+    """Stand in for the mDNS library on both ends at once, so a box's announcement can be read
+    back by the scanner on the other side of the LAN without a network."""
+
+    import socket
+    import types
+
+    from muezzin import backends
+
+    shelf = []
+
+    class ServiceInfo:
+        def __init__(self, service_type, name, addresses=None, port=0, properties=None,
+                     server=""):
+            self.service_type = service_type
+            self.name = name
+            self.addresses = list(addresses or [])
+            self.port = port
+            # the real library hands properties over as bytes, and the scanner decodes them
+            self.properties = {k.encode(): v.encode()
+                               for k, v in (properties or {}).items()}
+            self.server = server
+
+        def parsed_addresses(self):
+            return [socket.inet_ntoa(a) for a in self.addresses]
+
+    class Zeroconf:
+        def register_service(self, info):
+            shelf.append(info)
+
+        def unregister_service(self, info):
+            if info in shelf:
+                shelf.remove(info)
+
+        def get_service_info(self, service_type, name):
+            for info in shelf:
+                if info.service_type == service_type and info.name == name:
+                    return info
+            return None
+
+        def close(self):
+            pass
+
+    class ServiceBrowser:
+        def __init__(self, zc, service_type, listener):
+            for info in shelf:
+                if info.service_type == service_type:
+                    listener.add_service(zc, service_type, info.name)
+
+        def cancel(self):
+            pass
+
+    module = types.ModuleType("zeroconf")
+    module.ServiceInfo = ServiceInfo
+    module.Zeroconf = Zeroconf
+    module.ServiceBrowser = ServiceBrowser
+    module.ServiceListener = object
+    monkeypatch.setitem(sys.modules, "zeroconf", module)
+    monkeypatch.setattr(backends, "local_ip", lambda: ip)
+    return shelf
+
+
+def test_a_box_announces_itself_under_the_words_the_daemon_listens_for(monkeypatch):
+    """The box and the daemon never agree on a meeting point out loud: one writes an mDNS record
+    in box.py, the other reads one in backends.py, and the agreement is four property names, a
+    service type, and an address. A key renamed on one side alone leaves the box running,
+    answering pings, and invisible to `muezzin devices` - and the row it should have been in
+    simply never appears."""
+
+    from muezzin import backends
+
+    _a_zeroconf_that_remembers(monkeypatch, ip="192.168.0.44")
+    box = Box("attic-pi", 8090, player="mpv %f")
+    box.advertise()
+    rows = backends.discover_boxes(timeout=0.01)
+    assert len(rows) == 1, rows
+    row = rows[0]
+    assert row["name"] == "attic-pi", f"the name in the record was not the one read: {row}"
+    assert row["player"] == "mpv", f"the player was not read across: {row}"
+    assert row["port"] == 8090, row
+    assert row["address"] == "192.168.0.44", f"the address never made the trip: {row}"
+    assert row["kind"] == "muezzin_box", row
+
+
+def test_a_box_without_the_announcement_library_says_it_will_not_be_found(
+        monkeypatch, caplog):
+    """A Pi with zeroconf missing still serves: it can be added by address, and the person
+    installing it needs to be told now that `muezzin devices` will come back empty, rather than
+    discovering it at the first missed adhan."""
+
+    monkeypatch.setitem(sys.modules, "zeroconf", None)
+    box = Box("attic-pi", 8090, player="mpv %f")
+    box.advertise()
+    assert "zeroconf not installed" in caplog.text, caplog.text
+    assert "discoverable" in caplog.text, "the warning did not say what was lost"
+    assert box._zeroconf is None, "the box thinks it announced itself"
