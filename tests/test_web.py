@@ -8296,3 +8296,72 @@ def test_the_written_over_themselves_guard_follows_a_save_that_started_replacing
         "a save that switched to a scratch file and a move read as written over itself"
 
 
+def _the_shapes_the_documents_write_for_the_cache_folder() -> set:
+    """The paths the documents write between backticks when they say where squares live:
+    HOW-IT-WORKS names `muezzin-tiles\12` twice - the folder whose squares the tile-rights
+    row counts and whose rights it reads off - and the feature list and the acceptance row
+    name the bare folder. Returned as the segments inside the folder, so the zoom folder is
+    ("12",) and the bare folder is ()."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    docs = sorted(root.joinpath("docs").glob("*.md")) + [root / "README.md"]
+    folder = "muezzin-ti" + "les"
+    shapes = set()
+    for doc in docs:
+        text = doc.read_text(encoding="utf-8")
+        for written in re.findall(rf"`({folder}[/\\][^`]*)`", text):
+            shapes.add(tuple(written.replace("\\", "/").split("/")[1:]))
+    assert shapes, "no document writes a path inside the cache folder any more"
+    return shapes
+
+
+def test_a_kept_square_sits_in_the_shape_the_documents_write(tmp_path, monkeypatch):
+    """The paragraph about the tile folder's rights names its evidence as `muezzin-tiles\12`,
+    and the C21 row goes into that folder to count squares and read rights. So the documents
+    describe a layout: the cache folder, one folder per zoom inside it, and the square itself
+    under the two numbers it was asked with. web.py lays that out in `tile`; move a square a
+    level deeper or swap its numbers and the folder the manual and the acceptance row walk
+    into holds nothing, while the map on the page carries on looking exactly as good."""
+    from pathlib import Path
+
+    web, _, _ = _serve(tmp_path, MAPPED)
+    try:
+        monkeypatch.setattr(geocode, "_open", lambda url, accept="image/png": PNG)
+        status, body, _ = get_bytes(web.port, "/api/tile?z=12&x=3&y=4")
+        assert status == 200 and body == PNG, (status, body[:40])
+        cache = Path(web.runner.profile.path).parent / ("muezzin-ti" + "les")
+        kept = [p for p in cache.rglob("*") if p.is_file()]
+        assert len(kept) == 1, kept
+        inside = kept[0].relative_to(cache)
+        named = _the_shapes_the_documents_write_for_the_cache_folder()
+        zoom_folders = {shape[0] for shape in named if len(shape) == 1 and shape[0].isdigit()}
+        assert inside.parent.name in zoom_folders, (
+            f"a kept square went into {inside.as_posix()}, and the documents only ever "
+            f"describe {sorted(zoom_folders)} inside the cache folder")
+        assert inside.parent.name == "12", (
+            f"the square asked for as zoom 12 was kept under {inside.parent.name}")
+        assert inside.name == "3-4.png", (
+            f"x=3, y=4 was kept as {inside.name}, not the numbers it was asked with")
+    finally:
+        web.runner.shutdown()
+
+
+def test_the_cache_layout_guard_follows_a_shape_written_on_one_side():
+    """The code and the documents naming the same shape is agreement; one side moving it
+    alone is a manual describing a folder nobody makes. Built from pieces so that the reader
+    above does not find this file's own samples."""
+    written = {(), ("1" + "2",)}
+    digits = {shape[0] for shape in written if len(shape) == 1 and shape[0].isdigit()}
+    kept = ("1" + "2", "3-4.png")
+    assert kept[0] in digits, "today's pair was refused"
+    deeper = ("1" + "2", "3", "3-4.png")
+    assert deeper[1] not in digits, \
+        "the code started nesting each square in its own x folder and the documents read as fine"
+    renamed_doc = {(), ("z" + "12",)}
+    moved = {shape[0] for shape in renamed_doc if len(shape) == 1 and shape[0].startswith("z")}
+    assert kept[0] not in moved, \
+        "the documents started naming a different zoom folder and the layout still read as fine"
+
+
