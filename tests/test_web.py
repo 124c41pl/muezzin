@@ -8829,3 +8829,21 @@ def test_an_upload_is_logged_with_the_size_and_folder_the_page_was_told(panel, c
     saying = [r.getMessage() for r in caplog.records if "uploaded" in r.getMessage()]
     assert saying == [f"uploaded extra.mp3 ({len(payload)} bytes) to {tmp_path / 'media'}"], (
         f"the log did not match what the page was told: {saying}")
+
+
+def test_switching_an_output_over_says_which_way_it_went(panel, caplog):
+    """A switch is the one control whose whole answer is a direction: the page is handed
+    `enabled: false`, and the log has to carry the same direction in words, because the
+    question a household asks the next morning - was the speaker turned off, or did it
+    simply not have anything to play - is answered from the log and not from the page.
+    Both directions are priced here: a line that always says "disabled" is worse than
+    silence."""
+    web, _, _ = panel
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        status, res = call(web.port, "/api/output", {"name": "outbox", "enabled": False})
+        assert status == 200 and res["enabled"] is False, res
+        status, res = call(web.port, "/api/output", {"name": "outbox", "enabled": True})
+        assert status == 200 and res["enabled"] is True, res
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("output outbox ")]
+    assert said == ["output outbox disabled", "output outbox enabled"], (
+        f"the log did not follow the switch: {said}")
