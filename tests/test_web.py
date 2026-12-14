@@ -7966,3 +7966,124 @@ def test_the_preset_grouping_guard_follows_a_wording_change_on_one_side():
         "the page renamed its group and the command's wording read as agreement"
 
 
+def _the_log_lines_the_panel_writes_when_a_square_cannot_be_kept() -> list:
+    """What the daemon logs when it fetched a map square and could not keep it, read out of
+    web.py: the sentences in the handler that swallows the failed cache write, with the `%s`
+    holes cut off."""
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parent.parent.joinpath(
+        "src", "muezzin", "web.py").read_text(encoding="utf-8")
+    body = source.split("def tile(", 1)[1].split("\n    def ", 1)[0]
+    assert "os.replace(scratch, target)" in body, (
+        "tile() no longer keeps a square by moving a scratch file over it, so this reader "
+        "stopped reading the right block")
+    handler = re.search(r"(?ms)except OSError as exc:.*?(?=return body|\Z)", body)
+    assert handler, "tile() no longer has a handler for a square it could not keep"
+    said = re.findall(r'log\.\w+\("([^%"]+)', handler.group(0))
+    assert said, "a square that cannot be kept now leaves no line in the log at all"
+    return sorted({" ".join(p.split()).rstrip(" :,.") for p in said})
+
+
+def _the_log_lines_the_map_prose_quotes() -> list:
+    """The log sentences docs/HOW-IT-WORKS.md quotes about the map squares: the backticked
+    all-lowercase phrases in the paragraphs that talk about keeping them."""
+    import re
+    from pathlib import Path
+
+    text = Path(__file__).resolve().parent.parent.joinpath(
+        "docs", "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    prose = re.sub(r"(?ms)^```[^\n]*\n.*?^```", "", text)
+    paragraphs = [p for p in prose.split("\n\n") if "square" in p]
+    assert paragraphs, "the page of prose no longer has a paragraph about map squares"
+    found = {phrase for p in paragraphs for phrase in re.findall(r"`([^`]+)`", p)
+             if re.fullmatch(r"[a-z][a-z ]{8,}", phrase)}
+    assert found, "the map-square paragraphs quote no log sentence at all any more"
+    return sorted(found)
+
+
+def _the_log_lines_the_program_writes() -> list:
+    """Every sentence the program logs, read out of the src tree: `log.<level>("...")` with
+    the `%s` holes cut off, so a quoted line can be checked against what is really logged."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "src" / "muezzin"
+    said = set()
+    for path in sorted(root.glob("*.py")):
+        for literal in re.findall(r'log\.\w+\(\s*f?"([^%"]{8,})', path.read_text(
+                encoding="utf-8")):
+            said.add(" ".join(literal.split()).rstrip(" :,.") + " ")
+    assert said, "no log sentences found anywhere in src, so this reader stopped reading"
+    return sorted(said)
+
+
+def test_the_log_line_the_map_prose_quotes_is_the_line_the_panel_writes():
+    """The map paragraph's whole argument is that a cache which stopped caching is invisible
+    on the page and visible only in the log: "the daemon's log from 2026-11-30 to 2026-12-08
+    has no `the map square was not kept` line in it at all" is the evidence that squares are
+    being kept. Nothing connected that quoted sentence to web.py. Reword the log line and the
+    paragraph keeps reporting a line nobody writes, and the reader is shown evidence that no
+    machine produced - a missing line is only meaningful if you know what line to look for."""
+    cache = _the_log_lines_the_panel_writes_when_a_square_cannot_be_kept()
+    quoted = _the_log_lines_the_map_prose_quotes()
+    missing = [line for line in cache if line not in quoted]
+    assert not missing, (
+        f"the panel logs {missing} when a square cannot be kept, and the map paragraph quotes "
+        f"{quoted} instead")
+    logged = _the_log_lines_the_program_writes()
+    invented = [line for line in quoted
+                if not any(line in whole for whole in logged)]
+    assert not invented, (
+        f"the map paragraph quotes {invented}, and nothing in the program logs a line that "
+        "begins with those words")
+
+
+def test_a_square_that_cannot_be_kept_is_still_delivered_and_says_so(tmp_path, monkeypatch,
+                                                                    caplog):
+    """The other half of the paragraph's claim: this "has cost nothing here so far", because
+    the panel hands over the square it fetched even when the write failed, and the only trace
+    is the log line. Blocked cache below: the folder the squares live in is a plain file here,
+    so the folder the cache wants inside it can never be made."""
+    from pathlib import Path
+
+    web, _, _ = _serve(tmp_path, MAPPED)
+    try:
+        asks = []
+
+        def answer(url, accept="application/json"):
+            asks.append(url)
+            return PNG
+
+        monkeypatch.setattr(geocode, "_open", answer)
+        (Path(web.runner.profile.path).parent / "muezzin-tiles").write_text(
+            "not a folder", encoding="utf-8")
+        with caplog.at_level("INFO"):
+            status, body, ctype = get_bytes(web.port, "/api/tile?z=12&x=1&y=1")
+        assert status == 200 and body == PNG and ctype == "image/png", (
+            status, body[:40], ctype)
+        assert asks, "a square stopped being fetched, which is not what a refused cache means"
+        cache = _the_log_lines_the_panel_writes_when_a_square_cannot_be_kept()
+        said = " ".join(caplog.text.split())
+        hits = [line for line in cache if line in said]
+        assert hits, (
+            f"the cache was refused and nothing in the log reads like the sentence the map "
+            f"paragraph tells a reader to look for ({cache})")
+    finally:
+        web.runner.shutdown()
+
+
+def test_the_map_log_guard_follows_a_sentence_reworded_on_one_side():
+    """Both sides renaming the line is a rename; one side alone is a broken promise. Built
+    from pieces so this file cannot match its own patterns."""
+    written = ["the map sq" + "uare was not kept"]
+    quoted = ["the map sq" + "uare was not kept", "the tile was not sav" + "ed"]
+    assert all(line in quoted for line in written), "today's pair was refused"
+    assert not all(line in written for line in quoted), \
+        "the prose quoted a second line the panel does not write and read as agreement"
+    reworded = ["the map sq" + "uare was not writ" + "ten"]
+    assert not all(line in quoted for line in reworded), \
+        "the panel reworded its line and the paragraph quoting the old one read as fine"
+
+
