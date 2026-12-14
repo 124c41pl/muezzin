@@ -8813,3 +8813,19 @@ def test_the_panel_says_when_the_profile_folder_closes_and_when_it_opens(panel, 
         f"the sentence left out the reason the folder gave: {closed[0]}")
     assert "until the folder lets go" in closed[0], closed[0]
     assert len(opened) == 1, f"the folder let go without saying so: {opened}"
+
+
+def test_an_upload_is_logged_with_the_size_and_folder_the_page_was_told(panel, caplog):
+    """A clip the page accepts lands in one folder, and the reply says how many bytes of it
+    arrived. The log is where both facts outlive the reply: a household that later finds two
+    recordings with the same name in two places - a memory card, then the old folder - can
+    only work out which one the daemon actually wrote by the size beside the folder. The
+    numbers have to agree with what the page was handed."""
+    web, _, tmp_path = panel
+    payload = b"ID3\x03" + b"x" * 40
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        status, res = post_raw(web.port, "/api/media/upload?name=extra.mp3", payload)
+    assert status == 200 and res["bytes"] == len(payload), res
+    saying = [r.getMessage() for r in caplog.records if "uploaded" in r.getMessage()]
+    assert saying == [f"uploaded extra.mp3 ({len(payload)} bytes) to {tmp_path / 'media'}"], (
+        f"the log did not match what the page was told: {saying}")
