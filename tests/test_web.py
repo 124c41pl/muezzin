@@ -1710,13 +1710,18 @@ def test_the_speaker_test_can_be_stopped_from_the_page(panel):
     assert status == 404
 
 
-def test_stopping_nothing_is_an_answer_and_not_an_error(panel):
+def test_stopping_nothing_is_an_answer_and_not_an_error(panel, caplog):
     """The page offers a Stop button whenever it has sent a test, and the test may have
     finished by the time the button is pressed. That is the reply to the question that
-    was asked, so it comes back as an empty list rather than a complaint."""
+    was asked, so it comes back as an empty list rather than a complaint - and the log has
+    to say the same thing in words, because an empty list in the JSON and silence in the
+    log is how a person cannot tell whether the button worked or the ask never arrived."""
     web, _, _ = panel
     out = next(o for o in web.runner.profile.outputs if o.kind == "file")
-    assert web.stop_test({"output": out.name})["stopped"] == []
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        assert web.stop_test({"output": out.name})["stopped"] == []
+    assert f"stop asked for {out.name}: nothing was playing" in caplog.text, (
+        f"the log did not match the empty answer: {caplog.text}")
 
 
 def test_the_scheduled_call_is_not_cut_short_by_stopping_a_test(panel):

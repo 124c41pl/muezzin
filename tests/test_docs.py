@@ -4861,7 +4861,7 @@ def test_the_http_version_the_page_document_states_is_the_one_its_handler_speaks
     back at the person whose request is refused: _Status(501, "this page speaks HTTP/1.0 with
     Content-Length only") at web.py:2565. Neither of them is where the version lives. The version
     is the class attribute http.server.BaseHTTPRequestHandler.protocol_version, which web.py:2469
-    never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4035 sends a real chunked
+    never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4040 sends a real chunked
     POST and asserts the answer is a 501, so it notices the refusal disappearing - and a handler
     that moved to HTTP/1.1 while both sentences still said 1.0 would pass every test in this
     repository.
@@ -5379,7 +5379,7 @@ def test_the_view_the_manual_counts_is_the_view_the_page_draws():
     three down", and :369-375 says the same shape again as the reason one number holds the grid,
     the mark and the click together.
 
-    The page half was checked - test_web.py:4675-4692 reads `const MG=3;` and asserts the grid,
+    The page half was checked - test_web.py:4680-4696 reads `const MG=3;` and asserts the grid,
     the loops and the click arithmetic all use it. The prose half was not: wordnum listed
     "three across", "three down", "nine in" and "nine are" as figures no test mentioned, so a
     view resized to four squares - the change the section's own argument invites, since no rule
