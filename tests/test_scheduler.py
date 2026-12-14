@@ -421,6 +421,39 @@ def test_a_daemon_that_restarts_says_the_last_adhan_only_once(tmp_path, caplog, 
             "the restarted daemon read the note and never mentioned it"
 
 
+
+def test_a_note_written_by_something_else_leaves_the_daemon_without_memory(tmp_path, caplog):
+    """Two shapes of note are not the daemon's own, and both have to be refused out loud. A
+    half-written file left by a crash is not JSON at all; and a file that parses but is a
+    list, or a string, is somebody else's data sitting where ours belongs - which is what an
+    editor accident or a restoring-over looks like. Either way the daemon has no memory of
+    the day and must start that way with a warning naming the file: reading on would mean
+    treating an unknown shape as an empty day, which repeats every call the house has heard."""
+
+    profile, _ = profile_for(tmp_path)
+    runner = Runner(profile)
+    try:
+        (tmp_path / STATE_NAME).write_text("{ this is not json", encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="muezzin.scheduler"):
+            runner._read_state()
+        assert "not something this program wrote" in caplog.text, (
+            "a note that is not JSON at all was passed over without a word")
+        assert str(tmp_path / STATE_NAME) in caplog.text, (
+            "the warning did not name the file it could not make sense of")
+        assert not runner._said and not runner._settled, (
+            "the unreadable note still left marks behind")
+
+        caplog.clear()
+        (tmp_path / STATE_NAME).write_text('["not", "our", "note"]', encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="muezzin.scheduler"):
+            runner._read_state()
+        assert "holds list, not the note this program writes" in caplog.text, (
+            "a note that parses but is not a note of ours was read as though it were: "
+            f"{caplog.text}")
+        assert not runner._said and not runner._settled
+    finally:
+        runner.shutdown()
+
 def test_saving_the_page_does_not_make_a_passed_call_fire_again(tmp_path):
     """Saving the YAML reloads the profile, and the reload used to erase the mark of
     where the day had got to - reasoning that fits an event that has moved to a new
