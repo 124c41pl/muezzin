@@ -2,10 +2,13 @@
 refuses matters as much as the astronomy."""
 from __future__ import annotations
 
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
 
+from muezzin import calc
+from muezzin.cli import STARTER
 from muezzin.config import load_profile
 
 BASE = """
@@ -545,9 +548,7 @@ def _names_read_by_the_loader():
     written down here: the names read off the profile itself, and the wider set (a block's
     own names, and the fields the blocks are built into) for the keys one level down."""
     import re
-    from dataclasses import fields
 
-    from muezzin import calc
 
     source = (Path(__file__).resolve().parent.parent / "src" / "muezzin"
               / "config.py").read_text(encoding="utf-8")
@@ -655,7 +656,6 @@ def test_the_starter_profile_writes_only_names_the_loader_reads():
     fix. What is unpinned is the fact that nothing connected the starter text to
     `load_profile`, which is exactly how the example profile came to carry a top-level
     `asr:` line for as long as it did."""
-    from muezzin.cli import STARTER
 
     top, deep = _names_read_by_the_loader()
     written = _keys_a_profile_writes(STARTER)
@@ -675,7 +675,6 @@ def test_a_name_the_starter_moves_deeper_is_read_there(tmp_path):
     is welcome at that depth: the starter keeps its angle lines commented out, and
     uncommenting one is supposed to reach the profile. Written here out of the starter's
     own text so the pair has to be carried through both files."""
-    from muezzin.cli import STARTER
 
     before = load_profile(write(tmp_path, STARTER))
     assert before.params.isha_angle != 17.0, (

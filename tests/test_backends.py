@@ -13,11 +13,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import pytest
+from zeroconf import ServiceListener
 
-from muezzin import backends
-from muezzin.backends import BackendError, CastBackend, LanBoxBackend, PcSpeakersBackend
+from muezzin import backends, box, cli, localplay
+from muezzin.backends import (
+    BackendError,
+    CastBackend,
+    FileBackend,
+    LanBoxBackend,
+    PcSpeakersBackend,
+    _content_type,
+)
 from muezzin.config import OutputConfig
 
 
@@ -84,7 +93,6 @@ def test_the_type_handed_to_the_speaker_matches_the_file(name, expected):
     """A Nest decides whether to fetch a URL by the type it is told. Guess wrong
     and the adhan is refused at the speaker, which is the one failure the log
     cannot see from the daemon's side."""
-    from muezzin.backends import _content_type
     assert _content_type(Path(name)) == expected
 
 
@@ -95,7 +103,6 @@ def test_a_speaker_that_never_sends_a_status_fails_cleanly(monkeypatch):
     the way out leaves a receiver thread behind for every retry."""
     import pychromecast
 
-    from muezzin import backends
 
     calls = []
 
@@ -135,7 +142,6 @@ def test_a_speaker_the_helper_wrote_off_still_gets_the_audio(monkeypatch, tmp_pa
     """
     import pychromecast
 
-    from muezzin import backends
 
     sent = []
 
@@ -609,7 +615,6 @@ def test_a_stop_ask_is_honored_while_the_group_says_buffering(tmp_path, monkeypa
     had the speaker told, and a watch that only takes the ask in states outside BUFFERING
     would sit out the whole stall clock with the borrowed levels held and this output's
     other recordings queued behind a file nobody wants any more."""
-    from muezzin import localplay
 
     kitchen = Room("Kitchen speaker", KITCHEN_UUID, 0.6)
     group = GroupReceiver(stutter=[("PLAYING", None)] + [("BUFFERING", None)] * 200)
@@ -635,7 +640,6 @@ def test_an_ask_to_stop_that_arrives_before_anything_was_handed_over_is_not_lost
     along with the answer "nothing of ours was playing", and the recitation started a
     moment later anyway - which is the shape of a stop button that appears to work
     sometimes: it works when the file had already begun."""
-    from muezzin import localplay
 
     kitchen = Room("Kitchen speaker", KITCHEN_UUID, 0.6)
     group = GroupReceiver()
@@ -668,7 +672,6 @@ def test_an_ask_to_stop_during_the_lookup_is_honored_too(tmp_path, monkeypatch, 
     half seconds later. The ask now stands from the first line of the call, and a call
     that was asked to stop during the lookup ends there: it never reaches the speaker, so
     there is nothing to tell and no level to give back."""
-    from muezzin import localplay
 
     kitchen = Room("Kitchen speaker", KITCHEN_UUID, 0.6)
     group = GroupReceiver()
@@ -864,7 +867,6 @@ def test_a_prayer_can_name_the_one_speaker_it_plays_through(tmp_path, monkeypatc
     """
     import pychromecast
 
-    from muezzin import backends
 
     asked = []
 
@@ -1239,7 +1241,6 @@ def test_a_box_that_was_stopped_says_so_and_the_daemon_says_it_back(tmp_path, mo
     somebody put down, and that difference has to travel back: a test called out of
     the hall speaker is not a speaker that failed, and the line a person reads the
     next morning should not read like one."""
-    from muezzin import localplay
 
     monkeypatch.setattr(backends.urllib.request, "urlopen",
                         answering(b"stopped"))
@@ -1279,9 +1280,7 @@ def test_an_output_that_names_no_port_is_dialled_where_a_box_listens(tmp_path, m
     exists to prevent. So both routes are asked for, and the figure they dial is compared
     with the port a box would actually be sitting on."""
     import inspect
-    from urllib.parse import urlparse
 
-    from muezzin import box
 
     asked = []
     answer = answering(b'{"stopped": 1}')
@@ -1335,7 +1334,6 @@ def test_the_devices_list_prints_who_is_inside_a_group(monkeypatch, capsys):
     """The command is how most people first find out that a group is not a
     speaker, so the members have to be in its output - and a group whose speakers
     would not answer must read as unknown rather than as an empty room."""
-    from muezzin import cli
 
     def fake(timeout=5.0, ask_members=True):
         return {
@@ -1364,7 +1362,6 @@ def test_a_missing_recording_is_handed_back_as_skipped_and_not_played_off(tmp_pa
     had no look at the file at all and let `shutil.copy2` raise FileNotFoundError
     straight up, which the schedule's per-speaker except turned into a log line about
     a copy instead of a sentence about a recording."""
-    from muezzin.backends import FileBackend
 
     media = tmp_path / "media"
     media.mkdir()
@@ -1380,7 +1377,6 @@ def test_the_computer_output_reports_what_it_stepped_over(tmp_path, monkeypatch)
     """Same contract on the kind that already looked: the skip is not only logged,
     it is handed back, so the layer that answered the press can say what played and
     what did not instead of calling silence played."""
-    from muezzin import localplay
 
     heard = []
     monkeypatch.setattr(localplay, "play_file", lambda path: heard.append(path.name))
@@ -1755,7 +1751,6 @@ def test_the_listener_methods_are_the_names_zeroconf_calls():
     installed zeroconf actually declares. A rename carried through both stays green; only
     one half moving is what this catches."""
 
-    from zeroconf import ServiceListener
 
     bases, defined, records = _the_listener_browse_service_hands_zeroconf()
     assert "ServiceListener" in bases, (

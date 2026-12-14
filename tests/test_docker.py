@@ -15,11 +15,12 @@ import re
 import shlex
 import subprocess
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
 
 import yaml
 
-from muezzin import web
+from muezzin import __version__, web
 from muezzin.config import Profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -314,7 +315,6 @@ def test_the_published_tag_is_the_one_the_readme_promises():
     pantry disagree. Nothing else in this suite reads the workflow, so this is
     the only check that can notice.
     """
-    from muezzin import __version__
 
     doc = yaml.safe_load((ROOT / ".github" / "workflows" / "image.yml").read_text(encoding="utf-8"))
     steps = doc["jobs"]["build"]["steps"]
@@ -347,7 +347,6 @@ def test_no_deployment_file_holds_on_to_the_previous_image():
     the packaging notes record what was pressed and what a candidate build would
     be named, so they are deliberately not in this list.
     """
-    from muezzin import __version__
 
     stale = []
     for name in ("README.md", "docker-compose.yml", "config/README.md", "docs/HOW-IT-WORKS.md"):
@@ -1766,7 +1765,6 @@ def _a_docker_ignore_entry_reaches(entry, path):
     segment, which is how `*.yaml` covers `config/example.yaml`'s kind; anything else
     names one path, or the folder under it."""
 
-    from fnmatch import fnmatch
 
     if "*" in entry:
         return fnmatch(path, entry) or fnmatch(path.split("/")[-1], entry)

@@ -4794,7 +4794,7 @@ def test_the_changes_the_read_only_help_lists_are_the_ones_the_panel_refuses():
     cli.py:901-901 spells out, in a comment, that those two lists are meant to be the same words -
     which is exactly the situation where a list goes stale, because the intent is written down and
     nothing checks it. Dropping "test files" from the help text, or shortening the refusal to
-    "change the profile", left both sides passing: test_docker.py:1333 only asserts that
+    "change the profile", left both sides passing: 1333:1332 only asserts that
     `--read-only` and `--allow-host` appear in `muezzin web --help` at all, and no test reads the
     403 body's sentence.
 
@@ -4891,7 +4891,7 @@ def test_the_double_adjustment_refusal_the_manual_quotes_is_the_one_the_loader_r
     top level; keep the one you mean"* in quotation marks, and config.py:360-362 is the sentence
     that quotation comes from.
 
-    Nothing links them. test_config.py:430 checks `pytest.raises(ValueError, match="adjusted
+    Nothing links them. 430:433 checks `pytest.raises(ValueError, match="adjusted
     twice")`, which survives any rewrite after those two words: changing the loader to say "is
     adjusted in two places" left the manual quoting a refusal nobody raises, and the suite stayed
     green - the person following the manual searches the panel's output for words that never

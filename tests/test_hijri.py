@@ -16,6 +16,7 @@ from muezzin.hijri import (
     MONTHS,
     MONTHS_AR,
     OBSERVANCES,
+    day_info,
     from_hijri,
     is_leap,
     month_days,
@@ -202,7 +203,6 @@ def test_markers_land_where_their_names_say():
 
 
 def test_a_plain_day_has_no_markers():
-    from muezzin.hijri import day_info
     info = day_info(dt.date(2026, 11, 10))
     assert info["marks"] == []
     assert info["hijri"] == "30 Jumada al-Ula 1448"
@@ -210,7 +210,6 @@ def test_a_plain_day_has_no_markers():
 
 
 def test_markers_show_up_on_the_day_they_fall_on():
-    from muezzin.hijri import day_info
     info = day_info(from_hijri(1448, 7, 13))       # 13 Rajab, birth of Imam Ali
     assert [m["name"] for m in info["marks"]] == ["Birth of Imam Ali"]
     assert info["marks"][0]["kind"] == "celebrate"
