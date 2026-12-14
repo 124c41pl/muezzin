@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import sys
 import threading
 import time
@@ -481,3 +482,27 @@ def test_a_box_without_the_announcement_library_says_it_will_not_be_found(
     assert "zeroconf not installed" in caplog.text, caplog.text
     assert "discoverable" in caplog.text, "the warning did not say what was lost"
     assert box._zeroconf is None, "the box thinks it announced itself"
+
+
+def test_the_box_reports_the_port_it_actually_got_and_the_player_behind_it(tmp_path, caplog):
+    """The line a person reads to point a phone at the box: its name, the port it is
+    listening on, and which player stands behind it. The port is the part that can lie -
+    asking for port 0 asks the operating system for one, and the number in the log has to
+    be the one that came back, not the one that was asked for. A zero there is a line that
+    sends someone to a port nobody is listening on."""
+    b = Box("stub-box", port=0)
+    b.player_name, b.player_cmd = "stub", [sys.executable, "-c", "raise SystemExit(0)"]
+    with caplog.at_level(logging.INFO, logger="muezzin.box"):
+        b.start()
+    try:
+        line = next(rec.getMessage() for rec in caplog.records if "listening on port"
+                    in rec.getMessage())
+        assert "stub-box" in line
+        assert f"(player: {b.player_name})" in line, (
+            "the line did not name the player, which is the half a person reads when the "
+            f"box answers and stays silent: {line}")
+        assert f"port {b.port} " in line + " ", (
+            f"the log named a different port than the box bound: {line}")
+        assert b.port != 0, "the box was left on the port it asked for instead of the one it got"
+    finally:
+        b.stop()
