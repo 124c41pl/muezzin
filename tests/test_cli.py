@@ -971,3 +971,65 @@ def test_the_promised_exit_code_guard_follows_a_refusal_that_moved():
               "that does\n not exist>` exits " + "2")
     assert _the_exit_codes_the_setup_notes_promise(behind) != (0, 2, 2), (
         "a note still promising 1 while the refusal answers 2 read as agreeing")
+
+
+def _the_header_the_devices_command_prints() -> list:
+    """The column labels `muezzin devices` writes above its rows, read out of cli.py."""
+    import re
+
+    source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
+        encoding="utf-8")
+    line = next((row for row in source.splitlines()
+                 if re.match(r"""\s*print\(f"\{'[a-z /]+':<\d+\}""", row)), "")
+    assert line, "cli.py no longer prints a column header built from padded labels"
+    labels = re.findall(r"""\{'([^']*)':<""", line)
+    tail = re.search(r"""\} ([a-z /]+)"\)\s*$""", line)
+    assert tail, f"the header line ends somewhere this reader cannot follow: {line.strip()}"
+    return labels + [tail.group(1)]
+
+
+def _the_header_the_page_shows() -> list:
+    """The same labels as docs/HOW-IT-WORKS.md shows them, in the block that is what the
+    command printed rather than what a person types, and which no bash-fence guard reads."""
+    import re
+
+    text = (Path(__file__).resolve().parent.parent / "docs" / "HOW-IT-WORKS.md").read_text(
+        encoding="utf-8")
+    for block in re.findall(r"(?ms)^```[^\n]*\n(.*?)^```", text):
+        lines = block.splitlines()
+        first = lines[0].strip() if lines else ""
+        if first.startswith("speaker / group"):
+            return re.split(r"\s{2,}", first)
+    raise AssertionError("the page no longer shows what `muezzin devices` prints")
+
+
+def test_the_devices_table_the_page_shows_has_the_columns_the_command_prints():
+    """docs/HOW-IT-WORKS.md shows a whole `muezzin devices` table so a reader can see which
+    column a `target:` name comes from and which rows are groups. It sits in an untagged
+    fence, so the bash-fence guards in test_docs never look at it, and nothing else read it
+    either: add a column to the command, drop one, or rename one, and the page goes on
+    teaching a table the command no longer prints - a reader then points an output at
+    whatever now stands in the column they were told to read."""
+    printed, shown = _the_header_the_devices_command_prints(), _the_header_the_page_shows()
+    assert printed == shown, (
+        f"the command's header reads {' | '.join(printed)} and the page shows "
+        f"{' | '.join(shown)}: one of the two moved and the other did not follow")
+
+
+def test_the_devices_page_guard_follows_a_column_that_moved():
+    """The labels are not a frozen list either: a column the command gains is fine as long
+    as the page gains it too, and a half-change is not. Built from pieces so this file
+    cannot match its own patterns."""
+    import re
+
+    def shown_as(line):
+        return re.split(r"\s{2,}", line.strip())
+
+    printed = ["speaker / group", "mo" + "del", "gro" + "up", "add" + "ress"]
+    shown = shown_as("speaker / group       mo" + "del            gro" + "up   add" + "ress")
+    assert printed == shown, "the table as the page shows it today was refused"
+    assert printed != shown_as("speaker / group       mo" + "del            add" + "ress"), \
+        "a column dropped from the page alone read as agreement"
+    assert printed != shown_as("speaker / group       mak" + "er             gro" + "up   add" + "ress"), \
+        "a column renamed on the page alone read as agreement"
+
