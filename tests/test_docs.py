@@ -7878,3 +7878,105 @@ def test_the_cited_test_name_guard_follows_a_test_being_renamed():
     suite_with_it = suite_without_it | {renamed}
     assert not agrees(renamed, suite_with_it), (
         "the document was re-written with the new name and this has to read as fine")
+
+
+FILE_CITATION_DOCS = ["README.md", "SECURITY.md", "THIRD-PARTY.md", "config/README.md",
+                      "docs/HOW-IT-WORKS.md", "docs/UAT-CHECKLIST.md", "docs/RELEASE.md"]
+FILE_CITATION_TAIL = r"(?:ps1|yml|yaml|toml|xml|iss|py|md|sh|json|service|txt|Dockerfile)"
+
+
+def _the_files_the_documents_name():
+    """Every file the documents name between backticks, as [(file, line, name)].
+
+    The manual cites source files by name when it explains who does what - "`box.py` answers
+    OPTIONS with 204" - and the ledger records what a pass touched by naming the installer script
+    and the workflow. Only the last path element is kept, because the documents write
+    `.github/workflows/image.yml` and `image.yml` for the same file."""
+
+    named = []
+    for rel in FILE_CITATION_DOCS:
+        path = REPO / rel
+        if not path.is_file():
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+            for hit in re.finditer(r"`([A-Za-z0-9_./\\-]+\." + FILE_CITATION_TAIL + r")`", line):
+                named.append((rel, number, hit.group(1).replace("\\", "/").split("/")[-1]))
+    return named
+
+
+def _the_files_the_repository_holds():
+    """Every file name the repository holds, by last element: the tracked trees plus the
+    top-level files."""
+
+    roots = [REPO / "src", REPO / "tests", REPO / "docs", REPO / "config",
+             REPO / "packaging", REPO / ".github"]
+    held = {path.name for root in roots if root.is_dir() for path in root.rglob("*")
+            if path.is_file()}
+    held |= {path.name for path in REPO.glob("*") if path.is_file()}
+    return held
+
+
+def _the_files_the_program_names_itself():
+    """File names written as string literals in the package: the state files it creates beside
+    the profile, the log names the wrapper writes. `muezzin-levels.json` has no entry in the
+    repository because the program makes it on a real machine, and the documents cite it as
+    honestly as they cite a tracked file."""
+
+    names = set()
+    for path in sorted((REPO / "src" / "muezzin").glob("*.py")):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        names.update(re.findall(r"[\x27\x22]([A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,12})[\x27\x22]",
+                                text))
+    return names
+
+
+def test_every_file_the_documents_name_is_a_file_the_repository_holds_or_the_program_names():
+    """Thirty-odd documents' worth of file names are written between backticks, and they are how
+    a reader finds the thing being described: `box.py`, `build.ps1`, `muezzin-service.xml`,
+    `image.yml`, `muezzin-levels.json`.
+
+    Nothing tied them to anything. A module renamed - the plausible edit is a file split, or a
+    script renamed as the packaging changes - leaves the manual and the ledger pointing at a file
+    that is not in the repository, in sentences that still read as fact; a reader opens a folder,
+    cannot find it, and loses the thread of the explanation.
+
+    So a citation has to resolve two ways: to a file the repository holds, or to a name the
+    package itself writes as a literal, which is how a runtime artefact earns a citation. Not the
+    other direction: the repository holds many files no document names."""
+
+    named = _the_files_the_documents_name()
+    assert len(named) >= 20, (
+        f"only {len(named)} file names are cited anywhere, so this guard is reading a corner of "
+        "the manual and calling it a pairing")
+
+    held = _the_files_the_repository_holds()
+    stated = _the_files_the_program_names_itself()
+    unresolved = [(where, name) for where, _, name in named if name not in held | stated]
+    assert not unresolved, (
+        f"the documents name files that neither exist nor are named by the program: "
+        f"{sorted(set(unresolved))}: either a file was renamed and the sentence left behind, or "
+        "the document invented a name")
+
+
+def test_the_cited_file_guard_follows_a_file_being_renamed():
+    """A cited file renamed in the repository only, and then named that way in the documents too.
+    Built from the citations themselves so this file cannot name a file of its own."""
+
+    named = _the_files_the_documents_name()
+    held = _the_files_the_repository_holds()
+    stated = _the_files_the_program_names_itself()
+    real = sorted({name for _, _, name in named if name in held})
+    assert real, "no citation resolves to a held file, so this proof has nothing to rename"
+    cited = real[0]
+
+    def agrees(citation, repository, program):
+        return citation if citation not in repository | program else None
+
+    assert not agrees(cited, held, stated), f"{cited} is cited and the repository does not hold it"
+    renamed = cited.replace(".py", "." + "py_x") if cited.endswith(".py") else cited + "_x"
+    repository_without_it = held - {cited}
+    assert agrees(cited, repository_without_it, set()), (
+        f"the file was renamed and the documents still say {cited}")
+    repository_with_it = repository_without_it | {renamed}
+    assert not agrees(renamed, repository_with_it, set()), (
+        "the documents were re-written with the new name and this has to read as fine")
