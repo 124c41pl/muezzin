@@ -78,11 +78,11 @@ src = ["src", "tests"]
 #   F   pyflakes: a name bound and never read, a name used before it exists,
 #       a name imported and then shadowed out of use
 # Written out rather than left to ruff's defaults, because the defaults are not
-# stable: ruff 0.17.6's own set reports 54 further findings here - blind `except`,
+# stable: ruff 0.17.6's own set reports 50 further findings here - blind `except`,
 # `datetime.UTC` rewrites that need 3.11, type-check and `try`/`pass` nags, and a
-# stale `# noqa` alongside a handful of one-off style calls. None of them
-# are wrong, but a job that reports 54 things nobody intends to fix reports nothing
-# at all, and an upgrade would turn this job red on code nobody touched.
+# handful of one-off style calls. None of them are wrong, but a job that reports 50
+# things nobody intends to fix reports nothing at all, and an upgrade would turn this
+# job red on code nobody touched.
 select = ["E4", "E7", "E9", "F"]
 
 # No E501, on purpose. The page module carries whole rules of CSS and the table

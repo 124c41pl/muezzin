@@ -5223,10 +5223,10 @@ def _the_moments_the_times_table_prints():
 
     Returns the column names in the header, in order."""
 
-    import contextlib  # noqa: PLC0415
-    import io  # noqa: PLC0415
+    import contextlib
+    import io
 
-    from muezzin.cli import main  # noqa: PLC0415 - only this check runs the command
+    from muezzin.cli import main  # only this check runs the command
 
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -5255,7 +5255,7 @@ def test_the_moments_the_manual_says_times_gives_are_the_ones_the_table_prints()
     Nothing is frozen: a new moment can arrive in PRAYER_KEYS and has to arrive in the table too,
     which is the point."""
 
-    from muezzin.scheduler import PRAYER_KEYS  # noqa: PLC0415
+    from muezzin.scheduler import PRAYER_KEYS
 
     promised = _the_moments_the_manual_says_times_prints()
     printed = _the_moments_the_times_table_prints()
