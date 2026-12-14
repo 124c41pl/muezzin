@@ -1390,3 +1390,37 @@ def test_play_now_refuses_to_call_a_vanished_recording_played(tmp_path, capsys,
         f"the refusal did not name the folder it was playing out of: {err}")
     assert "played on" not in said.out, (
         f"the command printed a success line for a recording nobody fetched: {said.out}")
+
+
+def test_play_now_names_the_recording_that_left_mid_run_and_the_one_that_played(
+        tmp_path, capsys, monkeypatch):
+    """The half-way case between those two presses, and the one nobody asked about: the
+    backend plays some of the files and reports the rest as gone. The command has to say both
+    things in one line - that the output did play, and which recording it did not fetch - and
+    answer exit 0, because the call the house heard was heard. A line that trims the skipped
+    names away leaves a person hunting through the folder for the recording that went quiet,
+    and a line that drops `played on` reads like the whole ask failed."""
+
+    media, out, path = _a_recording_ready_to_play(tmp_path)
+    (media / "isha.mp3").write_bytes(b"also not sound")
+
+    class _HalfGone:
+        def __init__(self, cfg):
+            self.cfg = cfg
+
+        def play(self, files, volume=None):
+            return [f for f in files if f.name == "isha.mp3"]
+
+    monkeypatch.setattr(backends, "build", lambda cfg, server=None: _HalfGone(cfg))
+    assert main(["play-now", "-c", str(path), "--to", "study",
+                 "fajr.mp3", "isha.mp3"]) == 0
+    said = capsys.readouterr()
+    assert "played on study (file)" in said.out, said.out
+    assert "isha.mp3" in said.out, (
+        f"the line did not name the recording that had left the folder: {said.out}")
+    assert "skipped" in said.out, (
+        f"the line did not say the recording was skipped rather than played: {said.out}")
+    assert str(media) in said.out, (
+        f"the line did not name the folder it was playing out of: {said.out}")
+    assert not (out / "isha.mp3").exists(), (
+        "the skipped recording was written as though it had played")
