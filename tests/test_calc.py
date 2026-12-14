@@ -9,6 +9,7 @@ reproduces their rounding.
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -289,7 +290,6 @@ def test_the_documented_preset_count_and_names_match_the_table():
     where a reader goes looking for their own authority. Add a preset and forget
     the prose and the first command anyone runs, `muezzin methods`, disagrees
     with the page they are reading; this is the check that keeps them equal."""
-    from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
@@ -315,7 +315,6 @@ def test_the_example_profile_describes_the_place_it_names():
     the file's own numbers and asks whether they land where its own words say, and then
     asks the height sentence whether the arithmetic behind its figures still holds."""
     import re
-    from pathlib import Path
 
     from muezzin import places
 

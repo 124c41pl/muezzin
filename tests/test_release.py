@@ -2494,7 +2494,7 @@ def test_the_shipped_commands_leave_the_panel_port_to_the_environment():
 
     What makes the bare spelling load-bearing is the parser, and that half is already
     pinned: cli.py:967 gives --web a const that reads the environment, and
-    tests/test_cli.py:357 proves a number typed out loud beats the variable. Neither one
+    tests/357:356 proves a number typed out loud beats the variable. Neither one
     looks at the two commands that decide this on other people's machines. Pin a number in
     one of them and nothing complains: the container comes up, the page answers, and the
     commented port lines at docker-compose.yml:41-42 - the documented way to run a second

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import signal
 import socket
+from pathlib import Path
 
 import pytest
 
@@ -194,7 +195,6 @@ def test_both_starters_name_the_height_line_without_setting_it():
     position rather than a height. So the only place a person learns the line exists is
     the profile they started from. It is commented out in both, because a height
     inherited from a sample is a wrong height quietly written into somebody's day."""
-    from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     example = (root / "config" / "example.yaml").read_text(encoding="utf-8")
@@ -213,7 +213,6 @@ def test_the_docs_quote_times_the_example_profile_still_prints(capsys):
     that documents it. The doc's sentence is a measurement, so this re-measures: same
     file, same date, and the two quoted clock times have to be the two printed ones."""
     import re
-    from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     doc = (root / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8")
@@ -558,7 +557,6 @@ def _flag_default(command: str, flag: str) -> int:
     """The default the subparser names in cli.py carry, read off the parser's own block
     rather than from a number written in this file."""
     import re
-    from pathlib import Path
 
     source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
         encoding="utf-8")
@@ -583,7 +581,6 @@ def test_the_days_the_readme_describes_are_the_days_the_flags_default():
     cli.py, and the arithmetic has to close - the flag value the sentence names is one
     day plus the days it says follow it."""
     import re
-    from pathlib import Path
 
     window = _flag_default("next", "days")
     single = _flag_default("times", "days")
@@ -634,7 +631,6 @@ def _ports_the_parser_stands_on():
     """The two ports the command line falls back to when nothing else names one, read out
     of cli.py: the page's `--web` bare value and `--port` default, and the box's `--port`."""
     import re
-    from pathlib import Path
 
     source = (Path(__file__).resolve().parent.parent / "src" / "muezzin" / "cli.py").read_text(
         encoding="utf-8")
@@ -664,7 +660,6 @@ def test_the_page_port_the_documents_dial_is_the_port_the_page_stands_on():
     8021, or `--web 8080` for a second container - are not touched: they name a choice the
     reader is making, not the port the program falls back to."""
     import re
-    from pathlib import Path
 
     figures = _ports_the_parser_stands_on()
     page = figures["web default"]
@@ -744,7 +739,6 @@ def test_the_port_a_box_answers_on_is_the_port_the_daemon_dials():
     what is pinned here is the fallback the three pieces share when it does not."""
     import inspect
     import re
-    from pathlib import Path
 
     from muezzin import box as box_module
 
@@ -794,7 +788,6 @@ def test_the_times_header_says_hanafi_of_the_ratio_the_file_means(tmp_path, caps
     moved in one place left three doors calling a Hanafi profile standard, the page
     disagreeing with the file it just read. So move the ratio once and every door follows."""
     import re
-    from pathlib import Path
 
     from muezzin import calc
 
@@ -942,7 +935,6 @@ def test_the_setup_notes_promise_the_exit_codes_init_and_daemon_really_return(tm
     and compared with what the commands return, including the `media` folder the first one
     promises to create."""
 
-    from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
     note = (root / "packaging" / "windows-service" / "README.md").read_text(encoding="utf-8")
