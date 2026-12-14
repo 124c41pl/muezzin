@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from muezzin import localplay
 from muezzin.box import Box
 
 # a stub "player": copy the file it was handed to a marker path so the test can
@@ -506,3 +507,23 @@ def test_the_box_reports_the_port_it_actually_got_and_the_player_behind_it(tmp_p
         assert b.port != 0, "the box was left on the port it asked for instead of the one it got"
     finally:
         b.stop()
+
+
+def test_a_box_that_failed_halfway_still_says_what_it_got_through(box, caplog):
+    """`/status` is where a household looks to see what the speaker in the hall actually
+    did this morning, and the answer has to survive a playback that went wrong partway
+    through a list. The first recording was heard; the second was refused by the player.
+    Losing the record of the first one is how a morning reads as silent when the adhan did
+    go out - and how the person checking concludes the whole day was missed."""
+    b, _marker = box
+    b.player_cmd = [sys.executable, "-c",
+                    "import sys\nraise SystemExit(1 if 'bad' in sys.argv[1] else 0)"]
+    with (caplog.at_level(logging.INFO, logger="muezzin.box"),
+          pytest.raises(localplay.LocalPlaybackError)):
+        b.play([], {"good.mp3": base64.b64encode(b"ID3" + bytes([3]) + b"audio").decode(),
+                    "bad.mp3": base64.b64encode(b"ID3" + bytes([3]) + b"audio").decode()})
+    assert b.last["played"] == ["good.mp3"], (
+        f"the box forgot what it had already played: {b.last}")
+    assert "playing good.mp3 on this box (player: stub)" in caplog.text, (
+        "the box did not say which recording went to which player, which is what a person "
+        "reads when the speaker stayed quiet")
