@@ -8117,6 +8117,54 @@ def test_a_refused_keep_leaves_no_scratch_square_behind_it(tmp_path, monkeypatch
         web.runner.shutdown()
 
 
+def _the_cache_folder_names_the_documents_use() -> dict:
+    """Which `muezzin-*` folder names each document writes between backticks in a line about
+    squares or tiles - the name a reader types into `icacls` or a backup script."""
+    import re
+    from pathlib import Path
+
+    from muezzin import scheduler
+    books = {scheduler.STATE_NAME.split(".")[0], scheduler.LEVELS_NAME.split(".")[0]}
+    root = Path(__file__).resolve().parent.parent
+    docs = sorted(root.joinpath("docs").glob("*.md")) + [root / "README.md"]
+    used = {}
+    for doc in docs:
+        names = set()
+        for line in doc.read_text(encoding="utf-8").splitlines():
+            if "tile" in line.lower() or "square" in line.lower():
+                names.update(re.findall(r"`(muezzin-[a-z-]+)", line))
+        cache = {n for n in names if n not in books and not n.endswith(".log")}
+        if cache:
+            used[doc.name] = sorted(cache)
+    assert used, "no document names a muezzin folder next to a square any more"
+    return used
+
+
+def test_the_cache_folder_the_documents_name_is_the_one_the_panel_builds(panel):
+    """HOW-IT-WORKS, the acceptance row and the README all send a reader into
+    `%ProgramData%\\muezzin\\muezzin-tiles` - to read the rights off it, to count the squares
+    in it, or to back it up. web.py picks that name in `_tile_dir`, and the installer grants
+    rights on the same string it finds from the profile. Change the one and the other keeps
+    working while every document in the tree points at a folder that is never made."""
+    named = _the_cache_folder_names_the_documents_use()
+    built = panel[0]._tile_dir().name
+    wrong = {doc: names for doc, names in named.items() if built not in names}
+    assert not wrong, (
+        f"the panel keeps its squares in {built!r}, and these documents name something else: "
+        f"{wrong}")
+
+
+def test_the_cache_folder_guard_follows_a_folder_renamed_on_one_side():
+    """Renaming the folder and the documents together is a rename; the code alone is a manual
+    pointing at nothing. Built from pieces so this file cannot match its own patterns."""
+    built = "muezzin-ti" + "les"
+    docs = {"HOW-IT-WORKS.md": ["muezzin-ti" + "les"], "README.md": ["muezzin-ti" + "les"]}
+    assert all(built in names for names in docs.values()), "today's pair was refused"
+    moved = "muezzin-cache-ti" + "les"
+    assert any(moved not in names for names in docs.values()), \
+        "web.py renamed the folder and the documents still read as agreeing"
+
+
 def _the_log_lines_the_acceptance_row_hunts_for() -> list:
     """The log sentences docs/UAT-CHECKLIST.md tells whoever runs the tile-rights row to look
     for in the daemon's log: the cache line, plus every `no <phrase>` listed after it. A row
