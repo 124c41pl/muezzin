@@ -8087,3 +8087,58 @@ def test_the_map_log_guard_follows_a_sentence_reworded_on_one_side():
         "the panel reworded its line and the paragraph quoting the old one read as fine"
 
 
+def _the_log_lines_the_acceptance_row_hunts_for() -> list:
+    """The log sentences docs/UAT-CHECKLIST.md tells whoever runs the tile-rights row to look
+    for in the daemon's log: the cache line, plus every `no <phrase>` listed after it. A row
+    that sends a person hunting for a line nobody writes proves nothing either way."""
+    import re
+    from pathlib import Path
+
+    text = Path(__file__).resolve().parent.parent.joinpath(
+        "docs", "UAT-CHECKLIST.md").read_text(encoding="utf-8")
+    anchor = "no `the map sq" + "uare was not kept`"
+    found = {anchor[4:-1]}
+    for hit in re.finditer(re.escape(anchor), text):
+        window = text[hit.end():hit.end() + 200].split("|")[0]
+        found.update(re.findall(r"no `([a-z][a-z -]{8,})`", window))
+    assert len(found) >= 3, (
+        f"the acceptance row hunts for {sorted(found)}; it used to name the cache line, the "
+        "state book and the borrowed-level book")
+    return sorted(found)
+
+
+def test_every_log_line_the_acceptance_row_hunts_for_is_a_line_something_logs():
+    """Row C21's pass is `no `the map square was not kept`, no `cannot write`, no `cannot
+    write the borrowed-level book`` in `C:\\ProgramData\\muezzin\\logs` after an upgrade that
+    changed which account writes. Those three sentences are the row's whole answer, and they
+    are the code's words, not the row's: web.py logs the first, scheduler.py the second,
+    backends.py the third. Reword any of them and the row tells a tester to read an absence
+    that every build produces, which reads as a pass. Nothing in the tree connected them."""
+    hunt = _the_log_lines_the_acceptance_row_hunts_for()
+    cache = _the_log_lines_the_panel_writes_when_a_square_cannot_be_kept()
+    missing = [line for line in cache if line not in hunt]
+    assert not missing, (
+        f"the panel logs {missing} when a square cannot be kept, and row C21 hunts for {hunt} "
+        "instead")
+    logged = _the_log_lines_the_program_writes()
+    invented = [line for line in hunt if not any(line in whole for whole in logged)]
+    assert not invented, (
+        f"row C21 hunts for {invented}, and nothing in the program logs a line beginning with "
+        "those words")
+
+
+def test_the_acceptance_row_log_guard_follows_a_line_reworded_on_one_side():
+    """Renaming a logged sentence and the row that quotes it together is a rename; one side
+    alone leaves a tester reading an absence nobody produced. Built from pieces so this file
+    cannot match its own patterns."""
+    hunt = ["the map sq" + "uare was not kept", "cannot write",
+            "cannot write the borrowed-level book"]
+    logged = ["the map square was not kept ", "cannot write muezzin-state.json: ",
+              "cannot write the borrowed-level book to "]
+    assert all(any(line in whole for whole in logged) for line in hunt), \
+        "today's pair was refused"
+    renamed = [line.replace("borrowed-level book", "level book") for line in hunt]
+    assert not all(any(line in whole for whole in logged) for line in renamed), \
+        "backends.py renamed its sentence and the row quoting the old one read as fine"
+
+
