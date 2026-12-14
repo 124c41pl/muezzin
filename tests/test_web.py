@@ -8867,3 +8867,30 @@ def test_a_location_the_page_wrote_is_read_back_from_the_log_in_the_same_shape(p
     said = f"location set to {loc['latitude']:.6f}, {loc['longitude']:.6f} ({loc['timezone']})"
     saying = [r.getMessage() for r in caplog.records if "location set to" in r.getMessage()]
     assert saying == [said], f"the log wrote a different place than the page was handed: {saying}"
+
+
+def test_the_panel_opens_saying_the_address_it_can_be_reached_at(tmp_path, caplog):
+    """The panel is asked for on a phone, so the one line it writes at startup has to carry an
+    address the phone can actually type: the port it was given when it asked for any free one,
+    and the machine's own LAN address rather than the loopback nobody outside it can reach. A
+    line saying port 0, or 127.0.0.1 on a box that has a LAN address, sends a person typing an
+    address that was never there."""
+    profile, _ = profile_for(tmp_path)
+    runner = Runner(profile)
+    web = WebPanel(runner, port=0)
+    try:
+        with caplog.at_level(logging.INFO, logger="muezzin.web"):
+            web.start()
+        said = [r.getMessage() for r in caplog.records if "web panel at" in r.getMessage()]
+        assert len(said) == 1, f"the panel did not say where it opened: {said}"
+        assert web.port != 0, "the panel never took a real port"
+        written = said[0].split("web panel at ", 1)[1]
+        assert written.startswith("http://"), said[0]
+        # The address in the sentence is asked the question a phone would ask it.
+        with urllib.request.urlopen(written + "/api/state", timeout=10) as resp:
+            assert resp.status == 200, written
+            state = json.loads(resp.read().decode("utf-8"))
+        assert state["outputs"], f"the address {written!r} answered, but not as the panel"
+    finally:
+        web.stop()
+        runner.shutdown()
