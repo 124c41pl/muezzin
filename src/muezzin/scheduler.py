@@ -18,7 +18,7 @@ import queue
 import threading
 import time
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable
 
 from . import calc, localplay, release_version
 from .config import EventConfig, OutputConfig, Profile, zone_of
@@ -157,7 +157,7 @@ def _day_names_to_index(names: Iterable[str]) -> set[int]:
 
 
 def _wall_clock(date: dt.date, hours: float, tzname: str,
-                offset_hours: Optional[float] = None) -> dt.datetime:
+                offset_hours: float | None = None) -> dt.datetime:
     """The instant a decimal-hours value describes.
 
     With offset_hours the value is on calc's scale: hours past midnight measured against
@@ -179,7 +179,7 @@ def _wall_clock(date: dt.date, hours: float, tzname: str,
     return naive.replace(tzinfo=scale).astimezone(zone)
 
 
-def upcoming(profile: Profile, now: Optional[dt.datetime] = None, days: int = 2) -> list[ScheduledEvent]:
+def upcoming(profile: Profile, now: dt.datetime | None = None, days: int = 2) -> list[ScheduledEvent]:
     """Events from today through `days` ahead, in chronological order, past ones dropped."""
     now = now or dt.datetime.now(dt.timezone.utc)
     local_today = now.astimezone(zone_of(profile.location.timezone)).date()
@@ -271,7 +271,7 @@ class Runner:
         # file at all.
         self._said: dict = {}
         self._settled: dict = {}
-        self._state_path: Optional[Path] = None
+        self._state_path: Path | None = None
         if getattr(profile, "path", None) is not None:
             self._state_path = Path(profile.path).parent / STATE_NAME
         self._read_state()
@@ -394,7 +394,7 @@ class Runner:
             self._play_lock.release()
         return bool(self._retired)
 
-    def play_now(self, name: str, media: list[str], volume: Optional[float] = None) -> list[str]:
+    def play_now(self, name: str, media: list[str], volume: float | None = None) -> list[str]:
         """Play files through one output right now - what the web panel's test
         button and `muezzin play-now` use.
 

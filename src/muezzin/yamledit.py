@@ -20,7 +20,7 @@ functions goes through `load_profile` before it reaches the file (see
 from __future__ import annotations
 
 import re
-from typing import Iterable, Optional
+from typing import Iterable
 
 import yaml
 
@@ -59,7 +59,7 @@ def find_block(text, key):
     return hit
 
 
-def block_lines(text: str, key: str) -> Optional[list[str]]:
+def block_lines(text: str, key: str) -> list[str] | None:
     """The lines under a top-level key, without the `key:` line itself."""
     found = find_block(text, key)
     if found is None:
@@ -145,7 +145,7 @@ def _key_indent(entry_text):
     return base + 2
 
 
-def _own_field_lines(text: str, key: str) -> Optional[list[str]]:
+def _own_field_lines(text: str, key: str) -> list[str] | None:
     """The lines setting fields directly on `key`, and not on something inside it.
 
     Indentation is the only thing that tells those apart, and counting a nested
@@ -177,7 +177,7 @@ def block_fields(text: str, key: str) -> list[str]:
     return out
 
 
-def block_value(text: str, key: str, field: str) -> Optional[str]:
+def block_value(text: str, key: str, field: str) -> str | None:
     """Read one field of a block, whether the block is written as lines or on one line.
 
     `method:` may be a block of knobs or the one-line map `muezzin init` used to
@@ -201,7 +201,7 @@ def block_value(text: str, key: str, field: str) -> Optional[str]:
     return None
 
 
-def block_list(text: str, key: str, field: str) -> Optional[list[str]]:
+def block_list(text: str, key: str, field: str) -> list[str] | None:
     """Read a list field of a block, however the list itself was written.
 
     `library:` holds back the names of recordings, and a list of names goes either
@@ -472,7 +472,7 @@ def _entry_text(entry) -> str:
     return entry["text"] if isinstance(entry, dict) else str(entry)
 
 
-def _quoted_end(text: str) -> Optional[int]:
+def _quoted_end(text: str) -> int | None:
     """Where the closing quote mark of a quoted scalar sits, or None if it never arrives.
 
     `text` starts with the opening quote. A backslash carries the next two characters,
@@ -493,7 +493,7 @@ def _quoted_end(text: str) -> Optional[int]:
     return None
 
 
-def _value_of(raw: str) -> Optional[str]:
+def _value_of(raw: str) -> str | None:
     """One scalar from the text after `field:`, quoting and comments undone.
 
     The comment matters more than it looks: in the starter profile the line is
@@ -576,7 +576,7 @@ def _dash_list(lines: list[str], own: int) -> list[str]:
     return out
 
 
-def _split_pair(body: str) -> Optional[tuple[str, str]]:
+def _split_pair(body: str) -> tuple[str, str] | None:
     """Split `name: value` when the name may be quoted and the value may hold colons.
 
     A room's name in the Google Home app is "Kitchen speaker", but it can also be
@@ -738,7 +738,7 @@ def edit_entry_map(text, key, index, field, name, value):
     return _splice(text, row, out)
 
 
-def _entry_lines(fields: dict, comment: Optional[str] = None) -> list[str]:
+def _entry_lines(fields: dict, comment: str | None = None) -> list[str]:
     """One entry, written the way a person would: dash on the first field."""
     lines = []
     if comment:
@@ -753,7 +753,7 @@ def _indented(lines: list[str], prefix: str) -> list[str]:
     return [prefix + line if line.strip() else line for line in lines]
 
 
-def append_entry(text: str, key: str, fields: dict, comment: Optional[str] = None) -> str:
+def append_entry(text: str, key: str, fields: dict, comment: str | None = None) -> str:
     """Add one entry to the end of a top-level list, matching the file's style.
 
     The new entry goes after the last existing one and is given that entry's dash
