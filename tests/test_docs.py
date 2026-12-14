@@ -2445,6 +2445,85 @@ def test_the_pointer_guard_follows_a_file_its_pointers_moved_past():
         "a pointer at a file that no longer has that name read as fine")
 
 
+# The guard above reads the first number of a span and stops. A span is written as
+# "lines A through B of that file", and the second number is the part that goes
+# quietly wrong: the file grows, whoever edits reads the start as still true, and
+# the far end drifts onto a blank line or - worse - below the start, which is the
+# shape a range has when its endpoints were swapped and nobody looked.
+RANGED = re.compile(r"\b((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|"
+                    r"toml|xml)):(\d+)-(\d+)")
+
+
+def _the_ranges_named_by(text):
+    """Each `name.ext:A-B` in the text, with the folder spelled out when the writer spelled it."""
+
+    return [
+        (match.group(1), int(match.group(2)), int(match.group(3)))
+        for match in RANGED.finditer(text)
+    ]
+
+
+def test_every_line_range_the_repo_points_at_is_a_range_that_exists():
+    """The far end of a span gets no reader at all: a person follows the first number,
+    sees something on it, and walks away believing the span too.
+
+    So this checks the three ways a span lies while its start still looks fine - the
+    two endpoints written the wrong way round, a far end past the end of the file, and
+    a far end that landed on a blank line after the paragraph it describes moved. A
+    citation that spells out its folder (`docs/HOW-IT-WORKS.md`) is followed to that
+    one file; a bare shared name (`README.md` is written in three places) passes if any
+    file of that name carries the span, for the same reason the pointer guard allows
+    it: the sentence around the citation says which one was meant.
+    """
+
+    sources = _the_files_whose_pointers_this_guard_reads()
+    lines_of = {path: path.read_text(encoding="utf-8-sig").splitlines() for path in sources}
+
+    broken = []
+    seen = 0
+    for path in sources:
+        for name, start, end in _the_ranges_named_by("\n".join(lines_of[path])):
+            seen += 1
+            holding = ([other for other in lines_of
+                        if other.relative_to(REPO).as_posix() == name] if "/" in name
+                       else [other for other in lines_of if other.name == name])
+            if not holding:
+                broken.append(f"{path.name} spans {name}, which nothing here is called")
+            elif end < start:
+                broken.append(f"{path.name} spans {name} from line {start} to {end}, which is "
+                              "not a range: the far end is before the near one")
+            elif not any(1 <= start <= end <= len(lines_of[other])
+                         and lines_of[other][start - 1].strip()
+                         and lines_of[other][end - 1].strip() for other in holding):
+                broken.append(f"{path.name} spans lines {start}-{end} of {name}, and every "
+                              "file called that stops short of the far end or has a blank on "
+                              "one of the two")
+    assert seen >= 40, (
+        f"only {seen} spans were read, and these files write far more than that; the guard "
+        "stopped finding them rather than the repo stopping using them")
+    assert not broken, "; ".join(broken)
+
+
+def test_the_range_guard_follows_a_span_whose_paragraph_moved():
+    """A span whose far end was retyped when the text under it moved is a kept span."""
+
+    def current(spans, files):
+        for name, start, end in spans:
+            if name not in files or end < start:
+                return False
+            if not 1 <= start <= end <= len(files[name]):
+                return False
+            if not files[name][start - 1].strip() or not files[name][end - 1].strip():
+                return False
+        return True
+
+    page = ["# heading", "the claim", "the reason", "", "next section"]
+    assert current([("a.md", 2, 3)], {"a.md": page}), "a span over two real lines was refused"
+    assert not current([("a.md", 3, 2)], {"a.md": page}), "endpoints the wrong way round read as fine"
+    assert not current([("a.md", 2, 4)], {"a.md": page}), "a far end that moved onto a blank read as fine"
+    assert not current([("a.md", 2, 9)], {"a.md": page}), "a far end past the end of the file read as fine"
+
+
 # A name spelled with a capital and a dot - `Panel.test_play` - is the prose saying
 # "this is the code". The class half is what goes stale, because the file a person
 # opens is `web.py`, and the word in it is `WebPanel`.
@@ -3692,7 +3771,7 @@ def test_the_sound_guard_follows_a_player_being_swapped():
 
 
 def _the_stop_paragraph_the_readme_writes(readme: str):
-    """The paragraph at README.md:314-321 about the test/stop pair. Returns how many seconds
+    """The paragraph at README.md:314-320 about the test/stop pair. Returns how many seconds
     it says a stop press rests the row for, how many extra looks it says the page takes, how
     often the page refreshes as a whole, and whether it credits the daemon with saying which
     row is held. None for a claim the paragraph no longer makes."""
@@ -3734,7 +3813,7 @@ def _the_breath_and_the_looks_the_page_keeps():
 
 
 def test_what_the_readme_says_a_stop_press_does_is_what_the_page_does():
-    """README.md:314-321 tells a reader why the two buttons on an output row behave the way
+    """README.md:314-320 tells a reader why the two buttons on an output row behave the way
     they do: "The stop is there because the daemon says which row it is holding. That same
     word keeps the row's **test** button out of reach until the rooms have really let go, and
     a stop press adds a five-second breath on top of that, so the next press cannot turn into
@@ -4786,12 +4865,12 @@ def _the_changes_the_read_only_refusal_names():
 
 
 def test_the_changes_the_read_only_help_lists_are_the_ones_the_panel_refuses():
-    """cli.py:909-905 sells `--read-only` as stopping three things: "no saving the profile, no
-    adding recordings, no playing test files". web.py:2753-2745 is where a person meets the flag,
+    """cli.py:910-913 sells `--read-only` as stopping three things: "no saving the profile, no
+    adding recordings, no playing test files". web.py:2776-2783 is where a person meets the flag,
     and it answers the same three: "restart without --read-only to change the profile, add
     recordings or play test files".
 
-    cli.py:901-901 spells out, in a comment, that those two lists are meant to be the same words -
+    cli.py:903-905 spells out, in a comment, that those two lists are meant to be the same words -
     which is exactly the situation where a list goes stale, because the intent is written down and
     nothing checks it. Dropping "test files" from the help text, or shortening the refusal to
     "change the profile", left both sides passing: 1333:1332 only asserts that
@@ -5291,7 +5370,7 @@ def _the_device_tables_the_command_prints():
     """cli.py:570-585 prints those two tables: the speaker header names its columns from
     `{'speaker / group':<28} {'model':<26} {'group':<6}`, and the box header from
     `{'box':<28} {'protocol':<16} {'player':<10}`, each followed by a plain `address`. The box
-    rows print `b["kind"]` under protocol, and backends.py:1773-1782 stamps that kind on every
+    rows print `b["kind"]` under protocol, and backends.py:1789-1798 stamps that kind on every
     box it reads back from mDNS.
 
     Returns (speaker header cells, box header cells, protocol values the code can print), or None
@@ -5375,7 +5454,7 @@ def test_the_device_table_guard_follows_a_column_being_renamed():
 
 
 def _the_group_column_the_manual_prints():
-    """HOW-IT-WORKS.md:770-778 prints the speaker half of the `muezzin devices` answer with a
+    """HOW-IT-WORKS.md:770-777 prints the speaker half of the `muezzin devices` answer with a
     `group` column: the two groups read `yes` and each is followed by an indented line beginning
     `members: `, the two speakers read `-` and neither has such a line.
 
@@ -5426,7 +5505,7 @@ def _the_group_column_the_command_prints():
 
 
 def test_the_group_column_the_manual_prints_is_the_one_the_command_prints():
-    """docs/HOW-IT-WORKS.md:770-778 is the part of the `muezzin devices` screenshot that tells a
+    """docs/HOW-IT-WORKS.md:770-777 is the part of the `muezzin devices` screenshot that tells a
     reader how to read it: a group says `yes` under `group` and lists its speakers on an indented
     line below, a speaker says `-` and has no such line. Both spellings and the indentation come
     out of cli.py:573 and :579, which pick the word from a conditional and pad the members line by

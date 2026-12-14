@@ -615,7 +615,7 @@ def test_what_a_person_mounts_is_what_the_container_reads():
     r"""Two documents tell a person to type a docker run, and nothing joined its mounts to
     the folders the image actually reads.
 
-    README.md:388-390 and docs/HOW-IT-WORKS.md:1101-1104 both mount the profile folder and
+    README.md:388-390 and docs/HOW-IT-WORKS.md:1101-1103 both mount the profile folder and
     the audio folder, docker-compose.yml:27-29 mounts the same two plus the output folder,
     and the names on the container side are not decoration: docker-entrypoint.sh:17 writes
     the starter profile at `$CONFIG` (line 20 points its media at the audio mount) and

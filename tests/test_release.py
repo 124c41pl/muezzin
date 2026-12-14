@@ -1072,7 +1072,7 @@ def test_the_installer_copies_every_recording_the_library_offers():
 
     One thing this deliberately does not hold the installer to: `CONTENT_TYPES` at
     `web.py:117`, which is smaller than the set on purpose. It answers what a
-    browser can be handed for the page's own preview, and `web.py:113-108` says
+    browser can be handed for the page's own preview, and `web.py:113-116` says
     plainly that a kind missing from it is refused "with a reason in it". A
     recording the page cannot preview is still a recording the speakers can be sent,
     so the copy follows the library's list and not the preview's."""
