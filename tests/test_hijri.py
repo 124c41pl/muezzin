@@ -218,3 +218,84 @@ def test_markers_show_up_on_the_day_they_fall_on():
 
 def test_every_marker_kind_is_one_the_page_knows_how_to_paint():
     assert {kind for (_, _, _, _, kind) in OBSERVANCES} <= {"mourn", "celebrate", "plain"}
+
+
+def _the_counts_the_manual_quotes_for_this_calendar() -> tuple:
+    """The figures HOW-IT-WORKS.md quotes about how this calendar compares with printed ones:
+    how many dates were sampled, how many land on the same Gregorian day, how many land a day
+    early, and how many printed days have no name here. The prose wraps mid-sentence, so it is
+    folded onto one line before it is read."""
+
+    import re
+    from pathlib import Path
+
+    manual = Path(__file__).resolve().parent.parent / "docs" / "HOW-IT-WORKS.md"
+    prose = " ".join(manual.read_text(encoding="utf-8").split())
+    at = prose.find("Measured against published calendars")
+    assert at >= 0, "the manual stopped saying this calendar was measured against printed ones"
+    window = prose[at:at + 420]
+
+    sampled = re.findall(r"on (\d+) sampled dates", window)
+    agreement = re.findall(
+        r"(\d+) of the (\d+) land on the same Gregorian day, (\d+) land one day early", window)
+    wordless = {"no": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+    nameless = re.findall(rf"and ({'|'.join(wordless)}) printed calendar day", window)
+    assert len(sampled) == 1 and len(agreement) == 1 and len(nameless) == 1, (
+        f"the manual's measurement sentence no longer reads as one sentence: {window[:200]}")
+    return (int(sampled[0]), int(agreement[0][1]), int(agreement[0][0]), int(agreement[0][2]),
+            wordless[nameless[0]])
+
+
+def test_the_manual_quotes_the_agreement_the_suite_measures():
+    """The manual does not just say this calendar is close to printed calendars, it quotes the
+    measurement: 26 sampled dates, 13 on the same day, 13 a day early, one printed day with no
+    name here, and it promises that the pytest suite pins those counts. Nothing compared those
+    four numbers to the counts the suite actually takes, so a sample date added to PUBLISHED,
+    or an epoch refit that moves a couple of dates, leaves the manual reciting a measurement
+    nobody made anymore while its own test keeps passing on the new counts.
+
+    The four figures are checked against the sample itself, not against the constants in this
+    file, so the agreement is re-measured here rather than compared to a second copy of it."""
+
+    from pathlib import Path
+
+    sampled, of_total, same, early, nameless = _the_counts_the_manual_quotes_for_this_calendar()
+    assert sampled == len(PUBLISHED), (
+        f"the manual says {sampled} dates were sampled and this file shows {len(PUBLISHED)}")
+    assert of_total == sampled, (
+        f"the manual splits the sample {of_total} ways but says {sampled} dates were sampled")
+
+    gaps = [_gap(date, want) for date, want in PUBLISHED]
+    assert (gaps.count(0), gaps.count(1)) == (same, early), (
+        f"the manual quotes {same} dates on the same day and {early} a day early; measured now "
+        f"it is {gaps.count(0)} and {gaps.count(1)}, and nothing else in the suite says so")
+    assert (same, early) == (EXACT, AHEAD), (
+        f"the manual quotes {same}/{early} and the pinned counts in this file are "
+        f"{EXACT}/{AHEAD}")
+
+    nameless_here = sum(1 for _, (year, month, day) in PUBLISHED if day > month_days(year, month))
+    assert nameless == nameless_here == NO_NAME_HERE, (
+        f"the manual says {nameless} printed day has no name here; this reckoning refuses "
+        f"{nameless_here} of the sampled days and the pinned count is {NO_NAME_HERE}")
+    assert "suite pins those counts" in " ".join(
+        (Path(__file__).resolve().parent.parent / "docs" / "HOW-IT-WORKS.md")
+        .read_text(encoding="utf-8").split()), (
+        "the manual promised the pytest suite pins these counts and stopped saying it")
+
+
+def test_the_count_guard_follows_a_figure_the_manual_remeasured():
+    """A count retyped in the manual alone is a document quoting a measurement nobody made."""
+
+    from pathlib import Path
+
+    manual = Path(__file__).resolve().parent.parent / "docs" / "HOW-IT-WORKS.md"
+    keep = manual.read_bytes()
+    try:
+        moved = keep.decode("utf-8").replace("13 of\nthe 26 land", "12 of\nthe 26 land")
+        assert moved != keep.decode("utf-8"), "the manual's figure is not where the guard reads it"
+        manual.write_text(moved, encoding="utf-8", newline="\n")
+        _, _, same, early, _ = _the_counts_the_manual_quotes_for_this_calendar()
+        assert (same, early) != (EXACT, AHEAD), (
+            "the manual was left quoting a count it no longer makes and the guard still agreed")
+    finally:
+        manual.write_bytes(keep)
