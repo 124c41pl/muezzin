@@ -421,6 +421,36 @@ def test_a_daemon_that_restarts_says_the_last_adhan_only_once(tmp_path, caplog, 
             "the restarted daemon read the note and never mentioned it"
 
 
+def test_a_daemon_born_late_over_a_call_says_how_late_it_was(tmp_path, caplog, monkeypatch):
+    """A daemon that starts up inside the grace window plays the call it missed - that is
+    what the window is for - and the number it writes down is the whole explanation for a
+    house that hears an adhan a quarter of an hour after the prayer time. The sentence is
+    quoted in the incident notes for the double-asr of 2026-11-30, where it is the trail
+    that showed the second one came from a new process and not a stuck speaker, so it has
+    to say how late the call was and not merely that one is being played."""
+    from muezzin import scheduler as sched
+
+    profile, out = profile_for(tmp_path)
+    sev = _heard_recently(profile, 9)
+    monkeypatch.setattr(sched, "upcoming", lambda pr, now=None, days=2: [sev])
+    runner = Runner(profile)
+    thread = threading.Thread(target=runner.run_forever, daemon=True)
+    try:
+        with caplog.at_level(logging.WARNING, logger="muezzin.scheduler"):
+            thread.start()
+            deadline = time.time() + 10
+            while time.time() < deadline and not (out / "fajr.mp3").exists():
+                time.sleep(0.05)
+            runner.stop()
+            thread.join(10)
+    finally:
+        runner.shutdown()
+
+    assert (out / "fajr.mp3").exists(), "a call nine minutes late was left unplayed"
+    assert "came due 9 min ago, playing it now" in caplog.text, (
+        f"the late call was played without saying how late it was: {caplog.text}")
+
+
 
 def test_a_note_written_by_something_else_leaves_the_daemon_without_memory(tmp_path, caplog):
     """Two shapes of note are not the daemon's own, and both have to be refused out loud. A
