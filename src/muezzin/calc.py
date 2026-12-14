@@ -233,7 +233,6 @@ def compute_times(loc: Location, date, params: MethodParams, asr_shadow: float =
     sunrise = time_at_angle(base_angle)
     sunset = time_at_angle(base_angle)
     sunrise = before_noon(sunrise)
-    sunset = sunset
 
     fajr = time_at_angle(params.fajr_angle)
     fajr = before_noon(fajr)

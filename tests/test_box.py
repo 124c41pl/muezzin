@@ -256,5 +256,5 @@ def test_a_chunked_request_is_answered_and_closed(box):
         sock.sendall(b"POST /play HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
                      b"5\r\nhello\r\n0\r\n\r\n")
         reply = sock.recv(4096).decode("latin-1")
-    assert reply.startswith("HTTP/1.0 501") or reply.startswith("HTTP/1.1 501"), reply.splitlines()[0]
+    assert reply.startswith(("HTTP/1.0 501", "HTTP/1.1 501")), reply.splitlines()[0]
 

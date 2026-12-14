@@ -166,7 +166,7 @@ def test_an_event_that_draws_from_the_library_says_so_on_the_page(panel):
     status, body = call(web.port, "/api/config", {"text": edited})
     assert status == 200, body
     _, st = call(web.port, "/api/state")
-    row = [e for e in st["upcoming"] if e["name"] == "fajr-adhan"][0]
+    row = next(e for e in st["upcoming"] if e["name"] == "fajr-adhan")
     assert row["random"] == 2 and row["media"] == ["fajr.mp3"], row
     assert [e["random"] for e in st["events"] if e["name"] == "fajr-adhan"] == [2]
     _, html = call(web.port, "/", raw=True)

@@ -55,7 +55,7 @@ def rgb(spec):
 
 
 def mix(a, b, t):
-    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
 # --- shape predicates, all in the tile's own 0..1 coordinate space ----------
@@ -253,8 +253,8 @@ def render(variant, size):
                 if a:
                     for i in range(3):
                         col[i] = col[i] * (1 - a) + colour[i] * a
-            r, g, b = (int(round(c)) for c in col)
-            row += bytes((b, g, r, int(round(255 * tile))))
+            r, g, b = (round(c) for c in col)
+            row += bytes((b, g, r, round(255 * tile)))
         out += row
     return bytes(out)
 

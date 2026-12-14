@@ -285,7 +285,7 @@ def test_next_says_the_sound_starts_a_few_seconds_early(tmp_path, capsys):
     quiet = SPEAKERS.replace("  - name: study\n    kind: google_cast\n    target: Study speaker\n", "")
     path.write_text(quiet, encoding="utf-8")
     assert main(["next", "-c", str(path)]) == 0
-    line = [ln for ln in capsys.readouterr().out.splitlines() if "fajr-adhan" in ln][0]
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if "fajr-adhan" in ln)
     assert "early" not in line, line
 
 
@@ -298,12 +298,12 @@ def test_next_says_which_rows_draw_from_the_library(tmp_path, capsys):
     both = SPEAKERS.replace("    media: [fajr.mp3]", "    media: [fajr.mp3]\n    random: 3")
     path.write_text(both, encoding="utf-8")
     assert main(["next", "-c", str(path)]) == 0
-    line = [ln for ln in capsys.readouterr().out.splitlines() if "fajr-adhan" in ln][0]
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if "fajr-adhan" in ln)
     assert "[fajr.mp3 + 3 at random]" in line, line
     path.write_text(SPEAKERS.replace("    media: [fajr.mp3]", "    random: 2"),
                     encoding="utf-8")
     assert main(["next", "-c", str(path)]) == 0
-    line = [ln for ln in capsys.readouterr().out.splitlines() if "fajr-adhan" in ln][0]
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if "fajr-adhan" in ln)
     assert "[2 at random]" in line, line
 
 

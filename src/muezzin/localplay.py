@@ -55,7 +55,7 @@ class Stopped(RuntimeError):
 class _Handle:
     """One player that is going right now, and the one call that ends it."""
 
-    __slots__ = ("stop_with", "asked")
+    __slots__ = ("asked", "stop_with")
 
     def __init__(self, stop_with):
         self.stop_with = stop_with
@@ -69,7 +69,7 @@ class _Handle:
 # called play_file() sits inside it until the file ends, and the only thing that can
 # end it early is some other thread reaching the player - which is what an ask to
 # stop a test, or a box being told to go quiet, turns into.
-_playing: list["_Handle"] = []
+_playing: list[_Handle] = []
 _playing_lock = threading.Lock()
 
 
