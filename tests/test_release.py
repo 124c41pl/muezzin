@@ -979,7 +979,7 @@ def test_the_installer_reads_media_dir_the_way_the_daemon_reads_it():
     reads it with a scanner of its own: Inno's [Code] has no YAML parser, so MediaDirOf
     walks `media_dir:` by hand. Two parsers for one file is a drift waiting to happen, and
     it had already happened. Measured against `yaml.safe_load`, which is what the daemon
-    reads the same file with at config.py:299, over thirteen spellings of this one line,
+    reads the same file with at config.py:298, over thirteen spellings of this one line,
     four came out differently - and all four were the same shape: a quoted value with a
     note after it. The scanner cut the note off the end of the line first, which leaves the
     closing quote as the last character on the line with nothing after it to pair with, so
@@ -1048,7 +1048,7 @@ def test_the_installer_copies_every_recording_the_library_offers():
     r"""A tick on the migration page moves the household's recordings, and which
     recordings that means is a list written out a second time in Pascal. The list
     this project asks about lives in one place - `AUDIO_SUFFIXES` at
-    `src/muezzin/config.py:66`, whose comment says the media server, the upload
+    `src/muezzin/config.py:65`, whose comment says the media server, the upload
     box, the picker on the page and the random draws all ask it the same question
     and that "a suffix that is not in this set is not offered anywhere". A guard
     in `tests/test_web.py` already holds the page's own second copy of the list to
@@ -1059,7 +1059,7 @@ def test_the_installer_copies_every_recording_the_library_offers():
     Measured with a scratch folder holding one recording of each kind, the patterns
     in `MigrateMedia` collected three of the eight and left behind every `.ogg`,
     `.oga`, `.flac`, `.aac` and `.opus`. Those are not exotic files as far as this
-    build is concerned: the library lists them (`config.py:206-207`), the page's
+    build is concerned: the library lists them (`config.py:205-207`), the page's
     file picker offers them, a `random:` draw can pick one, and
     `backends._content_type` names the type a speaker is told for each of them -
     its docstring asking that it cover every suffix the panel accepts, "or a clip

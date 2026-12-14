@@ -867,7 +867,7 @@ def test_the_lead_pairing_moves_with_the_default_it_is_paired_to():
 # The comment above a Cast output's `lead_seconds` spends the head start: one figure for
 # the browse that finds the speaker's name, and a range for the hand-off that follows it.
 # Measured out of the code on 2026-12-11, the browse figure is `FIRST_LOOK_SECONDS`
-# (backends.py:1711), the time `find_cast` gives the first time it asks for one name, and
+# (backends.py:1710), the time `find_cast` gives the first time it asks for one name, and
 # no test or comment joined the two - the scan guard above misses this sentence because it
 # looks for a figure attached to mDNS or to broadcasts, and this one is attached to a name.
 # The hand-off range is a measurement, not a wait the program holds, so there is no
@@ -2351,7 +2351,7 @@ def test_the_endpoint_guard_follows_a_route_the_panel_renamed():
 
 
 # A comment, a test docstring and a document all point at each other by number:
-# `config.py:66` is the shape. The number was true the day it was typed and
+# `config.py:65` is the shape. The number was true the day it was typed and
 # nothing has kept it true since, so a file that grows a line at the top leaves
 # every pointer below it naming something else, and the only symptom is a reader
 # who goes to the line, finds an unrelated statement, and stops trusting the file.
@@ -2809,7 +2809,7 @@ def _the_helper_sentence_and_the_helpers_it_counts():
 
 
 def test_the_comment_counting_discovery_helpers_counts_the_ones_that_are_there():
-    """`src/muezzin/backends.py:1698` is the note that stops a reader merging the scan
+    """`src/muezzin/backends.py:1697` is the note that stops a reader merging the scan
     constants and the per-helper defaults into one number, and it counts the helpers on the
     way: "The two discovery helpers below keep their own 4.0 ... which is what `muezzin
     devices --timeout` arrives with."
@@ -4867,7 +4867,7 @@ def _the_double_adjustment_refusal_the_manual_quotes():
 
 
 def _the_double_adjustment_refusal_the_loader_raises():
-    """config.py:348-351: when a name appears under both `method:` adjustments and the top-level
+    """config.py:347-351: when a name appears under both `method:` adjustments and the top-level
     ones, the loader refuses with `{path}: {names} is adjusted twice, ...`.
 
     Returns the raised sentence from "is adjusted twice" onward, with the literals joined."""
@@ -4890,7 +4890,7 @@ def _the_double_adjustment_refusal_the_loader_raises():
 def test_the_double_adjustment_refusal_the_manual_quotes_is_the_one_the_loader_raises():
     """The manual does not describe the double-adjustment refusal, it prints it:
     docs/HOW-IT-WORKS.md:455-456 puts *"isha is adjusted twice, once under method: and once at the
-    top level; keep the one you mean"* in quotation marks, and config.py:361-362 is the sentence
+    top level; keep the one you mean"* in quotation marks, and config.py:360-362 is the sentence
     that quotation comes from.
 
     Nothing links them. test_config.py:430 checks `pytest.raises(ValueError, match="adjusted
@@ -5293,7 +5293,7 @@ def _the_device_tables_the_command_prints():
     """cli.py:563-585 prints those two tables: the speaker header names its columns from
     `{'speaker / group':<28} {'model':<26} {'group':<6}`, and the box header from
     `{'box':<28} {'protocol':<16} {'player':<10}`, each followed by a plain `address`. The box
-    rows print `b["kind"]` under protocol, and backends.py:1774-1782 stamps that kind on every
+    rows print `b["kind"]` under protocol, and backends.py:1773-1782 stamps that kind on every
     box it reads back from mDNS.
 
     Returns (speaker header cells, box header cells, protocol values the code can print), or None
@@ -5324,7 +5324,7 @@ def test_the_device_tables_the_manual_prints_are_the_ones_the_command_prints():
     report.
 
     Nothing compared them. The printed headers come from cli.py:564 and :582, which build each
-    column out of a literal label; the protocol value comes from backends.py:1777. Rename a
+    column out of a literal label; the protocol value comes from backends.py:1776. Rename a
     column, or call a box something else, and the manual keeps showing a table nobody can
     reproduce - the same class of stale as the wire-protocol block, where a renamed route left
     the reader curling a path the box had stopped answering.

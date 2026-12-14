@@ -20,7 +20,6 @@ import urllib.request
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
-from typing import Optional
 from uuid import UUID
 
 from . import localplay
@@ -69,8 +68,8 @@ class Backend(abc.ABC):
                         cfg.name, self.kind, cfg.volume)
 
     @abc.abstractmethod
-    def play(self, media: list[Path], volume: Optional[float] = None,
-             members: Optional[dict] = None) -> list[Path]:
+    def play(self, media: list[Path], volume: float | None = None,
+             members: dict | None = None) -> list[Path]:
         """Play these files, at this call's levels, and hand back the ones that
         were never found in the library.
 
@@ -279,7 +278,7 @@ def _was_gone(path, skipped) -> bool:
     return True
 
 
-def _level_of(cast) -> Optional[float]:
+def _level_of(cast) -> float | None:
     """What level this speaker is at, as of right now, or None if it will not say.
 
     Asked for fresh rather than read off the last status that happened to arrive:
@@ -363,7 +362,7 @@ class _LevelLedger:
         # When the daemon gives the book a file, every change is written through to it,
         # so a service upgraded or restarted mid-call inherits its own promises instead
         # of losing them with the process. `open` sets this; `reset` clears it.
-        self._path: Optional[Path] = None
+        self._path: Path | None = None
 
     def _others(self, debt, skip=None) -> list:
         """Which other outputs are holding this speaker, by the name the profile gives them."""
@@ -838,7 +837,7 @@ class CastBackend(Backend):
                 log.warning("%s: the ask to stop did not go through: %s", self.cfg.name, exc)
         return True
 
-    def _call_level(self, name: str, volume: Optional[float], members) -> float:
+    def _call_level(self, name: str, volume: float | None, members) -> float:
         """The level this call asks one speaker, by name.
 
         This output's own two numbers, and the two the prayer carries, into the one place
@@ -946,7 +945,7 @@ class CastBackend(Backend):
                      "call ends", self.cfg.name, "; ".join(said))
         return said
 
-    def _borrow_one(self, pychromecast, rec, level) -> Optional[str]:
+    def _borrow_one(self, pychromecast, rec, level) -> str | None:
         """One room: connect, remember where its level was, ask for this call's level.
 
         Nothing about a room that will not answer stops the adhan. That speaker plays at
@@ -1809,7 +1808,7 @@ def _norm_id(value) -> str:
     return str(value or "").replace("-", "").strip().lower()
 
 
-def group_claims(host: str, timeout: float = 6.0) -> Optional[set[str]]:
+def group_claims(host: str, timeout: float = 6.0) -> set[str] | None:
     """Ask one speaker which groups it belongs to, by uuid.
 
     Measured on this LAN: neither a group's mDNS record nor its own endpoint
@@ -1886,7 +1885,7 @@ def scan_speakers(timeout: float = SCAN_SECONDS, ask_members: bool = True) -> di
     }
 
 
-def find_cast(target: str, tries: int = 2) -> tuple[Optional[dict], list[dict]]:
+def find_cast(target: str, tries: int = 2) -> tuple[dict | None, list[dict]]:
     """Look one device or group up by name.
 
     Nest speakers answer mDNS inconsistently - a Mini that has gone quiet often

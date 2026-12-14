@@ -868,7 +868,7 @@ begin
   ForceDirectories(destDir);
 
   // The names muezzin's own library uses are the pattern, and those names live
-  // in one place in the program: AUDIO_SUFFIXES at src/muezzin/config.py:66,
+  // in one place in the program: AUDIO_SUFFIXES at src/muezzin/config.py:65,
   // whose own comment says the media server, the upload box, the picker on the
   // page and the random draws all ask it the same question, and that a suffix
   // outside it "is not offered anywhere". [Code] cannot ask the program anything,
@@ -878,7 +878,7 @@ begin
   // written here. Measured with a folder holding one recording of each kind, the
   // patterns here collected three of the eight and left behind every .ogg, .oga,
   // .flac, .aac and .opus - which are recordings this build would play: the
-  // library lists them (config.py:206-207), the page's own file picker offers
+  // library lists them (config.py:205-207), the page's own file picker offers
   // them, a random draw can pick one, and backends._content_type names the type
   // a speaker is told for each of them, its docstring asking that it cover every
   // suffix the panel accepts. Migration is also the only way a previous copy's
@@ -888,7 +888,7 @@ begin
   //
   // Flat, one level, because the library is flat: a recording in a subfolder is
   // one the page cannot offer and a speaker cannot be sent to hear
-  // (config.py:200-202). An existing file is kept.
+  // (config.py:199-202). An existing file is kept.
   copied := 0;
   CopyOneExtension(MediaFrom, destDir, '*.mp3', copied);
   CopyOneExtension(MediaFrom, destDir, '*.m4a', copied);

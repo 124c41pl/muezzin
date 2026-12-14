@@ -584,7 +584,7 @@ def test_the_example_profile_writes_only_names_the_loader_reads():
 
     Measured on 2026-12-11 it carried `asr: standard` at the top level, under the method
     block, with the comment `# or: hanafi`. The loader reads the shadow rule out of the
-    method block (`asr_shadow`, config.py:332), so the example's line was never looked at:
+    method block (`asr_shadow`, config.py:331), so the example's line was never looked at:
     flipping it to `hanafi` left `asr_shadow` at 1.0, while the same word inside `method:`
     moved it to 2.0. The starter profile the program writes itself (`muezzin init`,
     cli.py:98) has always put it in the right place, and README:149 and HOW-IT-WORKS:402

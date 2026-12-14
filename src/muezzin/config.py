@@ -12,7 +12,6 @@ import random
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -109,15 +108,15 @@ class OutputConfig:
     """One place sound can end up: a Cast speaker, a group, the PC, a LAN box."""
     name: str
     kind: str                      # google_cast | lan_box | pc_speakers | file
-    target: Optional[str] = None   # speaker/group name (Cast) or host (lan_box)
-    host: Optional[str] = None
-    port: Optional[int] = None
-    volume: Optional[float] = None   # a speaker's level; a computer's is never touched
+    target: str | None = None   # speaker/group name (Cast) or host (lan_box)
+    host: str | None = None
+    port: int | None = None
+    volume: float | None = None   # a speaker's level; a computer's is never touched
     # For a Cast group: one speaker inside it, and the level it gets for the length of a
     # call. A group has no level of its own that anybody hears, so a group's rooms are
     # named here one at a time - and each one is put back where it was afterwards.
     members: dict = field(default_factory=dict)
-    lead_seconds: Optional[float] = None  # start this many seconds before the moment
+    lead_seconds: float | None = None  # start this many seconds before the moment
     enabled: bool = True
 
 
@@ -130,7 +129,7 @@ class EventConfig:
     media: list[str] = field(default_factory=list)
     random: int = 0                          # ask the library for this many, picked as it fires
     targets: list[str] = field(default_factory=list)   # output names; empty = all enabled
-    volume: Optional[float] = None           # overrides the output's own volume
+    volume: float | None = None           # overrides the output's own volume
     # One level deeper than that: a speaker's own name on the network and the level to ask
     # that one for at this event alone. Under an output, `members:` says what a room is
     # asked for at every call; here it says what it is asked for at this one, and it
@@ -139,7 +138,7 @@ class EventConfig:
     # how a prayer leaves three of a group's four rooms at the house's usual level while
     # the kitchen gets woken for Fajr.
     members: dict = field(default_factory=dict)
-    days: Optional[list[str]] = None         # e.g. ["fri"] to restrict
+    days: list[str] | None = None         # e.g. ["fri"] to restrict
 
 
 # What the page is allowed to draw for "where is this house". `osm`, the default,
@@ -174,12 +173,12 @@ class Profile:
     library_exclude: list[str] = field(default_factory=list)
     http_port: int = 8010            # media port; MUEZZIN_HTTP_PORT overrides it
     hijri_offset: int = 0            # shift the displayed Hijri date to match your moon
-    attribution: Optional[str] = None  # whose name the page shows in its credit line
+    attribution: str | None = None  # whose name the page shows in its credit line
     map_tiles: str = "osm"           # off, or osm: let the page show a map made by others
-    out_dir: Optional[Path] = None   # the only directory `kind: file` outputs may write into
-    path: Optional[Path] = None
+    out_dir: Path | None = None   # the only directory `kind: file` outputs may write into
+    path: Path | None = None
 
-    def output(self, name: str) -> Optional[OutputConfig]:
+    def output(self, name: str) -> OutputConfig | None:
         return next((o for o in self.outputs if o.name == name), None)
 
     def nothing_assigned(self) -> bool:
