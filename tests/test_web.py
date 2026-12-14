@@ -8491,3 +8491,71 @@ def test_the_scan_moment_guard_follows_a_name_renamed_on_one_side():
         "the panel renamed the key the state route answers under and the row read as fine"
 
 
+def _the_cache_folder_the_readme_promises_a_person_can_delete() -> str:
+    """The folder README.md tells a person it is safe to delete, in the same breath as the
+    promise that the squares come back. Returned as the bare folder name, because that is what
+    somebody following the sentence reaches for in Explorer."""
+    import re
+    from pathlib import Path
+
+    prose = " ".join((Path(__file__).resolve().parent.parent / "README.md").read_text(
+        encoding="utf-8").split())
+    promise = "deleting it is safe, si" + "nce the"
+    assert promise in prose, "the README no longer promises the square folder can be deleted"
+    window = prose[max(0, prose.index(promise) - 240):prose.index(promise) + 120]
+    named = re.findall(r"`([a-z][a-z-]+)/`", window)
+    assert len(named) == 1, f"that sentence names {named}, and it promises one folder"
+    return named[0]
+
+
+def test_a_deleted_square_folder_comes_back_with_the_square_that_was_asked(tmp_path, monkeypatch):
+    """The map paragraph's promise has a second half: "`muezzin-tiles/` beside the profile and
+    nothing prunes that folder… and deleting it is safe, since the squares just come back". A
+    person clears a folder they were told is safe to clear, and the map has to draw again
+    afterwards. web.py checks the disk for a square and not a remembered list, so an emptied
+    folder means a fresh ask; add an in-memory answer in front of that check, or let a keep
+    fail without making the folder again, and the sentence sends people to delete a folder
+    whose squares then never return."""
+    import shutil
+    from pathlib import Path
+
+    web, _, _ = _serve(tmp_path, MAPPED)
+    try:
+        monkeypatch.setattr(geocode, "_open", lambda url, accept="image/png": PNG)
+        asked = "/api/tile?z=12&x=5&y=6"
+        status, first, _ = get_bytes(web.port, asked)
+        assert status == 200 and first == PNG, (status, first[:40])
+        cache = (Path(web.runner.profile.path).parent
+                 / _the_cache_folder_the_readme_promises_a_person_can_delete())
+        assert cache.is_dir(), "the square was answered but no folder was made to keep it in"
+        shutil.rmtree(cache)
+        status, again, _ = get_bytes(web.port, asked)
+        assert status == 200 and again == PNG, (status, again[:40])
+        kept = sorted(p.relative_to(cache) for p in cache.rglob("*") if p.is_file())
+        assert kept == [Path("12") / "5-6.png"], (
+            f"the folder was deleted and the next ask left {kept} behind")
+    finally:
+        web.runner.shutdown()
+
+
+def test_the_deleted_folder_guard_follows_a_promise_reworded_without_the_test():
+    """A folder renamed and the sentence renamed together is a rename; the sentence alone, or
+    the promise quietly dropped, leaves this test guarding words nobody asks to keep. Built
+    from pieces so the sentence above is not this reader's own search string."""
+    import re
+
+    promise = "deleting it is safe, sin" + "ce the"
+    prose = ("Those squares sit in `muezzin-ti" + "les/` beside the profile, and " + promise
+             + " squares just come back")
+    window = prose[max(0, prose.index(promise) - 240):prose.index(promise) + 120]
+    assert len(re.findall(r"`([a-z][a-z-]+)/`", window)) == 1, "the sample sentence was refused"
+    moved = prose.replace("mu" + "ezzin-ti" + "les/", "square-cache/")
+    at = moved.index(promise)
+    moved_window = moved[max(0, at - 240):at + 120]
+    assert re.findall(r"`([a-z][a-z-]+)/`", window) == ["muezzin-ti" + "les"], \
+        "the sample sentence was refused"
+    assert re.findall(r"`([a-z][a-z-]+)/`", moved_window) != ["muezzin-ti" + "les"], \
+        "the folder was renamed in the sentence alone and the reader still agreed"
+
+
+
