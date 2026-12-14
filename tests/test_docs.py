@@ -8458,3 +8458,77 @@ def test_the_yaml_fence_guard_notices_one_bad_indent():
     assert not reads("method:\n  preset: qom: 15\n"), (
         "a rename that left a stray colon read as fine")
 
+
+def _the_command_a_service_unit_runs(text: str):
+    """What an ini-tagged fence tells a service manager to run, as argv.
+
+    Returns the words after the `muezzin` program itself, or an empty list when the page
+    shows no unit at all. Only the line beginning `ExecStart=` counts: a unit has other
+    lines, and the one a person copies wrong is the one that starts the program."""
+
+    import shlex
+
+    for tag, block in _yaml_fences(text):
+        if tag != "ini":
+            continue
+        for line in block.splitlines():
+            if not line.strip().startswith("ExecStart="):
+                continue
+            argv = shlex.split(line.split("=", 1)[1])
+            for index, word in enumerate(argv):
+                if word.split("/")[-1].split("\\")[-1] == "muezzin":
+                    return argv[index + 1:]
+    return []
+
+
+def test_the_unit_the_page_hands_to_systemd_starts_a_command_that_exists():
+    """docs/HOW-IT-WORKS.md ends the speaker-box section with a unit file to drop into
+    `/etc/systemd/system`, and a Pi that boots it runs whatever that line says, days
+    after whoever wrote it stopped looking at it. The bash fences are checked against the
+    parser, but this one is fenced as ini, so a flag renamed in cli.py would leave the
+    unit failing at boot with a usage error in a journal nobody reads rather than on a
+    screen somebody copied from.
+
+    Read from both sources: the flags from the subparser blocks as cli.py builds them,
+    and the command from the unit's own `ExecStart` line."""
+
+    declared = _flags_the_parser_declares()
+    argv = _the_command_a_service_unit_runs((REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8"))
+    assert argv, "no service unit is shown with an ExecStart line any more"
+    command, rest = argv[0], " ".join(argv[1:])
+    assert command in declared, (
+        f"the unit starts `muezzin {command}`, which the parser has no block for")
+    typed = set(re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", rest))
+    assert typed, "the unit types no flags at all, so this stopped reading the line"
+    stray = sorted(typed - declared[command])
+    assert not stray, (
+        f"the unit types {' and '.join(stray)} with `muezzin {command}`, which answers to "
+        f"{', '.join(sorted(declared[command]))}: the box would fail to start after a "
+        "rename, and systemd would retry it in silence")
+
+
+def test_the_unit_guard_follows_a_renamed_flag():
+    """The unit is not frozen: a new flag the command answers to is welcome in it, and a
+    flag the command stopped answering to is not. Built from pieces so this file cannot
+    match its own patterns."""
+
+    def typed_by(unit, program="muezzin"):
+        import shlex
+
+        argv = shlex.split(unit.split("=", 1)[1])
+        at = next(i for i, w in enumerate(argv) if w.endswith(program))
+        return set(re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", " ".join(argv[at + 1:])))
+
+    box = "box", {"--" + "name", "--" + "allow-host"}
+    unit = "ExecStart=/home/pi/muezzin/.venv/bin/" + "muezzin box --name attic-pi --allow-host 192.168.0.5"
+    assert typed_by(unit) == {"--name", "--allow-host"}
+    assert not typed_by(unit) - box[1], "a flag the box answers to was refused"
+    moved = "ExecStart=/opt/muezzin/" + "muezzin box --" + "advertise-as attic-pi"
+    assert typed_by(moved) - box[1], (
+        "the unit still types a flag the box stopped answering to and the guard read it "
+        "as fine")
+    other = "ExecStart=/opt/muezzin/" + "muezzin web" + " --name attic-pi"
+    assert typed_by(other) - {"--port", "--read-only"}, (
+        "a flag belonging to another command was typed into the unit unnoticed")
+
+
