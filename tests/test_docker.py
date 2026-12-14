@@ -1820,3 +1820,101 @@ def test_the_copied_path_guard_follows_an_ignore_entry_being_added(tmp_path):
         "a wildcard reaching a copied source has to read as wrong")
     assert not dropped({"Dockerfile"}, {"*" + ".yaml"}), (
         "a wildcard that does not reach the source has to stay fine")
+
+
+def _the_setup_a_container_tester_types() -> list:
+    """The commands docs/UAT-CHECKLIST.md tells a Part A tester to type, one entry per
+    command, with the backtick continuations PowerShell needs joined back into one line.
+
+    A block fenced powershell is read by none of the bash-fence guards in test_docs, so
+    this is the only place these lines get looked at at all."""
+    text = (ROOT / "docs" / "UAT-CHECKLIST.md").read_text(encoding="utf-8")
+    fence = re.search(r"(?ms)^```powershell[^\n]*\n(.*?)^```", text)
+    assert fence, "the UAT checklist no longer shows its setup inside a powershell fence"
+    joined = re.sub(r"`\s*\n\s*", " ", fence.group(1))
+    return [line.strip() for line in joined.splitlines()
+            if line.strip() and not line.startswith("#")]
+
+
+def test_the_container_the_uat_checklist_starts_is_the_container_this_image_is():
+    """Part A of the UAT checklist is a page a person follows with a terminal open on a
+    machine that is not this one, and the block that starts the container is the only
+    thing in the published documentation that repeats, by hand, what the image publishes
+    and mounts. The compose file's mounts and the Dockerfile's EXPOSE are checked against
+    the program; this block was checked against nothing. A mount renamed on the container
+    side, or a port the image stopped answering on, leaves the tester's Part A run reading
+    as a failed speaker row or an unreachable page - a finding written down against a
+    release that is actually a typo in a checklist."""
+    typed = _the_setup_a_container_tester_types()
+    run = [line for line in typed if line.startswith("docker run")]
+    assert len(run) == 1, f"the checklist types {len(run)} container starts, expected one"
+
+    docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    declared = re.findall(r"(?m)^EXPOSE ((?:\d+ )*\d+)\s*$", docker)
+    assert declared, "the image stopped declaring which ports it answers on"
+    published = [int(part.split(":")[-1]) for part in re.findall(r"-p\s+(\S+)", run[0])]
+    assert published, "the checklist publishes no port, so nothing here was checked"
+    inside = sorted(set(published) - {int(p) for p in declared[0].split()})
+    assert not inside, (
+        f"the checklist publishes {' '.join(map(str, inside))} on the container side, and "
+        f"the image answers on {declared[0]}: the page would be dialled at a door the "
+        "container does not use")
+
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    held = set(re.findall(r"(?m)^\s*-\s*\S*?:(/app/\S+)", compose))
+    assert held, "the compose file no longer names the paths it mounts inside the image"
+    started = set(re.findall(r"-v\s+\"?\S*?:(/app/[^\s\"]+)", run[0]))
+    missing = sorted(started - held)
+    assert not missing, (
+        f"the checklist mounts {' '.join(missing)} inside the container, which is not one "
+        f"of {sorted(held)}: the tester's profile or recordings land somewhere the daemon "
+        "never reads")
+
+    words = run[0].split()
+    at = max(i for i, word in enumerate(words) if "muezzin:" in word)
+    sub, rest = words[at + 1], " ".join(words[at + 2:])
+    from test_docs import _flags_the_parser_declares
+    declared_flags = _flags_the_parser_declares()
+    assert sub in declared_flags, (
+        f"the checklist starts the image with `{sub}`, which the parser has no block for")
+    flags = set(re.findall(r"(?<![\w-])(-{1,2}[a-z][a-z-]*)", rest))
+    assert flags, "the start types no flags, so this stopped reading the command"
+    stray = sorted(flags - declared_flags[sub])
+    assert not stray, (
+        f"the checklist types {' and '.join(stray)} with `muezzin {sub}`, which answers to "
+        f"{', '.join(sorted(declared_flags[sub]))}: the container the whole of Part A rests "
+        "on would exit with a usage error")
+    dialled = re.findall(r"--\w+ (\d+)", rest)
+    assert dialled, "the checklist no longer names the port it starts the panel on"
+    assert all(int(p) in published or int(p) in [int(x) for x in declared[0].split()]
+               for p in dialled), (
+        f"the checklist starts the panel on {dialled}, inside a container that answers on "
+        f"{declared[0]} and publishes {published}")
+
+
+def test_the_checklist_reader_follows_a_line_that_moved():
+    """Nothing about this guard is a fixed list of numbers: the port, the mount and the
+    flag it checks today are what the checklist happens to type today. Built from pieces
+    so this file cannot match its own patterns."""
+    one = ("docker run -d --name muezzin-uat -p 127.0.0.1:8080:80" + "20 `\n"
+           "  -v \"${PWD}\\config:/app" + "/config\" `\n"
+           "  ghcr.io/124c41pl/muezzin:0.2.0 `\n"
+           "  daemon -c /app/config/muezzin.yaml --web 80" + "20\n")
+    joined = re.sub(r"`\s*\n\s*", " ", one).strip()
+    assert joined.count("\n") == 0, "a PowerShell continuation survived the join"
+    assert [int(p.split(":")[-1]) for p in re.findall(r"-p\s+(\S+)", joined)] == [8020]
+    assert re.findall(r"-v\s+\"?\S*?:(/app/[^\s\"]+)", joined) == ["/app/config"]
+    words = joined.split()
+    sub = words[max(i for i, word in enumerate(words) if "muezzin:" in word) + 1]
+    assert sub == "daemon"
+
+    moved = joined.replace("-p 127.0.0.1:8080:80" + "20", "-p 127.0.0.1:8080:80" + "21")
+    assert [int(p.split(":")[-1]) for p in re.findall(r"-p\s+(\S+)", moved)] == [8021], \
+        "a port moved on the container side and the reader still saw the old one"
+    renamed = joined.replace("/app" + "/config", "/app" + "/profiles")
+    assert re.findall(r"-v\s+\"?\S*?:(/app/[^\s\"]+)", renamed) == ["/app/profiles"], \
+        "a mount path renamed inside the image and the reader still saw the old one"
+    gone = joined.replace("--web 80" + "20", "")
+    assert not re.findall(r"--\w+ (\d+)", gone.split("muezzin:0.2.0")[1]), \
+        "the port the panel starts on vanished from the line unnoticed"
+
