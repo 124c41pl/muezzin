@@ -1181,7 +1181,7 @@ def test_the_group_guard_catches_a_count_left_behind_and_moves_with_the_deadline
     rooms = 4
     five, four = _spelled_out(rooms + 1), _spelled_out(rooms)
     serial = (five + " rooms asked one after another is " + four + " seconds of a lead")
-    counts, arithmetic, _ = _group_claims(serial, "fixture")
+    _, arithmetic, _ = _group_claims(serial, "fixture")
     assert arithmetic == [(rooms + 1, rooms)], f"the rebuilt sentence is not read: {arithmetic}"
     verdicts = _group_verdicts(serial, "fixture", budget)
     assert any(str(rooms + 1) in v and str(rooms) in v for v in verdicts), \

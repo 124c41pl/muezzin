@@ -679,7 +679,7 @@ def test_an_owner_a_service_cannot_take_does_not_take_the_rules_with_it(panel, c
 
     A machine that does hold the privilege - a developer's, running elevated -
     would take the owner and this test has nothing to say, so it says so."""
-    web, _, tmp_path = panel
+    _, _, tmp_path = panel
     profile_file = tmp_path / "muezzin.yaml"
     assert webmod._lay_a_rule_for_a_test(
         profile_file, "D:P(A;;GA;;;SY)(A;;FA;;;CO)"), \
@@ -1342,7 +1342,7 @@ def test_a_bad_asr_choice_is_refused(panel):
 
 
 def test_picking_a_clip_replaces_it_without_adding_another_event(panel):
-    web, _, tmp_path = panel
+    web, _, _ = panel
     status, reply = call(web.port, "/api/audio", {"at": "fajr", "media": ["dua.mp3"]})
     assert status == 200, reply
     assert reply["updated_event"] == "fajr-adhan"
@@ -1367,7 +1367,7 @@ def test_a_friday_clip_is_its_own_event_and_leaves_the_day_alone(panel):
 
 
 def test_a_friday_clip_for_a_prayer_that_already_has_one_edits_it(panel):
-    web, _, tmp_path = panel
+    web, _, _ = panel
     status, reply = call(web.port, "/api/audio",
                          {"at": "asr", "media": ["fajr.mp3"], "friday": True})
     assert status == 200, reply
@@ -1466,7 +1466,7 @@ def test_a_drawing_for_a_prayer_with_no_event_writes_an_event_that_only_draws(pa
 
 
 def test_the_last_thing_to_play_leaves_the_entry_behind_after_it(panel):
-    web, _, tmp_path = panel
+    web, _, _ = panel
     call(web.port, "/api/audio", {"at": "sunrise", "random": 1})
     status, reply = call(web.port, "/api/audio", {"at": "sunrise", "media": [], "random": 0})
     assert status == 200 and reply["removed_event"] == "sunrise-adhan", \
@@ -1505,7 +1505,7 @@ def test_a_upload_for_a_profile_that_casts_comes_back_with_a_url(tmp_path):
 
 
 def test_an_upload_never_overwrites_what_is_already_playing(panel):
-    web, _, tmp_path = panel
+    web, _, _ = panel
     assert post_raw(web.port, "/api/media/upload?name=second.wav", b"RIFF\x00\x00\x00\x00WAVEfmt ")[0] == 200
     status, reply = post_raw(web.port, "/api/media/upload?name=second.wav", b"RIFF\x00\x00\x00\x00WAVEfmt ")
     assert status == 400 and "already" in reply["error"]
@@ -1727,7 +1727,7 @@ def test_the_scheduled_call_is_not_cut_short_by_stopping_a_test(panel):
     silenced the morning."""
     web, _, _ = panel
     out = next(o for o in web.runner.profile.outputs if o.kind == "file")
-    status, reply = call(web.port, "/api/test/stop", {"output": out.name})
+    status, _ = call(web.port, "/api/test/stop", {"output": out.name})
     assert status == 200
     assert web.runner.profile.output(out.name).enabled is True, \
         "stopping a test quietly disabled the output"
@@ -3005,7 +3005,7 @@ def test_the_log_says_which_kind_of_speaker_keeps_its_level(tmp_path, monkeypatc
     found = one_speaker_and_one_group()
     found["groups"][0]["members"] = ["Kitchen speaker", "Tabby speaker"]
     monkeypatch.setattr(web_module, "scan_speakers", lambda *a, **kw: found)
-    web, out, runner = _serve(tmp_path, A_LOUD_MORNING)
+    web, _, runner = _serve(tmp_path, A_LOUD_MORNING)
     try:
         call(web.port, "/api/speakers")
         with caplog.at_level("INFO"):
@@ -3697,7 +3697,7 @@ def test_the_events_card_is_the_timetable_and_opens_on_today(panel):
     assert ".daynav { display:flex" in html and "flex-wrap:wrap" in html, \
         "the name of a day beside four controls is wider than a phone card, and the strip " \
         "wraps under it instead of pushing an arrow out of the card"
-    widths, phone = column_widths(html, "#uptbl")
+    widths, _ = column_widths(html, "#uptbl")
     desk = 621 - 44 - 32
     px = desk * widths[0] / 100
     assert px >= 38 + 8, \
@@ -4381,7 +4381,7 @@ def test_finding_a_place_sends_the_words_once_and_names_who_was_asked(tmp_path,
         return WHERE_ANSWER
 
     monkeypatch.setattr(geocode, "_open", answer)
-    web, out, _ = _serve(tmp_path)
+    web, _, _ = _serve(tmp_path)
     try:
         _, before = call(web.port, "/api/state")
         status, st = call(web.port, "/api/geocode", {"q": "Qom, Iran"})

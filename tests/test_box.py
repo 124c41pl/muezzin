@@ -85,9 +85,9 @@ def test_box_fetches_a_url_instead_of_waiting_for_an_upload(box):
 
 def test_path_in_a_filename_is_not_followed_outside_the_temp_dir(box):
     """A crafted name must not make the box write into the filesystem."""
-    b, marker = box
+    b, _ = box
     evil = "../../../../Windows/TMPCLEANME"
-    status, body = post(b, {"files": {evil: base64.b64encode(b"x").decode()}})
+    status, _ = post(b, {"files": {evil: base64.b64encode(b"x").decode()}})
     assert status == 200
     assert b.last["played"] == ["TMPCLEANME"]      # basename only, inside the temp dir
 
