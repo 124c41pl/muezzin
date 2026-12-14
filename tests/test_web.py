@@ -8365,3 +8365,67 @@ def test_the_cache_layout_guard_follows_a_shape_written_on_one_side():
         "the documents started naming a different zoom folder and the layout still read as fine"
 
 
+def _the_map_promise_the_readme_makes() -> dict:
+    """What README.md tells a reader one view of the map costs the tile server: how many
+    squares, how they are laid out, and how far apart the asks are. Those are promises about
+    traffic to a stranger's server, and the page and geocode.py are the only things that keep
+    them."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    text = " ".join((root / "README.md").read_text(encoding="utf-8").split())
+    said = re.search(r"it asks for (\w+) squares per view, (\w+) across and (\w+) down, "
+                     r"a (\w+) apart", text)
+    assert said, "the README no longer states what one view of the map asks for"
+    count = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+             "eight": 8, "nine": 9, "ten": 10}
+    gap = {"second": 1, "minute": 60}
+
+    def made(word):
+        return int(word) if word.isdigit() else count[word]
+
+    return {"squares": made(said.group(1)), "across": made(said.group(2)),
+            "down": made(said.group(3)), "seconds": gap[said.group(4)]}
+
+
+def test_the_map_the_readme_describes_is_the_map_the_page_draws(panel):
+    """The README says a view is nine squares, three across and three down, asked a second
+    apart. The page decides the shape - one `MG` for the grid, the mark, and the click
+    arithmetic - and geocode.py decides the gap between asks. Read as prose the README reads
+    fine either way, so a view that grew to sixteen squares, or a daemon that came down from
+    a second apart to nothing, would be a change in what this house sends to a public tile
+    layer with nobody having agreed to it."""
+    import re
+
+    promise = _the_map_promise_the_readme_makes()
+    _, page = call(panel[0].port, "/", raw=True)
+    shape = re.findall(r"const MG=(\d+);", page)
+    assert len(shape) == 1, f"a view needs one number for its shape, found {shape}"
+    side = int(shape[0])
+    assert side == promise["across"] == promise["down"], (
+        f"the page draws a view {side} across and {side} down, and the README describes one "
+        f"{promise['across']} across and {promise['down']} down")
+    assert side * side == promise["squares"], (
+        f"the page sends {side * side} asks per view and the README promises "
+        f"{promise['squares']} to the tile server")
+    assert round(geocode.TILE_SPACING) == promise["seconds"], (
+        f"the daemon leaves {geocode.TILE_SPACING} seconds between asks and the README says "
+        f"the view is asked {promise['seconds']} apart")
+
+
+def test_the_map_promise_guard_follows_a_number_changed_on_one_side():
+    """A page and a manual agreeing on a view is fine; one of them moving it alone is a
+    promise nobody re-read. Built from pieces so this file does not hold the README's
+    sentence."""
+    side = 3
+    promised = {"squares": 9, "across": 3, "down": 3, "seconds": 1}
+    assert side == promised["across"] == promised["down"], "today's pair was refused"
+    grown = 4
+    assert not (grown == promised["across"] and grown * grown == promised["squares"]), \
+        "the page grew its view and the README still read as agreeing with it"
+    slower = 2.5
+    assert round(slower) != promised["seconds"], \
+        "the daemon started spacing its asks differently and the README still read as fine"
+
+
