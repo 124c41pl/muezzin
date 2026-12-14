@@ -177,22 +177,45 @@ def block_fields(text: str, key: str) -> list[str]:
     return out
 
 
+def _flow_fields(lines, start: int, end: int, key: str):
+    """The fields of a block written on one line (`method: {preset: quiet}`), or None when the
+    block is not written that way.
+
+    Two readers ask the same question - the page has to see the preset in force and the hold
+    list alike, whether the profile came from `muezzin init`, which writes the block on one
+    line, or was typed by hand underneath the heading. Reading the line one way and the list
+    the other would let the page say a preset is in force that the hold list contradicts.
+
+    A one-line block that does not read back as a map is answered with None, the same answer
+    as a block that is not written on one line; both readers then end up saying the field is
+    not in the file, which is what an unreadable line says.
+    """
+
+    if not lines[start].split(":", 1)[1].strip().startswith("{"):
+        return None
+    try:
+        parsed = yaml.safe_load("\n".join(lines[start:end])) or {}
+    except yaml.YAMLError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    fields = parsed.get(key)
+    return fields if isinstance(fields, dict) else {}
+
+
 def block_value(text: str, key: str, field: str) -> str | None:
     """Read one field of a block, whether the block is written as lines or on one line.
 
     `method:` may be a block of knobs or the one-line map `muezzin init` used to
     write, and the page has to know which preset is in force either way.
     """
-    found = find_block(text, key)
-    if found is None:
+    here = _block_here(text, key)
+    if here is None:
         return None
-    head = _split(text)[found[0]].split(":", 1)[1].strip()
-    if head.startswith("{"):
-        try:
-            parsed = yaml.safe_load("\n".join(_split(text)[found[0]:found[1]])) or {}
-        except yaml.YAMLError:
-            return None
-        value = (parsed.get(key) or {}).get(field)
+    lines, start, end = here
+    flow = _flow_fields(lines, start, end, key)
+    if flow is not None:
+        value = flow.get(field)
         return None if value is None else str(value)
     for line in _own_field_lines(text, key) or []:
         name, _, rest = line.strip().partition(":")
@@ -212,18 +235,13 @@ def block_list(text: str, key: str, field: str) -> list[str] | None:
     None means the field is not in the file at all; an empty list means it is there
     and empty, which is a different thing to say.
     """
-    found = find_block(text, key)
-    if found is None:
+    here = _block_here(text, key)
+    if here is None:
         return None
-    lines = _split(text)
-    start, end = found
-    head = lines[start].split(":", 1)[1].strip()
-    if head.startswith("{"):
-        try:
-            parsed = yaml.safe_load("\n".join(lines[start:end])) or {}
-        except yaml.YAMLError:
-            return None
-        value = (parsed.get(key) or {}).get(field)
+    lines, start, end = here
+    flow = _flow_fields(lines, start, end, key)
+    if flow is not None:
+        value = flow.get(field)
         if value is None:
             return None
         return [str(v) for v in value if v not in (None, "")] if isinstance(value, list) else []
