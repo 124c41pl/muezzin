@@ -4363,3 +4363,66 @@ def test_the_setup_program_define_guard_follows_a_rename():
     assert disagreements(read | {"St" + "age"}, guarded, handed), (
         "the setup program read a name nobody hands it and has no fallback for, and that has to "
         "read as wrong")
+
+
+def _the_documents_the_setup_program_ships_from_the_repo():
+    """The `[Files]` rows that read straight out of the repository rather than out of the
+    stage folder, as {path as the .iss spells it: [lines]}.
+
+    The `{#StageDir}` rows are the built payload, and another guard already pairs those with
+    what `build.ps1` stages; these rows are checked-in files, copied as they sit."""
+
+    setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
+    shipped = {}
+    for number, line in enumerate(setup.splitlines(), 1):
+        hit = re.search(r'Source: "([^"{][^"]*)"', line)
+        if hit:
+            shipped.setdefault(hit.group(1), []).append(number)
+    return shipped
+
+
+def test_the_documents_the_setup_program_ships_are_files_the_repository_has():
+    """`muezzin-setup.iss:146-150` copies the licence and four documents out of the
+    repository, by a path written relative to the `.iss` itself: `..` `..` LICENSE, and so on.
+
+    Nothing checked that those paths lead somewhere. Inno treats a missing `Source:` as a hard
+    error, but it treats it at the last step of the build, after PyInstaller has frozen the exe
+    and `iscc` has already run for a minute, and the message names the `.iss` instead of the
+    file that moved. So a document renamed during a docs cleanup costs someone a full build
+    before they find out which name the setup program is still holding - and on a machine
+    without Inno at all it costs nothing until the release simply never appears.
+
+    The paths are therefore resolved the way Inno resolves them, against the folder the `.iss`
+    stands in, and each one has to be a file that is there today."""
+
+    shipped = _the_documents_the_setup_program_ships_from_the_repo()
+    assert len(shipped) >= 5, (
+        f"the setup program came out shipping {sorted(shipped)}: this test stopped reading its "
+        "[Files] rows")
+
+    iss = PACKAGING / "muezzin-setup.iss"
+    missing = sorted(path for path in shipped if not (iss.parent / path).exists())
+    assert not missing, (
+        f"the setup program ships {missing}, which is not in the repository: iscc fails on the "
+        "last step of the build and blames the .iss")
+
+
+def test_the_shipped_document_guard_follows_a_file_being_moved():
+    """A row that still leads at a real file reads fine; the same row aimed at a name the
+    repository does not have does not. Built from literal pieces so this file cannot match
+    the `.iss` rows it is checking."""
+
+    back = chr(92)
+
+    def resolve(iss: pathlib.Path, paths):
+        return sorted(path for path in paths if not (iss.parent / path).exists())
+
+    iss = PACKAGING / "muezzin-setup.iss"
+    shipped = set(_the_documents_the_setup_program_ships_from_the_repo())
+    assert not resolve(iss, shipped), (
+        f"today's setup program already points at a file that is not there: {resolve(iss, shipped)}")
+
+    licence = ".." + back + ".." + back + "LICENS" + "E"
+    assert not resolve(iss, {licence}), "the licence is in the repository, so it has to resolve"
+    assert resolve(iss, {licence + "Es.md"}), (
+        "a document the setup program still names after it was renamed has to read as wrong")
