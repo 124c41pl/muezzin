@@ -2353,7 +2353,8 @@ def test_the_endpoint_guard_follows_a_route_the_panel_renamed():
 # nothing has kept it true since, so a file that grows a line at the top leaves
 # every pointer below it naming something else, and the only symptom is a reader
 # who goes to the line, finds an unrelated statement, and stops trusting the file.
-CITED = re.compile(r"\b([A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|toml|xml)):(\d+)")
+CITED = re.compile(r"\b([A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|toml|xml|spec)):"
+                    r"(\d+)")
 
 # Folders a pointer can never mean: the environment these tests run inside, and
 # what a build or a run leaves behind.
@@ -2364,22 +2365,24 @@ _NOT_THE_SOURCE = {".git", ".venv", ".pytest_cache", "__pycache__", "build", "di
 # three times too small the day it was written. The counts now live here once, and
 # each guard refuses the moment it counts something else - so adding a citation,
 # deleting a file, or rewording a pointer means bumping the figure in this one
-# place. Same bargain pyproject.toml strikes with the lint set.
+# place. Same bargain pyproject.toml strikes with the lint set. "Written-in file"
+# now includes `muezzin.spec`: the build recipe is prose too, and test_release.py
+# already points a line range at it.
 _THE_FIGURES_THE_CITATION_GUARDS_PRICE = {
-    "pointers": 176,  # `name.ext:NNN` written anywhere in a written-in file
-    "spans": 105,     # `name.ext:NNN-NNN`, whose far end used to go unread
+    "pointers": 177,  # `name.ext:NNN` written anywhere in a written-in file
+    "spans": 106,     # `name.ext:NNN-NNN`, whose far end used to go unread
     "bare": 15,       # the trailing `and :NNN` numbers that never repeat the file name
 }
 
 
 def _the_files_whose_pointers_this_guard_reads():
-    """Every written-in file in the repo, source and document alike."""
+    """Every written-in file in the repo: source, document, and the build recipe."""
 
     return [
         path for path in sorted(REPO.rglob("*"))
         if path.is_file()
         and path.suffix in {".py", ".md", ".yaml", ".yml", ".sh", ".ps1", ".iss", ".toml",
-                            ".xml"}
+                            ".xml", ".spec"}
         and not _NOT_THE_SOURCE & set(path.relative_to(REPO).parts)
     ]
 
@@ -2463,8 +2466,8 @@ def test_the_pointer_guard_follows_a_file_its_pointers_moved_past():
 # quietly wrong: the file grows, whoever edits reads the start as still true, and
 # the far end drifts onto a blank line or - worse - below the start, which is the
 # shape a range has when its endpoints were swapped and nobody looked.
-RANGED = re.compile(r"\b((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|"
-                    r"toml|xml)):(\d+)-(\d+)")
+RANGED = re.compile(r"\b((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|"
+                    r"ps1|iss|toml|xml|spec)):(\d+)-(\d+)")
 
 
 def _the_ranges_named_by(text):
@@ -2544,7 +2547,8 @@ def test_the_range_guard_follows_a_span_whose_paragraph_moved():
 # bare number is a pointer that no test has ever opened - and it is the half that stays
 # unedited when the file is re-flowed, because the sentence reads fine either way.
 CONTINUED = re.compile(
-    r"\b((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|toml|xml)):"
+    r"\b((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|toml|xml|"
+    r"spec)):"
     r"(\d+(?:\s*(?:,|and|through|to)\s*:\d+)*)")
 _AFTER_THE_FIRST = re.compile(r"\s*(?:,|and|through|to)\s*:(\d+)")
 
@@ -4702,7 +4706,7 @@ def test_the_player_order_the_document_tables_is_the_order_the_code_walks():
     The word doing the work is "first", and it is a claim about an order. localplay.candidate
     walks exactly that tuple, in exactly that order, and returns the first name `shutil.which`
     finds - so on a machine with both cvlc and ffplay installed, the document states which one
-    answers. Nothing checked the sequence: test_docs.py:3567 pairs winmm and afplay with the
+    answers. Nothing checked the sequence: test_docs.py:3772 pairs winmm and afplay with the
     constants and the branch that uses them, and test_box exercises candidate() by monkeypatching
     which() rather than by reading the table. Reordering the loop, or the table, left a document
     naming the second player as the one a person's Pi would pick.
