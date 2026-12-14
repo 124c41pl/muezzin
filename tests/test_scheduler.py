@@ -8,18 +8,24 @@ import logging
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from muezzin import calc
+from muezzin import calc, release_version
 from muezzin.config import load_profile
 from muezzin.scheduler import (
     PRAYER_KEYS,
+    STATE_NAME,
+    Runner,
     ScheduledEvent,
     _wall_clock,
     clock_hours,
     events_for_date,
+    lead_of,
     printed_minute,
+    tidy_is_safe,
     upcoming,
 )
 
@@ -105,7 +111,6 @@ def test_upcoming_skips_events_that_already_happened(tmp_path):
 
 def test_runner_copies_to_a_file_output_and_needs_no_media_server(tmp_path):
     """End-to-end without any audio device: profile -> scheduler -> backend."""
-    from muezzin.scheduler import Runner
 
     profile, out = profile_for(tmp_path)
     runner = Runner(profile)
@@ -122,7 +127,6 @@ def test_runner_copies_to_a_file_output_and_needs_no_media_server(tmp_path):
 
 def test_a_failing_speaker_does_not_stop_the_others(tmp_path):
     """One dead speaker at 5 am must not silence the rest of the house."""
-    from muezzin.scheduler import Runner
 
     text = BASE.replace(
         '  - name: outbox\n    kind: file\n    host: "{out}"',
@@ -158,7 +162,6 @@ def test_an_event_can_draw_what_it_plays_from_the_folder(tmp_path, caplog):
     recording that goes out is one of whatever is in the folder that day - and the log says
     which, because a household that cannot say what it heard has no way to like it or
     change it."""
-    from muezzin.scheduler import Runner
 
     profile, out, sev = random_profile(tmp_path)
     runner = Runner(profile)
@@ -179,7 +182,6 @@ def test_the_drawing_belongs_to_the_event_rather_than_to_each_speaker(tmp_path):
     """The pick is made once, for the event. Asked per speaker, a house with two of them
     would hear two different sequences starting at the same minute, which is not one call
     to prayer but two people arguing over the same loudspeaker."""
-    from muezzin.scheduler import Runner
 
     text = BASE.replace(
         '  - name: outbox\n    kind: file\n    host: "{out}"',
@@ -208,7 +210,6 @@ def test_a_library_that_cannot_cover_the_ask_says_so(tmp_path, caplog):
     """`random: 9` over a folder that can offer three plays those three and writes the
     shortfall down. A number that quietly decides how long a morning lasts would otherwise
     look exactly like the plan working."""
-    from muezzin.scheduler import Runner
 
     profile, out, sev = random_profile(tmp_path, ask="9")
     runner = Runner(profile)
@@ -227,7 +228,6 @@ def test_an_event_that_fires_over_an_empty_folder_says_so(tmp_path, caplog):
     to reach a fire with nothing to send is a media folder that has since been emptied or
     renamed. A schedule that ran and left the house quiet looks exactly like a schedule that
     worked, so the log has to name the empty folder."""
-    from muezzin.scheduler import Runner
 
     profile, out, sev = random_profile(tmp_path, ask="2")
     for f in (tmp_path / "media").glob("*"):
@@ -243,7 +243,6 @@ def test_an_event_that_fires_over_an_empty_folder_says_so(tmp_path, caplog):
 
 
 def test_every_prayer_key_the_scheduler_knows_is_a_real_time():
-    from muezzin import calc
     t = calc.compute_times(calc.Location(40.7128, -74.006, "America/New_York"),
                            TUESDAY, calc.PRESETS["isna"])
     for key in PRAYER_KEYS:
@@ -254,7 +253,6 @@ def test_an_edit_made_while_the_daemon_sleeps_reaches_the_schedule(tmp_path):
     """run_forever works out its queue and then sleeps for hours. An edit - a new
     event, a moved time, a deleted one - has to interrupt that sleep, or the day
     plays out the plan the user already replaced."""
-    from muezzin.scheduler import Runner
 
     profile, _ = profile_for(tmp_path)
     runner = Runner(profile)
@@ -282,7 +280,6 @@ def test_a_reload_replaces_a_media_server_that_no_longer_matches(tmp_path):
     media_dir or http_port changed, the old server hands speakers a URL for a
     file that is not there and the adhan is dropped with "not inside the media
     dir" - so reload() has to swap the server, not reuse it."""
-    from muezzin.scheduler import Runner
 
     text = BASE.replace("kind: file", "kind: google_cast").replace(
         '    host: "{out}"', "    target: Study speaker")
@@ -306,7 +303,6 @@ def test_a_failed_reload_leaves_the_daemon_able_to_play(tmp_path, monkeypatch):
     """A reload is where a config edit meets the live speakers. If building the
     new one half-fails, the running daemon must keep what it had - otherwise an
     edit made after midnight silently costs the house its Fajr."""
-    from muezzin.scheduler import Runner
 
     profile, out = profile_for(tmp_path)
     runner = Runner(profile)
@@ -330,7 +326,6 @@ def test_the_player_thread_picks_up_what_the_scheduler_queued(tmp_path):
     """run_forever queues an event and goes back to watching for the next one. If
     the queue is never drained - a player thread that died, an exception that was
     swallowed - every later adhan just sits in a list and the house is quiet."""
-    from muezzin.scheduler import Runner
 
     profile, out = profile_for(tmp_path)
     runner = Runner(profile)
@@ -352,7 +347,6 @@ def test_late_is_forgiven_up_to_a_point(tmp_path):
     """A speaker still busy with the previous call delays the next by minutes, and
     a morning where nothing was said is worse than one said a little late. An hour
     late makes a different claim about what time it is, so that one is refused."""
-    from muezzin.scheduler import Runner
 
     profile, _ = profile_for(tmp_path)
     runner = Runner(profile)
@@ -387,7 +381,6 @@ def test_a_daemon_that_restarts_says_the_last_adhan_only_once(tmp_path, caplog, 
     a file, because a variable dies with the process that is being replaced - and the
     next daemon reads it back before it opens its mouth."""
     from muezzin import scheduler as sched
-    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, out = profile_for(tmp_path)
     sev = _heard_recently(profile, 5)
@@ -433,8 +426,6 @@ def test_saving_the_page_does_not_make_a_passed_call_fire_again(tmp_path):
     minute and not one that has not, so a save in the minutes after a call brought
     that call back. What is remembered is now the moment, event and minute together:
     a moved event is a new moment and still fires, an untouched one is not."""
-    from muezzin.config import load_profile
-    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, _ = profile_for(tmp_path)
     sev = _heard_recently(profile, 4)
@@ -460,7 +451,6 @@ def test_a_daemon_that_cannot_keep_its_note_says_so(tmp_path, caplog):
     set up - the hole the installer leaves open. A daemon that cannot keep its note
     has to say that, because the alternative is one that quietly goes back to
     repeating the house's last call every time it restarts."""
-    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, _ = profile_for(tmp_path)
     # standing where the note belongs is a portable way to be unable to read it or
@@ -488,7 +478,6 @@ def test_the_note_does_not_carry_moments_past_the_grace_window(tmp_path):
     able to write. The file is also written by hand here, because a person does
     sometimes open these things, and an entry that is not a moment is none of the
     daemon's business."""
-    from muezzin.scheduler import STATE_NAME, Runner
 
     profile, _ = profile_for(tmp_path)
     old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=9)
@@ -544,7 +533,6 @@ def test_a_config_save_while_a_speaker_is_busy_does_not_cut_the_note_short(tmp_p
     backend stops the stream it is holding, so saving the YAML in the middle of an
     adhan ended the adhan. The old players now wait until the player thread is
     between plays - and the panel still returns straight away."""
-    from muezzin.scheduler import Runner
 
     profile, out = profile_for(tmp_path)
     runner = Runner(profile)
@@ -591,7 +579,6 @@ def test_a_config_save_while_a_speaker_is_busy_does_not_cut_the_note_short(tmp_p
 def test_disabling_an_output_waits_for_the_note_it_was_playing(tmp_path, monkeypatch):
     """The panel's toggle takes a speaker out of service. If it yanks the player
     away mid-stream the last thing the house hears is half a call to prayer."""
-    from muezzin.scheduler import Runner
 
     profile, _ = profile_for(tmp_path)
     runner = Runner(profile)
@@ -654,7 +641,6 @@ def test_the_slowest_speaker_an_event_wants_sets_the_lead(tmp_path, monkeypatch)
     for one speaker beats what its kind usually costs, and `lead_seconds: 0` is an
     answer, not an absence: exactly on the minute."""
     from muezzin import scheduler
-    from muezzin.scheduler import Runner, lead_of, tidy_is_safe
 
     profile, _ = profile_for(tmp_path, SLOW_HOUSE)
     assert lead_of([profile.output("nest")]) == 12.0, \
@@ -686,7 +672,6 @@ def test_a_parked_player_waits_for_a_quiet_moment(tmp_path, monkeypatch):
     down the players a reload parked. Half a minute before Fajr is not a quiet
     moment: that talk with a sleeping speaker is on its own long enough to be the
     reason the house hears the call late."""
-    from muezzin.scheduler import Runner
 
     profile, _ = profile_for(tmp_path)
     runner = Runner(profile)
@@ -717,9 +702,7 @@ def test_stop_follows_the_player_a_reload_parked(tmp_path, monkeypatch):
     Parking that player rather than closing it is correct, because closing one mid-call
     would truncate the adhan; the fault is that the parked one was the only thing still
     making a sound and nothing was asking it."""
-    from types import SimpleNamespace
 
-    from muezzin.scheduler import Runner
 
     profile, _ = profile_for(tmp_path)
 
@@ -764,7 +747,6 @@ def test_two_speakers_hear_the_call_at_the_same_instant(tmp_path):
     the adhan twice, badly out of step. Each speaker is handed the recording on its
     own thread, and the event still counts as unfinished until the last one is
     done, so a test click cannot interrupt a call that is going out."""
-    from muezzin.scheduler import Runner
 
     text = BASE.replace('    host: "{out}"',
                         '    host: "{out}"\n  - name: slow\n    kind: file\n    host: "{out}"')
@@ -832,9 +814,7 @@ def test_the_sound_goes_out_before_the_time_it_belongs_to(tmp_path):
     computed time rather than a few seconds after it, because the daemon woke late
     and the speaker then needed seconds to find itself on the network. `when` is
     not moved - the page and `muezzin next` still print the time the sun gives."""
-    from zoneinfo import ZoneInfo
 
-    from muezzin.scheduler import Runner
 
     now = dt.datetime.now(ZoneInfo("America/New_York"))
     today = now.date()
@@ -959,7 +939,6 @@ def test_a_midnight_inside_the_gap_is_fired_when_the_sun_says_it_is():
     """Chile springs forward at midnight, so the midnight belonging to 2026-09-05 falls
     in an hour that no clock in Santiago showed. The instant is the one the sun was at,
     and the row printed for that day names the reading that instant really had."""
-    from zoneinfo import ZoneInfo
 
     day = dt.date(2026, 9, 5)
     times = calc.compute_times(SANTIAGO, day, calc.PRESETS["isna"])
@@ -996,7 +975,6 @@ events:
 def test_the_row_a_person_reads_and_the_call_that_fires_are_one_event(tmp_path):
     """The whole promise a timetable makes, on the awkward day: the minute in the column
     and the moment the speakers sound are the same event, not an hour apart."""
-    from zoneinfo import ZoneInfo
 
     day = dt.date(2026, 9, 5)
     profile, _ = profile_for(tmp_path, SANTIAGO_YAML)
@@ -1019,8 +997,6 @@ def test_the_line_the_daemon_opens_with_says_which_build_it_is(tmp_path, caplog)
     line the daemon wrote as it started named the place and the method but not the build, and
     the file its stdout was pointed at held nought bytes, so on that machine the number could
     not be read from anywhere a person was actually standing."""
-    from muezzin import release_version
-    from muezzin.scheduler import Runner
 
     profile, _ = profile_for(tmp_path)
     runner = Runner(profile)
@@ -1045,7 +1021,6 @@ def test_an_appointment_is_named_by_the_minute_it_is_nearest_to():
     hour; an appointment line used to cut the seconds off instead. Both say the nearest
     minute now, and this is the reading of that minute kept honest about hours and days.
     """
-    from zoneinfo import ZoneInfo
 
     zone = ZoneInfo("America/New_York")
     at = dt.datetime(2026, 12, 3, 16, 48, 52, tzinfo=zone)
