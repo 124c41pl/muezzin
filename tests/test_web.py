@@ -4,6 +4,7 @@ reach the file the daemon reads, and a disabled output must stay silent."""
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import pathlib
@@ -8731,3 +8732,22 @@ def test_the_map_credit_guard_follows_a_credit_requoted_in_one_document():
     finally:
         for paper, contents in zip((readme, manual), keep):
             paper.write_bytes(contents)
+
+
+def test_a_failed_speaker_scan_says_what_it_leaves_unknown(panel, monkeypatch, caplog):
+    """A written level reaches different speakers depending on whether its target is a
+    group, and only a scan can say. When discovery is down the page must still take the
+    edit - the level is what the household asked for, and a missing scan is not their
+    mistake - so the one thing left is that the log says which question went unanswered.
+    Without that sentence an edit that reached one room instead of six reads as a bug in
+    the level, not as a network that did not answer."""
+    web, _out, _root = panel
+
+    def boom():
+        raise OSError("nothing answered the broadcast")
+
+    monkeypatch.setattr(web, "speakers", boom)
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        web.warm_cast_scan()
+    assert "no speaker scan, so nobody can say whether a target is a group" in caplog.text, (
+        "the scan failed quietly: " + caplog.text)
