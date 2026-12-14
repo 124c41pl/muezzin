@@ -1072,7 +1072,7 @@ function lvRow(ev,at,friday){
   +` data-lv-group="${r.group?1:0}"`
   +` value="${r.written==null?r.tonight:r.written}" aria-label="how loud to ask ${esc(r.name)} for at ${esc(at)}">`
   +` <span class="tag">${r.written==null?'as usual':Math.round(r.written*100)+'%'}</span>`
-  +` <span class="tag asked">${Math.round(r.tonight*100)+'% at this call'}</span>`
+  +` <span class="tag">${Math.round(r.tonight*100)+'% at this call'}</span>`
   +(r.written==null?'':` <button data-lv-clear="${lvk}" data-lv-name="${esc(r.name)}">same as usual</button>`)
   +`</div>`).join('')+`</td></tr>`;
 }

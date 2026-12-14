@@ -7396,4 +7396,55 @@ def test_the_day_name_guard_follows_a_day_the_daemon_renamed():
         "a different reading order on the page is not drift")
 
 
+def _the_classes_the_page_marks_up_with_and_the_ones_it_draws():
+    """Splits the page into the style block and everything that builds markup, and returns the
+    class names each side speaks: the ones written onto an element, and the ones a rule draws."""
+    from muezzin import page as page_mod
+
+    page = page_mod.PAGE
+    style = re.search(r"<style>(.*?)</style>", page, re.DOTALL)
+    assert style, "the page no longer keeps its rules in one style block this can read"
+    sheet = re.sub(r"/\*.*?\*/", "", style.group(1), flags=re.DOTALL)
+    drawn = set(re.findall(r"\.([a-zA-Z][\w-]*)", sheet))
+    rest = page[:style.start()] + page[style.end():]
+    marked = set()
+    for found in re.finditer(r"""class(?:Name)?=["']([^"']*)["']""", rest):
+        for token in found.group(1).split():
+            if "${" not in token:
+                marked.add(token)
+    return marked, drawn
+
+
+def test_every_class_the_page_marks_up_with_is_one_its_own_style_draws():
+    """A class the page writes and its own rules never draw is invisible drift: the element is
+    built, the word is on it, and it looks exactly like every element without that word, so
+    nobody ever sees that a rule was expected. It is also the cheap way a rename goes half-done -
+    the markup moves and the rule stays behind under the old name, drawing nothing."""
+    marked, drawn = _the_classes_the_page_marks_up_with_and_the_ones_it_draws()
+    assert len(marked) >= 25, (
+        f"only {len(marked)} class name(s) were read off the markup, so this guard is "
+        "pairing almost nothing")
+    assert len(drawn) >= 30, (
+        f"only {len(drawn)} class name(s) were read off the style block, so this guard is "
+        "pairing almost nothing")
+    inert = sorted(marked - drawn)
+    assert not inert, (
+        "; ".join(f"{name} is written on the page and nothing draws it" for name in inert))
+
+
+def test_the_class_guard_follows_a_class_the_page_stops_drawing():
+    """The self-proof: today's markup is all drawn, a class the rules stop naming is caught,
+    and the same rename carried into both sides reads as fine."""
+    marked, drawn = _the_classes_the_page_marks_up_with_and_the_ones_it_draws()
+
+    def inert(markup, sheet):
+        return sorted(set(markup) - set(sheet))
+
+    assert not inert(marked, drawn), f"today's markup was refused: {inert(marked, drawn)}"
+    assert inert(marked | {"ro" + "wme"}, drawn) == ["rowme"], (
+        "a class the page writes and nothing draws slipped past the guard")
+    assert not inert(marked | {"ro" + "wme"}, drawn | {"ro" + "wme"}), (
+        "a class drawn under the name the markup uses is not drift")
+
+
 
