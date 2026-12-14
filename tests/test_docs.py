@@ -2359,6 +2359,18 @@ CITED = re.compile(r"\b([A-Za-z0-9_-]+\.(?:py|md|yaml|yml|sh|ps1|iss|toml|xml)):
 # what a build or a run leaves behind.
 _NOT_THE_SOURCE = {".git", ".venv", ".pytest_cache", "__pycache__", "build", "dist", "out"}
 
+# The three citation guards below each count what they read, and the sentences
+# introducing them carried figures nobody kept true: one claimed a number that was
+# three times too small the day it was written. The counts now live here once, and
+# each guard refuses the moment it counts something else - so adding a citation,
+# deleting a file, or rewording a pointer means bumping the figure in this one
+# place. Same bargain pyproject.toml strikes with the lint set.
+_THE_FIGURES_THE_CITATION_GUARDS_PRICE = {
+    "pointers": 176,  # `name.ext:NNN` written anywhere in a written-in file
+    "spans": 105,     # `name.ext:NNN-NNN`, whose far end used to go unread
+    "bare": 15,       # the trailing `and :NNN` numbers that never repeat the file name
+}
+
 
 def _the_files_whose_pointers_this_guard_reads():
     """Every written-in file in the repo, source and document alike."""
@@ -2388,7 +2400,7 @@ def _the_pointers_made_by(text):
 
 
 def test_every_line_number_the_repo_points_at_still_has_something_on_it():
-    """Fifty-nine places in this repo say "see line N of that file"; all of them resolve.
+    """Every line number written into this repo's prose and docstrings resolves.
 
     The pair is one-sided today: the number is read by a person, and no test ever
     opened the file it pointed at, so drift in either half is silent. A file
@@ -2417,9 +2429,10 @@ def test_every_line_number_the_repo_points_at_still_has_something_on_it():
                 broken.append(f"{path.name} points at line {line} of {name}, and every file "
                               f"called {name} either stops short of that line or has a blank "
                               "on it")
-    assert seen >= 40, (
-        f"only {seen} pointers were read, and there are far more than that in these files; "
-        "the guard stopped finding them rather than the repo stopping using them")
+    assert seen == _THE_FIGURES_THE_CITATION_GUARDS_PRICE["pointers"], (
+        f"this guard read {seen} pointers, and the figure it prices is "
+        f"{_THE_FIGURES_THE_CITATION_GUARDS_PRICE['pointers']}: someone added, deleted or "
+        "reworded a citation, so bump the figure in that one table along with the change")
     assert not broken, "; ".join(broken)
 
 
@@ -2498,9 +2511,10 @@ def test_every_line_range_the_repo_points_at_is_a_range_that_exists():
                 broken.append(f"{path.name} spans lines {start}-{end} of {name}, and every "
                               "file called that stops short of the far end or has a blank on "
                               "one of the two")
-    assert seen >= 40, (
-        f"only {seen} spans were read, and these files write far more than that; the guard "
-        "stopped finding them rather than the repo stopping using them")
+    assert seen == _THE_FIGURES_THE_CITATION_GUARDS_PRICE["spans"], (
+        f"this guard read {seen} spans, and the figure it prices is "
+        f"{_THE_FIGURES_THE_CITATION_GUARDS_PRICE['spans']}: a span was written, rewritten or "
+        "deleted, so bump the figure in that one table along with the change")
     assert not broken, "; ".join(broken)
 
 
@@ -2575,9 +2589,10 @@ def test_every_bare_line_number_after_a_named_pointer_still_has_something_on_it(
                 broken.append(f"{path.name} points at lines {first} and {', '.join(map(str, rest))}"
                               f" of {name}, and every file called that stops short of one of "
                               "them or has a blank on one")
-    assert seen >= 8, (
-        f"only {seen} bare continuation numbers were read, and these files write more than "
-        "that; the guard stopped finding them rather than the repo stopping using them")
+    assert seen == _THE_FIGURES_THE_CITATION_GUARDS_PRICE["bare"], (
+        f"this guard read {seen} bare continuation numbers, and the figure it prices is "
+        f"{_THE_FIGURES_THE_CITATION_GUARDS_PRICE['bare']}: a citation gained or lost a "
+        "number, so bump the figure in that one table along with the change")
     assert not broken, "; ".join(broken)
 
 
