@@ -1590,3 +1590,94 @@ def test_the_timetable_header_names_the_place_the_table_was_computed_for(tmp_pat
         f"the header still names a city this profile does not have: {header}")
     assert "hl rule:" in header, (
         f"the header never said which night rule the table used: {header}")
+
+
+class _AWebPanelThatServes:
+    """Stand-in for the control panel, so the command can be read without a socket."""
+
+    def __init__(self, runner, *, port, allow_edit, allow_hosts):
+        self.runner = runner
+        self.port = port
+        self.allow_edit = allow_edit
+        self.allow_hosts = allow_hosts
+        self.started = False
+        self.stopped = False
+        self.unwritable = False
+
+    def start(self):
+        self.started = True
+
+    def serve_forever(self):
+        raise KeyboardInterrupt
+
+    def stop(self):
+        self.stopped = True
+
+
+def _make_the_panel_answer(monkeypatch, tmp_path, where="192.168.0.9"):
+    """Let `muezzin web` run for real against a panel and a runner that only record."""
+
+    made = {}
+
+    class _StandingIn(_AWebPanelThatServes):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made["panel"] = self
+
+    monkeypatch.setattr("muezzin.web.WebPanel", _StandingIn)
+
+    class _Media:
+        host_ip = where
+
+    class _Runner:
+        media = _Media()
+
+        def __init__(self):
+            self.gone = False
+
+        def shutdown(self):
+            self.gone = True
+
+    runner = _Runner()
+    made["runner"] = runner
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(SPEAKERS, encoding="utf-8")
+    profile = load_profile(path)
+    monkeypatch.setattr(cli, "_profile_and_runner", lambda _p: (profile, runner, 0))
+    return path, made
+
+
+def test_the_web_command_says_it_is_a_panel_and_not_a_scheduler(monkeypatch, tmp_path,
+                                                                capsys):
+    """`muezzin web` is the one command a person starts from a phone while the real daemon runs
+    elsewhere, and the line that tells them this window will not play the adhan is printed once,
+    under the URL. Pressed, the panel opened and closed in every test through a stub; nothing
+    ever read the sentence. Lose it and somebody edits a profile from a laptop, sees the panel
+    working, and waits for an adhan this command was never going to play."""
+
+    path, made = _make_the_panel_answer(monkeypatch, tmp_path)
+    assert cli.cmd_web(path, 8020, False) == 0
+    said = capsys.readouterr()
+    assert "no scheduler here" in said.out, said.out
+    assert "muezzin daemon --web" in said.out, (
+        f"the line never named the command that does play: {said.out}")
+    assert "http://192.168.0.9:8020" in said.out, said.out
+    assert "(read-only)" not in said.out, said.out
+    assert "stopping" in said.out, said.out
+    assert made["panel"].started, "the panel was never started"
+    assert made["panel"].stopped, "the panel was left holding its port"
+    assert made["runner"].gone, "the media server was left running"
+
+
+def test_the_web_command_says_so_when_it_was_asked_not_to_write(monkeypatch, tmp_path,
+                                                                capsys):
+    """The read-only word is the only signal a phone gets that its edits will not stick, and it
+    has to come with the ask actually reaching the panel - a panel that printed the word and
+    still accepted the edit would be worse than one that printed nothing."""
+
+    path, made = _make_the_panel_answer(monkeypatch, tmp_path)
+    assert cli.cmd_web(path, 8020, True, ("192.168.0.5",)) == 0
+    said = capsys.readouterr()
+    assert "(read-only)" in said.out, said.out
+    assert made["panel"].allow_edit is False, "the panel was left writable"
+    assert made["panel"].allow_hosts == ("192.168.0.5",), "the ask never reached the panel"
