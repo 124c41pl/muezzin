@@ -364,6 +364,24 @@ def set_in_block(text, key, edits):
     return "".join(lines)
 
 
+def _block_here(text: str, key: str):
+    """Where a block lives, as lines: (the file split into lines, start, end), or None when
+    the profile has no such block.
+
+    Every edit that reaches into a section asks this question first, and each of them used to
+    ask it by calling `find_block` and `_split` back to back. Splitting the text a different
+    way from the way `find_block` counts its lines is the kind of mistake that points a writer
+    at the wrong lines and rewrites a room name it was never asked about, so the pair stays
+    together here.
+    """
+
+    found = find_block(text, key)
+    if found is None:
+        return None
+    lines = _split(text)
+    return lines, found[0], found[1]
+
+
 def drop_block_field(text: str, key: str, field: str) -> str:
     """Take one field out of a block, and the block too if that field was all it held.
 
@@ -380,11 +398,10 @@ def drop_block_field(text: str, key: str, field: str) -> str:
     A block written on one line (`library: {exclude: [x]}`) is re-rendered as lines
     when the field comes out of it, which is the shape the page writes anyway.
     """
-    found = find_block(text, key)
-    if found is None:
+    here = _block_here(text, key)
+    if here is None:
         return text
-    lines = _split(text)
-    start, end = found
+    lines, start, end = here
     if lines[start].split(":", 1)[1].strip().startswith("{"):
         try:
             parsed = (yaml.safe_load("\n".join(lines[start:end])) or {}).get(key) or {}
@@ -436,11 +453,10 @@ def _drop_block_head(text: str, key: str) -> str:
     because removing a field has never been permission to remove the words around it -
     the same rule `drop_field` already keeps, a few lines above.
     """
-    found = find_block(text, key)
-    if found is None:
+    here = _block_here(text, key)
+    if here is None:
         return text
-    lines = _split(text)
-    start, end = found
+    lines, start, end = here
     body = lines[:start] + lines[start + 1:end] + lines[end:]
     while body and not body[-1].strip():
         body.pop()
@@ -449,10 +465,9 @@ def _drop_block_head(text: str, key: str) -> str:
 
 def set_scalar(text, key, value):
     """Keep the trailing comment, the way set_in_block already does."""
-    found = find_block(text, key)
-    lines = _split(text)
-    if found is not None:
-        start, end = found
+    here = _block_here(text, key)
+    if here is not None:
+        lines, start, end = here
         if end > start + 1:
             raise ValueError(f"{key}: is a whole section, not a single value")
         tail = _TRAILING.search(lines[start])
