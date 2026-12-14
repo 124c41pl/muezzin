@@ -850,7 +850,6 @@ def _at(line, field, column):
     return m if len(m.group("pre")) == column else None
 
 
-
 def _kpat(field):
     """A field name may be quoted in the file."""
     return r"[\"']?" + re.escape(field) + r"[\"']?"

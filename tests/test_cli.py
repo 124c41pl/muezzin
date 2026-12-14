@@ -827,7 +827,6 @@ def test_the_asr_word_guard_follows_a_moved_shadow_ratio():
         "a door still spelling the old ratio read as moved")
 
 
-
 def _what_the_starter_has(starter: str):
     """(location lines, commented output lines, event entries) counted off the starter text."""
 

@@ -255,7 +255,6 @@ def test_a_speaker_is_handed_an_address_it_can_reach(tmp_path, monkeypatch):
         "with no device in mind there is nothing newer to ask"
 
 
-
 def test_a_computer_output_is_never_handed_a_level(tmp_path, monkeypatch, caplog):
     """pc_speakers is this machine's own speaker, so neither the profile's `volume:`
     nor an event's override may reach it. And a profile that wrote the knob anyway

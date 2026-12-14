@@ -2641,8 +2641,6 @@ def test_the_restart_ladder_a_tester_is_told_to_expect_is_the_one_registered():
         "the repeated last step apply to a crash loop instead of only to this boot")
 
 
-
-
 def _the_rules_the_setup_installer_opens() -> set[str]:
     """The firewall rules `muezzin-setup.iss` creates, by display name."""
 

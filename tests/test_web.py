@@ -1130,7 +1130,6 @@ def test_the_named_blocks_of_the_answer_hold_what_the_page_reads_them_for(panel)
             "nobody to spend them"
 
 
-
 def test_the_method_list_names_both_groups_for_what_they_are(panel):
     """A dropdown where one group is called "Not Ja'fari" makes the other group the
     normal one and asks every household opening the page to place itself against that
@@ -1332,7 +1331,6 @@ def test_every_card_keeps_exactly_one_line_to_say_it_on(panel):
         "said" not in re.search(r'<div id="msg"[^>]*>', markup).group(0), \
         "the top strip now carries the said class, and a press outside a card has become " \
         "indistinguishable from a press inside one"
-
 
 
 def test_a_bad_asr_choice_is_refused(panel):
@@ -5016,8 +5014,6 @@ def test_the_palette_is_the_only_place_the_page_writes_a_colour_down(panel):
             "which of its numbers the alpha rules repeat by hand"
 
 
-
-
 def test_the_page_only_asks_for_paths_the_panel_answers():
     """The page and the panel are two files that speak to each other, and the suite presses
     them from opposite ends: the tests call `POST /api/...` at a live panel, and other tests
@@ -7623,9 +7619,6 @@ def test_the_message_kind_guard_follows_a_kind_only_one_place_coloured():
         "the same kind coloured in both places is not drift")
     assert drift(said - {"e" + "rr"}, banner, line), (
         "a colour left behind for a kind the page stopped saying slipped past the guard")
-
-
-
 
 
 def _the_paths_the_panel_asks_for():
