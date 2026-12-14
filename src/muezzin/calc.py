@@ -186,8 +186,8 @@ class PrayerTimes:
     utc_offset_hours: float = 0.0
 
 
-def _local_offset_hours(date, tz: str, lng: float) -> float:
-    """Civil-time offset for solar-noon bookkeeping: noon_local = 12 + (lng-15*off)/15 in local time.
+def _local_offset_hours(date, tz: str) -> float:
+    """Civil-time offset for solar-noon bookkeeping: the off in noon_local = 12 + (lng-15*off)/15.
 
     One number for the whole day, including on the days a year when the zone itself
     changes offset: the geometry is solved against it, so the civil times that come out
@@ -203,7 +203,7 @@ def _local_offset_hours(date, tz: str, lng: float) -> float:
 def compute_times(loc: Location, date, params: MethodParams, asr_shadow: float = ASR_SHADOW_STANDARD,
                   adjustments: Optional[Adjustments] = None) -> PrayerTimes:
     jd = _julian_day(date.year, date.month, date.day)
-    tz_offset = _local_offset_hours(date, loc.timezone, loc.longitude)
+    tz_offset = _local_offset_hours(date, loc.timezone)
     # local mean solar noon, in clock hours of the site's own zone: the longitude
     # offset from the zone's meridian, corrected by the equation of time
     def transit(jd_x: float) -> float:
