@@ -1424,3 +1424,25 @@ def test_play_now_names_the_recording_that_left_mid_run_and_the_one_that_played(
         f"the line did not name the folder it was playing out of: {said.out}")
     assert not (out / "isha.mp3").exists(), (
         "the skipped recording was written as though it had played")
+
+
+def test_devices_says_what_to_check_when_the_scan_comes_back_empty(monkeypatch, capsys):
+    """The most common answer `muezzin devices` gives a new household is nothing found, and the
+    command's whole use at that moment is the sentence after it: same LAN, mDNS not blocked by a
+    Windows "public" network profile, the Wi-Fi not client-isolated. Trim that advice and the
+    person is left with a blank screen and no next step, while the hardware is fine. The empty
+    answer also has to stay an empty answer - exit 1 and no table header, so a script reading
+    the output cannot mistake the silence for a list of zero speakers."""
+
+    def an_empty_scan(timeout=5.0, ask_members=True):
+        return {"speakers": [], "groups": [], "boxes": [], "asked": 0, "silent": []}
+
+    monkeypatch.setattr(backends, "scan_speakers", an_empty_scan)
+    assert cli.cmd_devices(1.0) == 1
+    printed = capsys.readouterr().out
+    assert "no Cast/Nest speakers and no muezzin boxes found" in printed, printed
+    assert "speaker / group" not in printed and "address" not in printed, (
+        f"the empty scan printed a table anyway: {printed}")
+    for hint in ("same LAN", "mDNS", "client-isolated"):
+        assert hint in printed, (
+            f"the empty answer dropped the thing to check: {hint}")
