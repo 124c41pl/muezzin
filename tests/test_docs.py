@@ -7779,3 +7779,102 @@ def test_the_ledger_preset_name_guard_follows_a_preset_being_renamed():
         "a preset was renamed in the package and the row still carries the old name")
     assert not agrees(moved, moved), (
         "the row was re-recorded with the new name and this has to read as fine")
+
+
+CITED_TEST_DOCS = ["README.md", "SECURITY.md", "config/README.md", "docs/HOW-IT-WORKS.md",
+                   "docs/UAT-CHECKLIST.md", "docs/RELEASE.md"]
+
+
+def _the_test_names_the_documents_cite():
+    """Every name in the documents that reads as a test, as [(file, line, name)].
+
+    The ledger records a pass by pointing at the test that proves it - "see
+    `test_an_upload_never_overwrites_what_is_already_playing` in test_web.py" - and the manual
+    names the modules when it explains what runs where. A name written after a dot is left
+    alone: `WebPanel.test_play` at docs/HOW-IT-WORKS.md:626 is a handler method, not a test."""
+
+    cites = []
+    for rel in CITED_TEST_DOCS:
+        path = REPO / rel
+        if not path.is_file():
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+            for hit in re.finditer(r"(?<![.\w])(test_[a-z0-9_]+)\b", line):
+                cites.append((rel, number, hit.group(1)))
+    return cites
+
+
+def _the_test_names_the_suite_answers_to():
+    """What the repository answers to: every test module's stem, every test function defined in
+    a test file, and every function defined in the package.
+
+    The package is in here because the documents write a method name the same way they write a
+    test name: docs/UAT-CHECKLIST.md:127 says "`test_play` (`web.py:596`) takes `self.testing`
+    with `acquire(blocking=False)`", and that is `WebPanel.test_play`, a handler, cited between
+    backticks exactly as a test would be. A citation has to resolve to something real, not
+    specifically to a test."""
+
+    answers = set()
+    for path in sorted((REPO / "tests").glob("*.py")):
+        answers.add(path.stem)
+        answers.update(re.findall(r"\ndef (test_[a-z0-9_]+)",
+                                  path.read_text(encoding="utf-8", errors="ignore")))
+    for path in sorted((REPO / "src" / "muezzin").glob("*.py")):
+        answers.update(re.findall(r"(?m)^\s*def ([a-z_][a-z0-9_]+)",
+                                  path.read_text(encoding="utf-8", errors="ignore")))
+    return answers
+
+
+def test_every_test_name_the_documents_cite_is_a_name_the_suite_answers_to():
+    """The documents cite tests by name in two ways: the ledger points at a function when it
+    records a defect ("the row's guess about where is wrong", A15) and names the module a pass
+    was recorded under, and the manual says which suite runs where.
+
+    Nothing checked those names against the suite. A test renamed - the ordinary edit is a
+    function renamed to read as a sentence - leaves a document pointing at a test that no run
+    produces, in the one place a person goes to find out whether the behaviour was ever seen
+    working. The pointer reads like a citation and no grep finds the name, so the next tester
+    treats the row as unproven and re-runs work that was done, or worse, assumes the behaviour
+    regressed.
+
+    So every name the documents cite in that shape has to be a module the suite has, a test the
+    suite defines, or a function the package defines. Not the other direction: nearly a thousand
+    tests answer to names no document quotes, and that is fine."""
+
+    cites = _the_test_names_the_documents_cite()
+    assert len(cites) >= 5, (
+        f"only {cites} cites a test by name anywhere, so this guard is reading one line and "
+        "calling it a pairing")
+
+    answers = _the_test_names_the_suite_answers_to()
+    assert len(answers) >= 500, (
+        f"the repository answers to {len(answers)} names, which is fewer than it defines: "
+        "this helper stopped reading the files")
+
+    unresolved = [(where, name) for where, name, cited in cites if cited not in answers]
+    assert not unresolved, (
+        f"the documents cite names the repository does not have: {unresolved}: either the test "
+        "was renamed and the pointer left behind, or the document invented a name")
+
+
+def test_the_cited_test_name_guard_follows_a_test_being_renamed():
+    """A cited test renamed in the suite only, and then in the document too. Built from the
+    citations themselves so this file cannot name a test of its own."""
+
+    cites = _the_test_names_the_documents_cite()
+    answers = _the_test_names_the_suite_answers_to()
+    named = sorted({cited for _, _, cited in cites if "_" in cited})
+    assert named, "no citation names a function, so this proof has nothing to rename"
+    cited = named[0]
+
+    def agrees(citation, suite):
+        return citation if citation not in suite else None
+
+    assert not agrees(cited, answers), f"{cited} is cited and the suite does not define it"
+    renamed = cited + "_ren" + "amed"
+    suite_without_it = answers - {cited}
+    assert agrees(cited, suite_without_it), (
+        "the test was renamed in the suite and the document still cites the old name")
+    suite_with_it = suite_without_it | {renamed}
+    assert not agrees(renamed, suite_with_it), (
+        "the document was re-written with the new name and this has to read as fine")
