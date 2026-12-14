@@ -158,8 +158,8 @@ def _fmt(hours) -> str:
     m = int((hours - h) * 60 + 0.5)
     if m == 60:
         h, m = h + 1, 0
-        if h == 24:                      # 23:59.6 rounds up into tomorrow, so mark it
-            day = "" if day == " -1" else " +1"
+        if h == 24:                      # 23:59.6 rounds up a day, and the marker follows
+            day = day or " +1"           # a value already marked -1 stays yesterday
     return f"{h % 24:02d}:{m:02d}{day}"
 
 

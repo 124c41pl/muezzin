@@ -8320,3 +8320,88 @@ def test_the_override_guard_catches_a_snippet_one_page_edited():
     assert agrees(typed, typed), "two pages quoting the same example were refused"
     assert not agrees(typed, moved), (
         "one page renumbered the angle and the pairing still read as fine")
+
+
+# `scheduler.printed_minute` carries the rule for which minute a person is told about,
+# and its own docstring says `cli._fmt` and `web._fmt` "now say the same thing about the
+# decimal hours clock_hours hands them". That sentence is a claim about two functions in
+# two modules, and no test has ever asked them. They are written apart, spell the empty
+# cell and the day marker differently, and each is pinned only by its own module's tests:
+# dropping the round-up-into-tomorrow case from one of them leaves the other, and the
+# suite, entirely calm - which is the exact bug the docstring says was caught once.
+_A_CLOCK = re.compile(r"^(\d{2}):(\d{2}) ?([+-]1)?$")
+
+
+def _the_minute_and_day_a_formatter_names(text):
+    """('00', '24', '+1') from either spelling, or None for the placeholder a formatter
+    writes when there is no time to name."""
+
+    read = _A_CLOCK.match(text.strip())
+    return read.groups() if read else None
+
+
+def test_the_terminal_and_the_page_name_the_same_minute_for_the_same_instant():
+    """`muezzin times` and the prayer table take the same decimal hours through two
+    formatters written apart, and they have to land on one minute and one day.
+
+    The two do not spell things alike - the terminal leaves the empty cell as blanks and
+    glues the day marker on, the page writes dashes and a space - so what is compared is
+    the reading: hour, minute, and which day the clock says. The clock half is checked
+    against `scheduler.printed_minute`, which is the rule both docstrings point at.
+    """
+
+    import datetime as dt
+
+    from muezzin.cli import _fmt as terminal
+    from muezzin.scheduler import printed_minute
+    from muezzin.web import _fmt as page
+
+    instants = [0.0, 4.983_333, 4.991_667, 5.0, 12.5, 16.814_4, 23.285, 23.491_6,
+                23.499_9, 23.991_6, 23.999_9, 24.0, 24.47, 24.999_9, 47.5, -0.000_1,
+                -0.5, None]
+
+    for hours in instants:
+        said = terminal(hours)
+        shown = page(hours)
+        if hours is None:
+            assert _the_minute_and_day_a_formatter_names(said) is None, (
+                f"the terminal names a time where there is none: {said!r}")
+            assert _the_minute_and_day_a_formatter_names(shown) is None, (
+                f"the page names a time where there is none: {shown!r}")
+            continue
+        read = _the_minute_and_day_a_formatter_names(said)
+        written = _the_minute_and_day_a_formatter_names(shown)
+        assert read and written, f"{hours} read as {said!r} and {shown!r}"
+        assert read == written, (
+            f"{hours} decimal hours is {said!r} in the terminal and {shown!r} on the page")
+
+    # A moment sitting exactly on the half-minute is deliberately absent: the tables
+    # never see one, because `clock_hours` hands over a float that cannot hold it, and
+    # `printed_minute` is asked about the instant instead. Every second here is clear of
+    # the boundary, so what is being compared is the rule and not the float.
+    for hour, minute, second in [(4, 59, 31), (16, 48, 52), (23, 28, 31), (23, 29, 59),
+                                 (0, 0, 0), (12, 29, 29), (23, 59, 31)]:
+        at = dt.datetime(2026, 12, 3, hour, minute, second)
+        hours = hour + minute / 60 + second / 3600
+        told = printed_minute(at).strftime("%H:%M")
+        for name, said in (("terminal", terminal(hours)), ("page", page(hours))):
+            assert told in said, (
+                f"{at} is told as {told} by printed_minute and {name} writes {said!r}")
+
+
+def test_the_two_formatters_agree_only_because_the_guard_reads_both():
+    """The guard reads, it does not remember: one formatter losing the roll into
+    tomorrow is a refusal, and one page changing its punctuation alone is not."""
+
+    def agrees(terminal_text, page_text):
+        return _the_minute_and_day_a_formatter_names(terminal_text) == (
+            _the_minute_and_day_a_formatter_names(page_text))
+
+    assert agrees("00:24+1", "00:24 +1"), "the two spellings of one reading were refused"
+    assert agrees("  --  ", "--:--"), "both placeholders were refused as times"
+    assert agrees("00:00+1", "00:00+1"), "an honest roll into tomorrow was refused"
+    assert not agrees("00:00+1", "00:00"), (
+        "the page dropped the day marker on a time that rounds into tomorrow and the "
+        "guard read it as fine")
+    assert not agrees("23:28", "23:29"), (
+        "the two named different minutes for one instant and the guard read it as fine")
