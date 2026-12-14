@@ -8142,3 +8142,79 @@ def test_the_acceptance_row_log_guard_follows_a_line_reworded_on_one_side():
         "backends.py renamed its sentence and the row quoting the old one read as fine"
 
 
+def _the_books_the_prose_calls_written_over_themselves() -> list:
+    """The files docs/HOW-IT-WORKS.md names in the breath that says they are "written over
+    themselves rather than replaced" - the sentence whose whole point is which Windows right
+    the account the service runs as needs on them."""
+    import re
+    from pathlib import Path
+
+    text = Path(__file__).resolve().parent.parent.joinpath(
+        "docs", "HOW-IT-WORKS.md").read_text(encoding="utf-8")
+    prose = " ".join(re.sub(r"(?ms)^```[^\n]*\n.*?^```", "", text).split())
+    claim = "written over themselves rather than replaced"
+    assert claim in prose, (
+        "the page of prose no longer says the state books are written over themselves")
+    window = prose[max(0, prose.index(claim) - 220):prose.index(claim)]
+    names = re.findall(r"`(muezzin-[a-z-]+\.json)`", window)
+    assert names, "the sentence names no file at all, so this reader stopped reading"
+    return sorted(set(names))
+
+
+def _the_way_the_two_books_are_laid_down() -> list:
+    """For each book, how the function that saves it puts it on disk: "replaced" if it moves a
+    scratch file over the target the way a map square does, "in place" if it writes the file
+    itself, and "neither" if the saving function changed shape and this can no longer tell."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "src" / "muezzin"
+    out = []
+    for module, marker in (("scheduler.py", 'log.warning("cannot write %s'),
+                           ("backends.py", "cannot write the borrowed-level book")):
+        source = (root / module).read_text(encoding="utf-8")
+        assert marker in source, f"{module} no longer says where it failed to write a book"
+        head = source.split(marker)[0]
+        body = head[head.rfind("\n    def "):]
+        out.append("replaced" if "os.replace(" in body else
+                   ("in place" if ".write_text(" in body else "neither"))
+    return out
+
+
+def test_the_books_written_over_themselves_are_not_replaced_by_a_scratch_file():
+    """The map paragraph's second half is a rights argument: a square is moved into place with
+    `os.replace`, which asks Windows for DELETE, while "`muezzin-state.json` and
+    `muezzin-levels.json`, beside the profile, are the other shape: written over themselves
+    rather than replaced, so the delete right would not move a word and what is needed is write
+    access on the file". That is why the installer hands the tile folder and `out` `M` and
+    hands those two files `M` too rather than the wider `DE` it gives the media folder. Switch
+    either save to a scratch file and a move, and the paragraph, the installer's grant and the
+    UAT row that reads them all keep arguing about a right nothing asks for any more."""
+    from muezzin import scheduler
+
+    named = _the_books_the_prose_calls_written_over_themselves()
+    built = sorted([scheduler.STATE_NAME, scheduler.LEVELS_NAME])
+    assert named == built, (
+        f"the paragraph says {named} are written over themselves, and the program names its "
+        f"two books {built}")
+    ways = _the_way_the_two_books_are_laid_down()
+    assert ways == ["in place", "in place"], (
+        f"the two books are now laid down {ways}; the paragraph, and the installer's rights on "
+        "them, are written for files written over themselves")
+
+
+def test_the_written_over_themselves_guard_follows_a_save_that_started_replacing():
+    """A book moved into place and a paragraph that still says otherwise is the drift; two
+    saves changed together is a rename. Built from pieces so the wording above is not the
+    reader's own search string."""
+    claim = "written over themselves rather than repla" + "ced"
+    prose = f"`muezzin-state.json` and `muezzin-levels.json`: {claim}"
+    window = prose[max(0, prose.index(claim) - 220):prose.index(claim)]
+    assert window.count(".json`") == 2, "the sample paragraph was refused"
+    body = "    def _save(self):\n        self._path.wr" + "ite_text(payload)\n"
+    assert ("replaced" if "os.replace(" in body else "in place") == "in place"
+    moved = "    def _save(self):\n        scratch.wr" + "ite_text(payload)\n        os.replac" \
+        + "e(self._path, scratch)\n"
+    assert ("replaced" if "os.replace(" in moved else "in place") == "replaced", \
+        "a save that switched to a scratch file and a move read as written over itself"
+
+
