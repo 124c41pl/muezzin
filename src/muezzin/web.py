@@ -29,7 +29,6 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
 import yaml
@@ -1485,7 +1484,7 @@ class WebPanel:
             log.info("the map square was not kept: %s", exc)
         return body
 
-    def _event_row(self, rows: list[dict], at: str, friday: bool) -> Optional[dict]:
+    def _event_row(self, rows: list[dict], at: str, friday: bool) -> dict | None:
         """The event entry that owns this prayer time.
 
         Day-scope is part of the identity, not an attribute of it: a Friday dhuhr

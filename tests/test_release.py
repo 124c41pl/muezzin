@@ -1071,8 +1071,8 @@ def test_the_installer_copies_every_recording_the_library_offers():
     what arrived and never mentions what stayed.
 
     One thing this deliberately does not hold the installer to: `CONTENT_TYPES` at
-    `web.py:109`, which is smaller than the set on purpose. It answers what a
-    browser can be handed for the page's own preview, and `web.py:105-108` says
+    `web.py:108`, which is smaller than the set on purpose. It answers what a
+    browser can be handed for the page's own preview, and `web.py:104-108` says
     plainly that a kind missing from it is refused "with a reason in it". A
     recording the page cannot preview is still a recording the speakers can be sent,
     so the copy follows the library's list and not the preview's."""
@@ -1105,8 +1105,8 @@ def test_the_media_page_names_every_kind_the_program_will_take():
     r"""`media/README.md` is the page standing in the folder a person fills, and until
     today it said "MP3, M4A, WAV, OGG and FLAC all work": five kinds, while the set this
     program asks about holds eight. The gap was not cosmetic, because the program answers
-    a name it will not take by printing the whole set - the refusals at `web.py:1492`,
-    `web.py:1689` and `web.py:2339` each end with `', '.join(sorted(AUDIO_SUFFIXES))`,
+    a name it will not take by printing the whole set - the refusals at `web.py:1491`,
+    `web.py:1688` and `web.py:2338` each end with `', '.join(sorted(AUDIO_SUFFIXES))`,
     eight names. So a person holding an `.opus` recording read a page listing five, put
     the file back, and never learned that naming it would have worked - while the same
     person, guessing instead, was told by the program that `.opus` is one of the eight.
