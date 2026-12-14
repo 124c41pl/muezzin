@@ -2911,7 +2911,7 @@ def _the_longest_line_in_the_package():
 
 
 def test_the_line_length_the_lint_config_presents_is_the_real_one():
-    """pyproject.toml:88-89 is the sentence that explains why E501 is off: "The page module
+    """pyproject.toml:89-90 is the sentence that explains why E501 is off: "The page module
     carries whole rules of CSS and the table rows the page builds on one line each - the
     longest line in the package is 1199 characters". That figure is the whole argument: a
     reviewer deciding whether to switch width checking back on reads a number, not a
@@ -3735,7 +3735,7 @@ def test_the_readme_firewall_guard_follows_the_rules_being_renamed():
 
 
 def _the_figure_the_pyproject_prices():
-    """pyproject.toml:80-84 justifies writing the rule set out by naming what the default set
+    """pyproject.toml:80-85 justifies writing the rule set out by naming what the default set
     would add: "ruff 0.17.6's own set reports 246 further findings here".
 
     Returns (the ruff version named, the number of findings it claims), or None when the comment
@@ -3772,7 +3772,7 @@ def _what_the_default_set_reports():
 
 
 def test_the_default_set_the_pyproject_prices_is_the_one_ruff_reports():
-    """pyproject.toml:73-85 turns its back on ruff's default rule set, and the argument is a
+    """pyproject.toml:73-86 turns its back on ruff's default rule set, and the argument is a
     number: "ruff 0.17.6's own set reports 246 further findings here", followed by "a job that
     reports 246 things nobody intends to fix reports nothing at all".
 
