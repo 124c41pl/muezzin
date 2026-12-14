@@ -7980,3 +7980,96 @@ def test_the_cited_file_guard_follows_a_file_being_renamed():
     repository_with_it = repository_without_it | {renamed}
     assert not agrees(renamed, repository_with_it, set()), (
         "the documents were re-written with the new name and this has to read as fine")
+
+
+PACKAGING_HERE = REPO / "packaging" / "windows-service"
+PACKAGING_UNLISTED = {"README.md"}
+
+
+def _the_files_the_packaging_page_lists():
+    """The file names in the "What is here" table of packaging/windows-service/README.md, as
+    {line: name}.
+
+    The table is how a person decides what to read first: the `.iss` is marked "The product
+    path", the three `.ps1` files are marked scaffolding, and `make-icon.py` and `muezzin.ico`
+    share a row. Only backticked names are taken, and a row may name two files at once."""
+
+    text = (PACKAGING_HERE / "README.md").read_text(encoding="utf-8-sig")
+    listed = {}
+    inside = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("## "):
+            inside = line.strip().lstrip("# ").strip().lower() == "what is here"
+            continue
+        if not inside or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for hit in re.finditer(r"`([A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,6})`", cells[0] if cells else ""):
+            listed[f"{number}:{hit.group(1)}"] = hit.group(1)
+    return listed
+
+
+def _the_files_the_packaging_folder_holds():
+    """The files the folder actually holds, ignoring build artefacts: the ``stage``, ``dist``,
+    ``winsw`` and ``__pycache__`` folders are skipped by construction, and so is anything whose
+    name ends in ``.log``."""
+
+    held = set()
+    for path in PACKAGING_HERE.iterdir():
+        if not path.is_file():
+            continue
+        if path.suffix.lower() == ".log":
+            continue
+        held.add(path.name)
+    return held
+
+
+def test_the_files_the_packaging_page_lists_are_the_files_the_folder_holds():
+    """`packaging/windows-service/README.md` opens with a table called "What is here", and it is
+    the map a person uses to find the one file they have to change: which `.ps1` rebuilds the
+    exe, which file holds the service definition, which script the installer runs.
+
+    Neither end was checked. A script added - the next one along is some release check - sits in
+    the folder invisibly, and whoever reads the page to learn the packaging never learns it
+    exists; a file renamed or deleted leaves the page explaining a file that is not there, which
+    is worse, because the sentence reads as a pointer.
+
+    So the table and the folder have to agree in both directions: every name in the table is a
+    file the folder holds, and every file the folder holds appears in the table. `README.md` is
+    exempt from the second half - the page does not list itself - and build artefacts are ignored
+    by the helper that reads the folder."""
+
+    listed = set(_the_files_the_packaging_page_lists().values())
+    held = _the_files_the_packaging_folder_holds()
+    assert len(listed) >= 6, (
+        f"the table came out as {sorted(listed)}: this test stopped reading it")
+    assert len(held) >= 6, (
+        f"the folder came out as {sorted(held)}: this test stopped reading it")
+
+    missing = sorted(held - listed - PACKAGING_UNLISTED)
+    assert not missing, (
+        f"the folder holds {missing}, which the packaging page never lists: a file a reader has "
+        "no way to find out about")
+    absent = sorted(listed - held)
+    assert not absent, (
+        f"the packaging page lists {absent}, which the folder does not hold: the map points at a "
+        "file that is not there")
+
+
+def test_the_packaging_table_guard_follows_a_script_being_added():
+    """A script added to the folder, and then written into the table in the same edit. Built
+    from pieces so this file cannot name a packaging file of its own."""
+
+    def agrees(table, folder):
+        return sorted(folder - table - {"READ" + "ME.md"}) + sorted(table - folder)
+
+    today = _the_files_the_packaging_page_lists()
+    held = _the_files_the_packaging_folder_holds()
+    assert not agrees(set(today.values()), held), (
+        f"today's folder and today's table already disagree: {agrees(set(today.values()), held)}")
+    new = "pack" + "-check.ps1"
+    assert agrees(set(today.values()), held | {new}), (
+        "a script was added to the folder and the table never mentioned it")
+    carried = set(today.values()) | {new}
+    assert not agrees(carried, held | {new}), (
+        "the table gained the new script and this has to read as fine")
