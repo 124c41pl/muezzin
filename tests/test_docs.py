@@ -7446,3 +7446,109 @@ def test_the_documented_route_guard_follows_a_route_the_project_moved():
         "the same rename carried into the document has to read as fine")
     assert agrees({clip, add, moved}, promised), (
         "a route added to the panel with nothing said about it is still a documented press")
+
+
+def _the_rows_the_ledger_numbers():
+    """The row ids the UAT ledger gives its own presses, read out of the first column of its
+    tables: `| A12 | Map tiles | ...`.
+
+    Returns the set of ids, in no order."""
+
+    return set(re.findall(r"(?m)^\| ([A-Z]\d{1,2}) \|",
+                          LEDGER.read_text(encoding="utf-8")))
+
+
+def _the_ledger_rows_the_repo_cites():
+    """Every UAT row id the rest of the repo points back at, as {row id: {files}}.
+
+    The citations are prose in other people's documents and comments - `muezzin-setup.iss`
+    explains a repair as "the press that caught the recordings (row C12, 2026-12-07)", a test
+    docstring reasons from "rows C1, C6 and C20" - so they are harvested after the word row
+    or rows, including a run of ids separated by commas and "and"."""
+
+    roots = [REPO / name for name in
+             ("src", "tests", "docs", "config", "packaging", ".github")]
+    roots += [REPO / name for name in ("README.md", "SECURITY.md", "THIRD-PARTY.md",
+                                       "pyproject.toml", "Dockerfile",
+                                       "docker-compose.yml")]
+    cites: dict[str, set[str]] = {}
+    for root in roots:
+        for path in sorted(root.rglob("*")) if root.is_dir() else []:
+            if not path.is_file():
+                continue
+            if path.suffix not in {".py", ".md", ".iss", ".ps1", ".sh", ".yaml", ".yml",
+                                   ".toml"} or path == LEDGER:
+                continue
+            _harvest_row_citations(path, cites)
+        if root.is_file():
+            _harvest_row_citations(root, cites)
+    return cites
+
+
+def _harvest_row_citations(path: Path, cites: dict[str, set[str]]) -> None:
+    """One file's `row C12` / `rows C1, C6 and C20` citations, added to `cites`."""
+
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    for found in re.finditer(
+            r"\brows?\s+([A-Z]\d{1,2}(?:(?:,| and) [A-Z]\d{1,2})*)", text):
+        for row in re.findall(r"[A-Z]\d{1,2}", found.group(1)):
+            cites.setdefault(row, set()).add(path.relative_to(REPO).as_posix())
+
+
+def _the_rows_the_ledger_never_numbered(cites: dict[str, set[str]]) -> dict[str, set[str]]:
+    """The citations that name no row: {row id: {files}}."""
+
+    numbered = _the_rows_the_ledger_numbers()
+    return {row: files for row, files in cites.items() if row not in numbered}
+
+
+def test_every_ledger_row_the_repo_points_at_is_a_row_the_ledger_numbers():
+    """docs/UAT-CHECKLIST.md is the evidence: each row is one press and what came back, and it
+    is numbered so a row can be pointed at. Measured here on 2026-12-13, the ledger numbers 46
+    rows, and eight of those ids are cited from six of them - the installer explains the
+    `icacls` sweep by "the press that caught the recordings (row C12, 2026-12-07)", the release
+    guards reason from rows C1, C6, C11, C13, C16 and C20, and HOW-IT-WORKS.md argues a
+    decision from C12 and C20 as measured fact.
+
+    Nothing checked that the ids still name a row. Renumbering the ledger is a plausible edit -
+    a new press inserted at the top of a section, a row split in two - and every citation outside
+    it then points at a different press, or at nothing. The quiet case is the worse one: C12
+    becomes C13 and the installer comment still reads as evidence, while the reader cannot find
+    the row it cites.
+
+    One direction on purpose. Not every press in the ledger is quoted anywhere, and a row that
+    stands on its own in the checklist is not a defect; what cannot be allowed is a citation with
+    nothing behind it."""
+
+    numbered = _the_rows_the_ledger_numbers()
+    cites = _the_ledger_rows_the_repo_cites()
+    assert len(numbered) >= 30, (
+        f"the ledger numbers {len(numbered)} rows, which is too few for this to be reading "
+        "the ledger it is meant to read")
+    assert len(cites) >= 6, (
+        f"only {len(cites)} row ids are cited outside the ledger, so this guard is nearly blind")
+
+    orphaned = _the_rows_the_ledger_never_numbered(cites)
+    where = "; ".join(f"{row} cited by {min(files)}" for row, files in
+                      sorted(orphaned.items()))
+    assert not orphaned, (
+        f"{sorted(orphaned)} are cited as ledger rows and the ledger numbers "
+        f"{sorted(numbered)}: {where} points at a press nobody recorded")
+
+
+def test_the_ledger_row_guard_follows_a_row_being_renumbered():
+    """A row renamed in the ledger only, and the same rename carried into the file that cites
+    it. Built from pieces so this file cannot match the citations it reads."""
+
+    def agrees(numbered, cited):
+        return not [row for row in cited if row not in numbered]
+
+    today = {"A1" + "2", "C1" + "2", "C2" + "0"}
+    cited_by_installer = {"C1" + "2"}
+    assert agrees(today, cited_by_installer), "today's pairing was refused"
+    shifted = {"A1" + "2", "C1" + "3", "C2" + "0"}
+    assert not agrees(shifted, cited_by_installer), (
+        "the ledger renumbered the row and the installer still cites the old number")
+    assert agrees(shifted, {"C1" + "3"}), (
+        "the citation moved with the row and this has to read as fine")
+    assert agrees(today, set()), "a citation that vanished is not this guard's business"
