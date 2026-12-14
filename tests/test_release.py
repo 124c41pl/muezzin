@@ -4065,3 +4065,128 @@ def test_the_media_exception_guard_follows_a_tone_being_added():
         "a tone was committed with no exception carrying it back and this has to read as wrong")
     assert not disagrees(today_carried | {tone}, today_committed | {tone}), (
         "the exception was written in the same edit and this has to read as fine")
+
+
+def _the_packages_the_package_declares():
+    """The distribution names pyproject lists under `[project] dependencies`."""
+
+    pyproject = (HERE / "pyproject.toml").read_text(encoding="utf-8")
+    project = pyproject.split("[project]", 1)[1]
+    body = re.search(r"dependencies\s*=\s*\[(.*?)\]", project, re.DOTALL)
+    assert body, "pyproject no longer lists dependencies where this test reads them"
+    return {hit.group(1) for hit in re.finditer(r'"([A-Za-z0-9_.-]+)[^"]*"', body.group(1))}
+
+
+def _the_modules_those_packages_provide():
+    """The import names behind those distribution names, read from each installed package's
+    own metadata rather than guessed from its spelling - `PyYAML` is imported as `yaml`."""
+
+    from importlib import metadata
+
+    provided = set()
+    for dist in _the_packages_the_package_declares():
+        names = []
+        try:
+            names = (metadata.distribution(dist).read_text("top_level.txt") or "").split()
+        except metadata.PackageNotFoundError:
+            raise AssertionError(
+                f"{dist} is declared but not installed, so this test cannot ask what it imports as")
+        if not names:
+            names = [dist.lower().replace("-", "_")]
+        provided.update(name for name in names if not name.startswith("_"))
+    return provided
+
+
+def _the_third_party_modules_the_code_imports():
+    """Every top-level module `src/muezzin` imports that is neither the standard library nor
+    this package itself."""
+
+    import ast
+    import sys
+
+    library = set(sys.stdlib_module_names)
+    imported = set()
+    for source in sorted((HERE / "src" / "muezzin").glob("*.py")):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                roots = [alias.name.split(".")[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                roots = [node.module.split(".")[0]]
+            else:
+                continue
+            imported.update(root for root in roots if root not in library and root != "muezzin")
+    return imported
+
+
+def _the_modules_the_build_collects():
+    """The package names the PyInstaller spec hands to `collect_data_files` or
+    `collect_submodules` - how a dependency earns a place without being imported."""
+
+    spec = (HERE / "packaging" / "windows-service" / "muezzin.spec").read_text(encoding="utf-8")
+    return {hit.group(1) for hit in re.finditer(
+        r"collect_(?:data_files|submodules)\(\s*[A-Za-z_]*[\"']([A-Za-z0-9_.-]+)[\"']", spec)}
+
+
+def test_the_modules_the_code_imports_are_the_packages_the_package_declares():
+    """pyproject's `dependencies` is the only thing standing between an import in `src/muezzin`
+    and a machine that has nothing installed: pip reads it, `pip install -e .` builds from it,
+    and the container image installs the package rather than this repository's wishes.
+
+    Nothing joined it to the source. Add an import to a backend and the suite still passes - it
+    runs in a working venv - while the built exe and the image both die at start with
+    `ModuleNotFoundError`, in the exe case on a machine nobody can walk over to. The other
+    direction matters too: a dependency nobody imports any more is installed on every
+    container and frozen into every exe forever.
+
+    So each third-party module the source imports has to be provided by a declared package, and
+    each module a declared package provides has to be imported by the source or handed to
+    `collect_data_files`/`collect_submodules` in the PyInstaller spec, which is where `tzdata`
+    earns its place: it carries no import, it is collected as data files because Windows has no
+    system zone database."""
+
+    imported = _the_third_party_modules_the_code_imports()
+    provided = _the_modules_those_packages_provide()
+    assert len(imported) >= 3, (
+        f"the source came out importing {sorted(imported)} third-party modules: this test "
+        "stopped reading the imports")
+    assert len(provided) >= 3, (
+        f"the declared packages came out providing {sorted(provided)}: this test stopped "
+        "reading pyproject")
+
+    missing = sorted(imported - provided)
+    assert not missing, (
+        f"src/muezzin imports {missing}, which no package in pyproject's dependencies provides: "
+        "the suite passes in a working venv while the built exe and the image fail at import")
+    unasked = sorted(m for m in provided - imported
+                     if m not in _the_modules_the_build_collects())
+    assert not unasked, (
+        f"pyproject declares {unasked}, which the source never imports and the build never "
+        "collects: it is installed and frozen for nothing")
+
+
+def test_the_dependency_guard_follows_an_import_being_added():
+    """The pairing is not a ban on new dependencies. A package added with its import written in
+    the same edit reads as one thing; an import with nothing declaring it does not. Built from
+    pieces so this file cannot name a real dependency."""
+
+    def disagrees(imported, provided, collected):
+        return (sorted(imported - provided)
+                + sorted(m for m in provided - imported if m not in collected))
+
+    imported = _the_third_party_modules_the_code_imports()
+    provided = _the_modules_those_packages_provide()
+    collected = _the_modules_the_build_collects()
+    assert not disagrees(imported, provided, collected), (
+        f"today's imports and today's dependencies already disagree: "
+        f"{disagrees(imported, provided, collected)}")
+
+    fresh = "colour" + "-picker"
+    assert disagrees(imported | {fresh}, provided, collected), (
+        "an import was added with nothing declaring it and this has to read as wrong")
+    assert not disagrees(imported | {fresh}, provided | {fresh}, collected), (
+        "the dependency was written in the same edit and this has to read as fine")
+    assert disagrees(imported, provided | {fresh}, collected), (
+        "a package is declared that the source never imports and the build never collects, "
+        "and this has to read as wrong")
+    assert not disagrees(imported, provided | {fresh}, collected | {fresh}), (
+        "the package is collected by the build in the same edit, which has to read as fine")
