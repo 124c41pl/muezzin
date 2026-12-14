@@ -26,7 +26,6 @@ Conventions
 import logging
 import math
 from dataclasses import dataclass, replace
-from typing import Optional
 
 log = logging.getLogger(__name__)
 
@@ -98,12 +97,12 @@ HIGH_LAT_ANGLE_BASED = "angle_based"
 @dataclass
 class MethodParams:
     fajr_angle: float = 15.0
-    isha_angle: Optional[float] = 15.0   # None => use isha_interval
-    isha_interval: Optional[int] = None  # minutes after maghrib
+    isha_angle: float | None = 15.0   # None => use isha_interval
+    isha_interval: int | None = None  # minutes after maghrib
     maghrib_angle_offset: float = 0.0    # degrees added to sunset angle (e.g. +1 for some Maghrib-after-red-disc views)
     midnight_from_fajr: bool = False     # night defined sunset->fajr (Kuwaiti) when True
     high_latitude_rule: str = HIGH_LAT_ONE_SEVENTH
-    shurf_angle: Optional[float] = None  # optional duha/shuruq-based extra event angle
+    shurf_angle: float | None = None  # optional duha/shuruq-based extra event angle
     label: str = "custom"
 
 
@@ -149,7 +148,7 @@ class Location:
     elevation_m: float = 0.0
 
 
-def _hour_angle(angle_deg: float, decl_deg: float, lat_deg: float) -> Optional[float]:
+def _hour_angle(angle_deg: float, decl_deg: float, lat_deg: float) -> float | None:
     """Hour angle (degrees) at which the sun is at -angle_deg elevation. None if never."""
     cos_h = (
         (-math.sin(math.radians(angle_deg)) - math.sin(math.radians(decl_deg)) * math.sin(math.radians(lat_deg)))
@@ -167,16 +166,16 @@ def _hour_angle(angle_deg: float, decl_deg: float, lat_deg: float) -> Optional[f
 @dataclass
 class PrayerTimes:
     date: str
-    fajr: Optional[float]
-    sunrise: Optional[float]
+    fajr: float | None
+    sunrise: float | None
     dhuhr: float
-    asr: Optional[float]
-    sunset: Optional[float]
-    maghrib: Optional[float]
-    isha: Optional[float]
-    midnight: Optional[float]        # the convention THIS method declares
-    true_night: Optional[float]      # sunset -> fajr midpoint (Kuwaiti), always
-    shurf: Optional[float] = None
+    asr: float | None
+    sunset: float | None
+    maghrib: float | None
+    isha: float | None
+    midnight: float | None        # the convention THIS method declares
+    true_night: float | None      # sunset -> fajr midpoint (Kuwaiti), always
+    shurf: float | None = None
     # The civil offset these numbers are measured against: the offset the zone had at the
     # middle of this day, which is the one the geometry was solved with. A day on which
     # the clock moved has no single such offset, and the numbers are still on the scale
@@ -201,7 +200,7 @@ def _local_offset_hours(date, tz: str) -> float:
 
 
 def compute_times(loc: Location, date, params: MethodParams, asr_shadow: float = ASR_SHADOW_STANDARD,
-                  adjustments: Optional[Adjustments] = None) -> PrayerTimes:
+                  adjustments: Adjustments | None = None) -> PrayerTimes:
     jd = _julian_day(date.year, date.month, date.day)
     tz_offset = _local_offset_hours(date, loc.timezone)
     # local mean solar noon, in clock hours of the site's own zone: the longitude
@@ -221,14 +220,14 @@ def compute_times(loc: Location, date, params: MethodParams, asr_shadow: float =
     # at zero rather than allowed to turn the square root imaginary below sea level.
     base_angle = 0.833 + 0.0347469 * math.sqrt(max(0.0, loc.elevation_m))
 
-    def time_at_angle(angle: float) -> Optional[float]:
+    def time_at_angle(angle: float) -> float | None:
         """Local-clock time at which the sun is -angle deg (after noon side)."""
         ha = _hour_angle(angle, decl, loc.latitude)
         if ha is None:
             return None
         return dhuhr + ha / 15.0
 
-    def before_noon(morning: Optional[float]) -> Optional[float]:
+    def before_noon(morning: float | None) -> float | None:
         return None if morning is None else 2.0 * dhuhr - morning
 
     sunrise = time_at_angle(base_angle)
@@ -254,7 +253,7 @@ def compute_times(loc: Location, date, params: MethodParams, asr_shadow: float =
     if sunset is not None and sunrise is not None:
         solar_night = (sunrise - sunset) % 24.0
 
-    def hl(portion: float, morning: bool) -> Optional[float]:
+    def hl(portion: float, morning: bool) -> float | None:
         if solar_night is None:
             return None
         return (sunrise - solar_night * portion) if morning else (sunset + solar_night * portion)
@@ -342,7 +341,7 @@ def compute_times(loc: Location, date, params: MethodParams, asr_shadow: float =
     )
 
 
-def _asr_hour_angle(decl: float, lat: float, shadow: float) -> Optional[float]:
+def _asr_hour_angle(decl: float, lat: float, shadow: float) -> float | None:
     """Hour angle when shadow length = shadow_at_noon + shadow * (equinox noon shadow).
 
     PrayTimes convention: t = 1 + shadow factor; the "standard" madhhab uses 1,
