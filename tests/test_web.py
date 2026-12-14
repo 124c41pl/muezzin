@@ -8921,3 +8921,26 @@ def test_a_room_s_level_is_said_coming_and_going(one_speaker_one_computer, caplo
              "Whole-house group is asked for")
     said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("front-room: ")]
     assert said == [going], f"what the panel said when the room's line came out: {said}"
+
+
+def test_taking_a_prayer_s_level_off_says_what_the_room_follows_now(
+        a_house_tuned_for_the_morning, caplog):
+    """The row goes back to following something the moment its line is taken out, and the
+    page has no way to say what that something is - the profile's number for the prayer, or
+    the speaker's own level, neither of them written anywhere in this file. So the sentence
+    that comes out has to name the prayer, the room, and the fact that it follows the
+    profile now; a bare "level removed" leaves a person listening for a number nobody set."""
+    web, _, _ = a_house_tuned_for_the_morning
+    call(web.port, "/api/speakers")
+    call(web.port, "/api/event/room",
+         {"at": "fajr", "friday": False, "speaker": "Kitchen speaker", "volume": 0.6})
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        status, _ = call(web.port, "/api/event/room",
+                         {"at": "fajr", "friday": False, "speaker": "Kitchen speaker",
+                          "volume": ""})
+    assert status == 200
+    said_expected = ("fajr: Kitchen speaker has no level for this prayer of its own, so it "
+                     "follows what the profile asks of it")
+    said = [r.getMessage() for r in caplog.records if "Kitchen speaker" in r.getMessage()]
+    assert said == [said_expected], f"what the panel said when the line came out: {said}"
