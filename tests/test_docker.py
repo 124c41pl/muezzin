@@ -440,7 +440,7 @@ def test_the_workflows_only_use_functions_github_understands():
     }
     for workflow in ("ci.yml", "image.yml"):
         text = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
-        for expression in re.findall(r"\$\{\{(.+?)\}\}", text, re.S):
+        for expression in re.findall(r"\$\{\{(.+?)\}\}", text, re.DOTALL):
             for call in re.findall(r"([A-Za-z_][\w-]*)\s*\(", expression):
                 assert call.lower() in known, (
                     f"{workflow}: GitHub has no {call}(), so the whole file stops parsing and "
@@ -595,7 +595,7 @@ def _the_folders_the_container_reads(entry: str) -> tuple[str, str]:
     The assignment and the flag, not a guess: the line that says `CONFIG=...` and the
     `--media-dir` on the `muezzin init` that follows it.
     """
-    profile = re.search(r'^CONFIG=(/\S+)/[^/\s]+$', entry, re.M)
+    profile = re.search(r'^CONFIG=(/\S+)/[^/\s]+$', entry, re.MULTILINE)
     audio = re.search(r'--media-dir\s+(/[/\w.-]+)', entry)
     assert profile and audio, (
         "the entrypoint no longer names both the profile path and the media folder it "
@@ -606,7 +606,7 @@ def _the_folders_the_container_reads(entry: str) -> tuple[str, str]:
 def _the_folders_the_image_builds(dockerfile: str) -> list[str]:
     """Every container folder a RUN instruction in the Dockerfile mkdirs."""
     built: list[str] = []
-    for line in re.findall(r"^RUN(.*)", dockerfile, re.M | re.S):
+    for line in re.findall(r"^RUN(.*)", dockerfile, re.MULTILINE | re.DOTALL):
         for mkdir in re.findall(r"mkdir -p ([^\\&;]+)", line):
             built += [p for p in mkdir.split() if p.startswith("/")]
     return sorted(set(built))
@@ -1237,7 +1237,7 @@ def _the_ports_the_commented_service_publishes(text):
                  if line.strip().startswith("#")]
     return [(int(host), int(container))
             for host, container in
-            re.findall(r'^-\s*"([\d.\[\]]+):(\d+)"$', "\n".join(commented), re.M)]
+            re.findall(r'^-\s*"([\d.\[\]]+):(\d+)"$', "\n".join(commented), re.MULTILINE)]
 
 
 def test_the_compose_port_published_to_the_lan_is_the_one_that_service_listens_on():

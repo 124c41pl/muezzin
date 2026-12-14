@@ -1032,7 +1032,7 @@ def test_the_page_has_a_row_and_a_word_for_every_time_it_can_be_handed(panel):
     _, page = call(panel[0].port, "/", raw=True)
 
     def written_out(opening):
-        found = re.search(opening, page, re.S)
+        found = re.search(opening, page, re.DOTALL)
         assert found, \
             f"the page no longer writes its moments out where this test can read them ({opening})"
         return found.group(1)
@@ -1445,7 +1445,7 @@ def test_taking_the_named_clip_off_a_drawing_prayer_keeps_the_drawing(panel):
     assert status == 200 and reply.get("updated_event") == "fajr-adhan", \
         "an entry that still has something to play is not an entry to delete"
     on_disk = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
-    block = re.search(r"name: fajr-adhan.*?(?=\n  - name:|\Z)", on_disk, re.S)
+    block = re.search(r"name: fajr-adhan.*?(?=\n  - name:|\Z)", on_disk, re.DOTALL)
     assert block and "media:" not in block.group(0) and "random: 2" in block.group(0), \
         "the media line goes and the drawing stays, in the text as well as in memory"
     _, st = call(web.port, "/api/state")
@@ -2976,7 +2976,7 @@ def test_a_prayer_s_level_is_written_under_the_prayer_and_nowhere_else(a_house_t
     assert reply["volume"] == 0.6 and reply["speaker"] == "Kitchen speaker"
     on_disk = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
     inside = on_disk.split("  - name: fajr-adhan")[1].split("  - name: dhuhr-nudge")[0]
-    assert re.search(r"^    members:\n      Kitchen speaker: 0\.6\s*$", inside, re.M), \
+    assert re.search(r"^    members:\n      Kitchen speaker: 0\.6\s*$", inside, re.MULTILINE), \
         "one line, under the prayer that asked for it, at the depth the prayer's fields sit at"
     assert on_disk.count("members:") == 1, "the group's own line was not touched on the way past it"
     assert "Tabby speaker" not in on_disk, \
@@ -3878,7 +3878,7 @@ def test_every_card_keeps_its_own_answer_where_the_hand_is(panel):
     pressed, so no handler has to remember it and none can get it wrong."""
     web, _, _ = panel
     _, html = call(web.port, "/", raw=True)
-    cards = re.findall(r"<section[^>]*>(.*?)</section>", html, re.S)
+    cards = re.findall(r"<section[^>]*>(.*?)</section>", html, re.DOTALL)
     assert len(cards) >= 7, "the page has fewer cards than this test has heard of"
     lines = {}
     for card in cards:
@@ -4955,7 +4955,7 @@ def test_the_palette_is_the_only_place_the_page_writes_a_colour_down(panel):
 
     # A comment cannot wear a colour, so the counting is done with the comments taken out.
     outside = re.sub(r"/\*.*?\*/", "", css[:root.start("body")] + css[root.end("body"):],
-                     flags=re.S)
+                     flags=re.DOTALL)
     for name, value in sorted(declared.items()):
         again = outside.count(value)
         assert not again, (

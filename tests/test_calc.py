@@ -321,11 +321,11 @@ def test_the_example_profile_describes_the_place_it_names():
 
     root = Path(__file__).resolve().parents[1]
     example = (root / "config" / "example.yaml").read_text(encoding="utf-8")
-    latitude = re.search(r"^  latitude: (\S+)\s+# ([A-Za-z][A-Za-z .'-]*)$", example, re.M)
+    latitude = re.search(r"^  latitude: (\S+)\s+# ([A-Za-z][A-Za-z .'-]*)$", example, re.MULTILINE)
     assert latitude, "the example profile's latitude line lost its number or its city"
     lat, city = float(latitude.group(1)), latitude.group(2).strip()
-    lon = re.search(r"^  longitude: (\S+)$", example, re.M)
-    tz = re.search(r"^  timezone: (\S+)$", example, re.M)
+    lon = re.search(r"^  longitude: (\S+)$", example, re.MULTILINE)
+    tz = re.search(r"^  timezone: (\S+)$", example, re.MULTILINE)
     assert lon and tz, "the example profile's longitude or timezone line changed shape"
     lon = float(lon.group(1))
 
@@ -361,7 +361,7 @@ def test_the_example_profile_describes_the_place_it_names():
         return int(text) if text.isdigit() else spell[text.lower()]
 
     low_seconds, low_at, high_minutes, high_at = (figure(g) for g in said.groups())
-    preset = re.search(r"^  preset: (\w+)", example, re.M)
+    preset = re.search(r"^  preset: (\w+)", example, re.MULTILINE)
     assert preset, "the example profile's preset line changed shape"
     params = calc.PRESETS[preset.group(1)]
     dates = [dt.date(2027, m, d) for m, d in ((1, 15), (3, 20), (6, 15), (9, 22), (12, 21))]

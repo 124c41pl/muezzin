@@ -261,7 +261,7 @@ def test_the_installed_program_leaves_a_way_in_and_a_way_out():
     setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
     # Anchored to the start of the line: the word [Icons] also appears in the prose
     # above the section, where it describes what the section is for.
-    found = re.search(r"(?m)^\[Icons\][ \t]*\r?\n(.*?)^\[Code\]", setup, re.S)
+    found = re.search(r"(?m)^\[Icons\][ \t]*\r?\n(.*?)^\[Code\]", setup, re.DOTALL)
     assert found, "the installer makes no Start Menu entries at all"
     icons = found.group(1)
 
@@ -304,7 +304,7 @@ def test_the_installer_does_not_take_the_household_back_when_it_leaves():
     defence, and the section that decides what an uninstall deletes has to stay clear of the
     household by name."""
     setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
-    found = re.search(r"(?m)^\[Dirs\][ \t]*\r?\n(.*?)^\[Files\]", setup, re.S)
+    found = re.search(r"(?m)^\[Dirs\][ \t]*\r?\n(.*?)^\[Files\]", setup, re.DOTALL)
     assert found, "the installer creates no folders, so the service starts in System32"
     entries = [line.strip() for line in found.group(1).splitlines()
                if line.strip().startswith("Name:")]
@@ -317,7 +317,7 @@ def test_the_installer_does_not_take_the_household_back_when_it_leaves():
         assert "uninsneveruninstall" in entry, \
             f"Inno may remove this folder the next time it is empty: {entry}"
 
-    cut = re.search(r"(?m)^\[UninstallDelete\][ \t]*\r?\n(.*)", setup, re.S)
+    cut = re.search(r"(?m)^\[UninstallDelete\][ \t]*\r?\n(.*)", setup, re.DOTALL)
     assert cut, "the installer never says what an uninstall may delete"
     assert "commonappdata" not in cut.group(1), \
         "the uninstall is told to reach into the household, which is not its folder to empty"
@@ -357,7 +357,7 @@ def test_the_wrapper_logs_the_uninstaller_waits_for_follow_the_roll_policy():
     # The list is only half the promise: the sweep has to work in the program folder. The
     # same three streams now land in the household's logs folder, and a sweep that reached
     # for those would delete the daemon's own log to hand back an empty program folder.
-    body = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.S)
+    body = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.DOTALL)
     assert body, "the sweep that empties the program folder is not in the installer"
     spoken = [line.strip() for line in body.group(0).splitlines()
               if line.strip() and not line.strip().startswith("//")]
@@ -368,7 +368,7 @@ def test_the_wrapper_logs_the_uninstaller_waits_for_follow_the_roll_policy():
 
     # And the wildcard that stands under the list has to name the same wrapper, or it is a
     # net over some other file rather than the net under this one.
-    net = re.search(r"(?m)^\[UninstallDelete\][ \t]*\r?\n(.*?)^\[Run\]", setup, re.S)
+    net = re.search(r"(?m)^\[UninstallDelete\][ \t]*\r?\n(.*?)^\[Run\]", setup, re.DOTALL)
     assert net, "the installer never says what an uninstall may delete"
     wild = re.search(r'Name: "\{app\}\\([A-Za-z0-9._-]+)\*\.log\*"', net.group(1))
     assert wild, "no wildcard line stands under the list of names the sweep waits for"
@@ -429,15 +429,15 @@ def test_the_installer_waits_the_patience_its_own_prose_says_it_waits():
     setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
     readme = (PACKAGING / "README.md").read_text(encoding="utf-8")
 
-    sweep = re.search(r"(?m)^function SweepOwnProcesses\(.*?^end;$", setup, re.S)
+    sweep = re.search(r"(?m)^function SweepOwnProcesses\(.*?^end;$", setup, re.DOTALL)
     assert sweep, "the process sweep is not in the installer, so nothing waits for a process"
     peeked = re.search(r"for \(\$i = 0; \$i -lt (\d+); \$i\+\+\).{0,140}?Start-Sleep "
-                       r"-Milliseconds (\d+)", sweep.group(0), re.S)
+                       r"-Milliseconds (\d+)", sweep.group(0), re.DOTALL)
     assert peeked, ("the sweep's waiting is no longer a bounded set of peeks, so the patience "
                     "these documents state cannot be measured out of the code")
     peeks, step = int(peeked.group(1)), int(peeked.group(2))
 
-    files = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.S)
+    files = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.DOTALL)
     assert files, "the log sweep is not in the installer"
     bounded = re.search(r"tries := (\d+);", files.group(0))
     assert bounded, "the log sweep has no try count to wait through"
@@ -501,7 +501,7 @@ def test_the_patience_guard_reads_a_figure_the_loop_does_not_wait():
     the only source of it. The try count still agrees with the loop, which is what makes the
     moved figure the part that trips."""
     setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
-    body = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.S)
+    body = re.search(r"(?m)^function ClearWrapperLogs\(.*?^end;$", setup, re.DOTALL)
     assert body, "the log sweep is not in the installer"
     tried = re.search(r"tries := (\d+);", body.group(0))
     slept = re.search(r"if attempt < tries then\s*\r?\n\s*Sleep\((\d+)\);", body.group(0))
@@ -617,7 +617,7 @@ def test_the_security_document_describes_the_rules_the_install_puts_up():
         f"SECURITY.md tells a reader the install puts up {counting[promised.group(1)]} allow "
         f"rules, and the installer puts up {len(lines)}")
 
-    bullet = re.search(r"(?m)^\* a firewall rule scoping.*?(?=^\*|\Z)", security, re.S)
+    bullet = re.search(r"(?m)^\* a firewall rule scoping.*?(?=^\*|\Z)", security, re.DOTALL)
     assert bullet, "SECURITY.md no longer carries the bullet that describes these rules"
     named = sorted(set(re.findall(r"`(muezzin [a-z]+)`", bullet.group(0))))
     assert named == created, (
@@ -660,7 +660,7 @@ def test_the_stop_helper_is_handed_only_its_own_arguments():
     except ET.ParseError as bad:
         raise AssertionError(f"WinSW could not read its own definition: {bad}") from None
 
-    elements = re.sub(r"<!--.*?-->", "", xml, flags=re.S)
+    elements = re.sub(r"<!--.*?-->", "", xml, flags=re.DOTALL)
 
     assert re.search(r"(?m)^\s*<startarguments>\s*daemon\b", elements), \
         "the daemon's command line sits in <arguments>, which WinSW welds onto the stop helper too"
@@ -691,7 +691,7 @@ def test_an_upgrade_writes_the_account_it_says_it_keeps():
     setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
 
     branch = re.search(r"else if CarriedAccount <> '' then\s*\r?\n\s*begin(?P<body>.*?)\r?\n\s*end",
-                       setup, re.S)
+                       setup, re.DOTALL)
     assert branch, "an upgrade no longer has a branch for the account it found on this machine"
     body = branch.group("body")
 
@@ -723,7 +723,7 @@ def test_the_wrapper_can_write_its_own_log_files_under_any_account():
     `<logmode>` stay absent on purpose, because the defaults name the files after the exe and
     every UAT row cites those names by hand."""
     xml = re.sub(r"<!--.*?-->", "", (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8"),
-                 flags=re.S)
+                 flags=re.DOTALL)
     setup = (PACKAGING / "muezzin-setup.iss").read_text(encoding="utf-8-sig")
 
     assert re.findall(r"(?m)^\s*<logpath>([^<]*)</logpath>", xml) == [r"%ProgramData%\muezzin\logs"], \
@@ -731,7 +731,7 @@ def test_the_wrapper_can_write_its_own_log_files_under_any_account():
     assert not re.search(r"(?m)^\s*<(logname|logmode)>", xml), \
         "the names every UAT row tells a person to open would change underneath them"
 
-    dirs = re.search(r"(?m)^\[Dirs\][ \t]*\r?\n(.*?)^\[Files\]", setup, re.S)
+    dirs = re.search(r"(?m)^\[Dirs\][ \t]*\r?\n(.*?)^\[Files\]", setup, re.DOTALL)
     assert dirs, "the installer creates no folders at all"
     logs = [line for line in dirs.group(1).splitlines() if r"\logs" in line]
     assert len(logs) == 1, f"the log folder is named {len(logs)} times where it should be named once"
@@ -755,7 +755,7 @@ def test_the_definition_still_holds_the_anchors_the_installer_splices_on():
     thing anybody would notice is which speakers answered. The release tests read this file
     comment-first for exactly that reason, in the guard above; the installer does not."""
     xml = (PACKAGING / "muezzin-service.xml").read_text(encoding="utf-8")
-    prose = re.sub(r"<!--.*?-->", "", xml, flags=re.S)
+    prose = re.sub(r"<!--.*?-->", "", xml, flags=re.DOTALL)
 
     for anchor in ("</service>", "<service>", "<serviceaccount>", "</serviceaccount>"):
         assert xml.count(anchor) == prose.count(anchor), \
@@ -916,7 +916,7 @@ def test_the_installer_lets_the_service_rewrite_the_rest_of_what_it_writes():
         either side has to be noticed, and a `re.search` that no longer matches answers
         with None: the sentence below about a folder the installer forgot is exactly the
         wrong thing to say, and `None.group` is worse. So the read fails speaking."""
-        found = re.search(pattern, source, re.S)
+        found = re.search(pattern, source, re.DOTALL)
         assert found, \
             f"{what} is no longer named the way this test reads it, so the four names the "\
             "installer repairs are no longer checked against anything"
@@ -1447,7 +1447,7 @@ def test_the_page_colours_every_kind_of_day_it_can_be_handed():
         "no observance carries a kind at all, so there is nothing left to colour and " \
         "the pills have gone quiet rather than changed shape"
 
-    sheet = re.search(r"<style>(.*?)</style>", PAGE, re.S)
+    sheet = re.search(r"<style>(.*?)</style>", PAGE, re.DOTALL)
     assert sheet, \
         "the page no longer carries its stylesheet where the page itself does, so the " \
         "colours this check is about are being written somewhere else now"
@@ -1486,7 +1486,7 @@ def test_the_media_page_recipe_rebuilds_the_tone_it_offers(tmp_path):
     it still holds, and the page quotes the refusal as far as it goes: the real message
     goes on to add "(3 given)"."""
     page = MEDIA_README.read_text(encoding="utf-8")
-    recipe = re.search(r"```python\n(?P<body>.*?)```", page, re.S)
+    recipe = re.search(r"```python\n(?P<body>.*?)```", page, re.DOTALL)
     assert recipe, \
         "media/README.md no longer carries the recipe it offers for rebuilding its own " \
         "tone, so the file is shipped with no way to remake it"
@@ -1809,7 +1809,7 @@ def test_the_definition_this_installer_ships_names_no_account_of_its_own():
     assert "names no account" in setup, (
         "the installer no longer says the definition it ships names no account, and that "
         "sentence is the only place this fact is written down where a reader will meet it")
-    write = re.search(r"function PutServiceAccount.*?\r?\nend;", setup, re.S)
+    write = re.search(r"function PutServiceAccount.*?\r?\nend;", setup, re.DOTALL)
     assert write and "'<serviceaccount>'" not in write.group(0), (
         "PutServiceAccount now looks for an existing account block: the insert is meant to be "
         "the only edit it makes, and the search is what CarryAccountBlock does for a "
@@ -1886,7 +1886,7 @@ def test_the_build_page_promises_no_number_of_its_own():
         "bump to 0.2.0 and promised a setup file no build makes")
 
     version = re.search(r'^version = "([^"]+)"', (HERE / "pyproject.toml").read_text(
-        encoding="utf-8"), re.M).group(1)
+        encoding="utf-8"), re.MULTILINE).group(1)
     assert version not in build.group(1), \
         f"the Build it block now carries today's number ({version}), which is how it went " \
         "stale once already: write <version> and let the build name itself"
@@ -2067,7 +2067,7 @@ def test_the_two_ways_onto_windows_open_and_close_the_same_two_rules():
         f"{hand_dir.group(1)} and uninstall.ps1 looks in {svc_dir.group(1)}: a rule keyed "
         "to a folder nothing installs into matches nothing and cannot be taken down")
 
-    telling = re.search(r"The Windows installer's two rules.*?(?=^\* )", how, re.S | re.M)
+    telling = re.search(r"The Windows installer's two rules.*?(?=^\* )", how, re.DOTALL | re.MULTILINE)
     assert telling, "HOW-IT-WORKS no longer tells a reader what the install opened"
     spelled = sorted(set(re.findall(r"`(muezzin [a-z]+)`", telling.group(0))))
     assert spelled == sorted(up), (
@@ -3421,7 +3421,7 @@ def _the_target_the_package_declares(pyproject: str):
 def _the_target_the_frozen_build_calls(entry: str):
     """The (module, attribute) the frozen build's entry script imports and then calls."""
 
-    imported = re.findall(r"^from ([\w.]+) import (\w+)", entry, re.M)
+    imported = re.findall(r"^from ([\w.]+) import (\w+)", entry, re.MULTILINE)
     assert len(imported) == 1, (
         f"muezzin-service-entry.py imports in a shape this test cannot read: {imported}")
     module, name = imported[0]
@@ -3601,7 +3601,7 @@ def _the_firewall_rules_the_readme_describes(readme: str):
     (rule names in the order named, {rule: port it is said to open}, the rule the netsh
     command names, whether it says any profile, whether it says the local subnet)."""
 
-    bullet = re.search(r"(?m)^\* A Windows install opens.*?(?=^\*|\Z)", readme, re.S)
+    bullet = re.search(r"(?m)^\* A Windows install opens.*?(?=^\*|\Z)", readme, re.DOTALL)
     assert bullet, ("the README no longer carries the bullet that tells a reader what the "
                     "Windows install left open on the network")
     body = bullet.group(0)

@@ -1804,7 +1804,7 @@ def _commands_a_container_example_starts_with():
     for rel in ("README.md", "docs/HOW-IT-WORKS.md"):
         text = (REPO / rel).read_text(encoding="utf-8")
         for body in _compose_fences(text):
-            for inside in re.findall(r'(?m)^\s*command:\s*\[(.*?)\]', body, flags=re.S):
+            for inside in re.findall(r'(?m)^\s*command:\s*\[(.*?)\]', body, flags=re.DOTALL):
                 args = re.findall(r'"([^"]*)"', inside)
                 if args:
                     found.append((rel, args))
@@ -1993,7 +1993,7 @@ def _the_stop_a_wrapper_says_the_program_makes() -> dict:
     hash_comments = " ".join(line.lstrip("#").strip()
                              for line in entry.splitlines() if line.lstrip().startswith("#"))
     blocks = [re.sub(r"<!--| -->", " ", block) for block in re.findall(
-        r"<!--.*?-->", definition, flags=re.S)]
+        r"<!--.*?-->", definition, flags=re.DOTALL)]
     where = {}
     for name, prose in (("docker-entrypoint.sh", hash_comments),
                         ("muezzin-service.xml", " ".join(blocks))):
@@ -2473,8 +2473,8 @@ def _the_names_the_program_answers_to():
     names: set = set()
     for path in sorted((REPO / "src" / "muezzin").glob("*.py")):
         text = path.read_text(encoding="utf-8")
-        names.update(re.findall(r"^class ([A-Z][\w]*)", text, re.M))
-        names.update(re.findall(r"^\s*def ([a-z_][\w]*)", text, re.M))
+        names.update(re.findall(r"^class ([A-Z][\w]*)", text, re.MULTILINE))
+        names.update(re.findall(r"^\s*def ([a-z_][\w]*)", text, re.MULTILINE))
     return names
 
 
@@ -3048,9 +3048,9 @@ def _the_crosscheck_tables(source: str):
         assert made, f"tests/crosscheck.py holds no readable {name} table"
         return made.group(0)
 
-    oracle = re.findall(r'^\s*\("[^"]+",\s*[-\d.]+,\s*([-\d.]+),', body("ORACLE_CASES"), re.M)
+    oracle = re.findall(r'^\s*\("[^"]+",\s*[-\d.]+,\s*([-\d.]+),', body("ORACLE_CASES"), re.MULTILINE)
     assert oracle, "the oracle table in tests/crosscheck.py lists no rows"
-    invariants = re.findall(r'^\s*\("([^"]+)",', body("INVARIANT_CASES"), re.M)
+    invariants = re.findall(r'^\s*\("([^"]+)",', body("INVARIANT_CASES"), re.MULTILINE)
     published = re.findall(r'"name": "([^"]+)"', body("PUBLISHED_CASES"))
     assert invariants and published, "the invariant or published table in crosscheck is empty"
     return len(oracle), all(float(lng) < 0 for lng in oracle), invariants, published
@@ -3139,7 +3139,7 @@ def _the_months_each_invariant_site_runs(source: str):
     """Which months tests/crosscheck.py checks each invariant site in, by site name."""
 
     body = re.search(r"(?ms)^INVARIANT_CASES = \[.*?^\]", source).group(0)
-    rows = re.findall(r'^\s*\("([^"]+)",.*?dt\.date\(\d+, (\d+), \d+\)', body, re.M)
+    rows = re.findall(r'^\s*\("([^"]+)",.*?dt\.date\(\d+, (\d+), \d+\)', body, re.MULTILINE)
     assert rows, "the invariant table in tests/crosscheck.py has no dated rows"
     months: dict[str, set] = {}
     for name, month in rows:
@@ -3564,7 +3564,7 @@ def _the_sound_claim_the_readme_makes(readme: str):
     computer's volume, whether it says the knob is for cast speakers, whether it names the
     machine itself and a box on the LAN)."""
 
-    bullet = re.search(r"(?m)^\* Sound from the machine.*?(?=^\*|\Z)", readme, re.S)
+    bullet = re.search(r"(?m)^\* Sound from the machine.*?(?=^\*|\Z)", readme, re.DOTALL)
     assert bullet, ("the README no longer carries the bullet that says where sound goes and "
                     "what the volume knob reaches")
     body = " ".join(bullet.group(0).split())
@@ -3583,7 +3583,7 @@ def _the_players_and_the_level_the_code_actually_offers():
     local = src.read_text(encoding="utf-8-sig")
 
     win = re.search(r'if sys\.platform == "win32":\s*\n\s*return (\w+), \[\]', local)
-    constant = re.search(r'^WINMM = "(\w+)"', local, re.M)
+    constant = re.search(r'^WINMM = "(\w+)"', local, re.MULTILINE)
     mac = re.findall(r'if shutil\.which\("(\w+)"\):\s*\n\s*return "\1", \["\1"\]', local)
     offered = {}
     if win and constant:
@@ -3591,13 +3591,13 @@ def _the_players_and_the_level_the_code_actually_offers():
     for name in mac:
         offered["macOS"] = name
 
-    mci = re.search(r'def _play_winmm.*?(?=\ndef |\Z)', local, re.S)
+    mci = re.search(r'def _play_winmm.*?(?=\ndef |\Z)', local, re.DOTALL)
     asked = [word for word in re.findall(r'run\(f?"([a-z]+)', mci.group(0)) if word != "open"]
     sends_volume = "setvolume" in asked
 
-    base = re.search(r"class Backend\b.*?(?=\nclass )", back, re.S)
+    base = re.search(r"class Backend\b.*?(?=\nclass )", back, re.DOTALL)
     base_flag = re.search(r"takes_volume = (\w+)", base.group(0)) if base else None
-    casts = re.findall(r"class (\w+Backend)\b(.*?)(?=\nclass |\Z)", back, re.S)
+    casts = re.findall(r"class (\w+Backend)\b(.*?)(?=\nclass |\Z)", back, re.DOTALL)
     loud = [name for name, body in casts if re.search(r"takes_volume = True", body)]
     return offered, sends_volume, asked, (base_flag.group(1) if base_flag else None), loud
 
@@ -3728,7 +3728,7 @@ def _the_breath_and_the_looks_the_page_keeps():
     rest = re.search(r"const REST_MS=(\d+);", page)
     interval = re.search(r"setInterval\(\(\)=>load\(\)\.catch\(\(\)=>\{\}\),(\d+)\)", page)
     stop = re.search(r"querySelectorAll\('\[data-stop\]'\).*?(?=querySelectorAll\('\.rename'\))",
-                     page, re.S)
+                     page, re.DOTALL)
     looks = re.findall(r"setTimeout\(\(\)=>load\(\)\.catch\(\(\)=>\{\}\),(\d+)\)",
                        stop.group(0)) if stop else []
     busy = bool(re.search(r"function is_busy\(name\)\{ return name===st\.testing", page))
@@ -3971,7 +3971,7 @@ def _the_band_the_page_builds():
     line to the band, and the wording each one puts in front of a reader."""
 
     web = (REPO / "src" / "muezzin" / "web.py").read_text(encoding="utf-8-sig")
-    body = re.search(r"def notices\(self\).*?return notes", web, re.S)
+    body = re.search(r"def notices\(self\).*?return notes", web, re.DOTALL)
     assert body, "the page no longer builds its band from one place"
     block = body.group(0)
     notes = re.findall(r"notes\.append\(f?[\"'](.{0,60})", block)
@@ -4131,7 +4131,7 @@ def _the_columns_the_page_gives_a_table(table_id: str):
     """The `<th>` labels of one table on the page, in the order a reader reads them."""
 
     page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
-    row = re.search(r'<table id="' + table_id + r'"><thead><tr>(.*?)</tr>', page, re.S)
+    row = re.search(r'<table id="' + table_id + r'"><thead><tr>(.*?)</tr>', page, re.DOTALL)
     assert row, f"the page no longer builds the {table_id} table with a header row"
     return [label.strip() for label in re.findall(r"<th>(.*?)</th>", row.group(1))]
 
@@ -4307,7 +4307,7 @@ def _the_summary_the_page_writes():
     that. Returns (spelled_out_limit, counting_phrase)."""
 
     page = (REPO / "src" / "muezzin" / "page.py").read_text(encoding="utf-8-sig")
-    body = re.search(r"function lvSum\(ev\)\{(.*?)\n\}", page, re.S)
+    body = re.search(r"function lvSum\(ev\)\{(.*?)\n\}", page, re.DOTALL)
     assert body, "the page no longer builds a summary of a prayer's levels"
     limit = re.search(r"moved\.length\s*>\s*(\d+)", body.group(1))
     counted = re.search(r"return moved\.length\s*\+\s*'([^']+)'", body.group(1))
@@ -4515,7 +4515,7 @@ def _the_linux_players_the_document_lists():
     them. Returns the names, or None if the row no longer lists an ordered set."""
 
     doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
-    row = re.search(r"^\| Linux \| the first of (.*?) that is on PATH", doc, re.M)
+    row = re.search(r"^\| Linux \| the first of (.*?) that is on PATH", doc, re.MULTILINE)
     if not row:
         return None
     return re.findall(r"`([a-z0-9]+)`", row.group(1))
@@ -4525,11 +4525,11 @@ def _the_linux_players_the_code_tries():
     """localplay.candidate: the order a Linux box is asked for, read off the loop it walks."""
 
     source = (REPO / "src" / "muezzin" / "localplay.py").read_text(encoding="utf-8-sig")
-    loop = re.search(r"for name, cmd in \(\n(.*?)\n    \):", source, re.S)
+    loop = re.search(r"for name, cmd in \(\n(.*?)\n    \):", source, re.DOTALL)
     assert loop, (
         "localplay.candidate no longer walks a list of players, so the Linux row of the "
         "machine table has nothing to be paired with")
-    return re.findall(r'^\s*\("([a-z0-9]+)",', loop.group(1), re.M)
+    return re.findall(r'^\s*\("([a-z0-9]+)",', loop.group(1), re.MULTILINE)
 
 
 def test_the_player_order_the_document_tables_is_the_order_the_code_walks():
@@ -4588,7 +4588,7 @@ def _the_wire_protocol_the_document_prints():
     Returns None if the block no longer reads that way."""
 
     doc = (REPO / "docs" / "HOW-IT-WORKS.md").read_text(encoding="utf-8-sig")
-    block = re.search(r"```\n(GET {2}/ping.*?)\n```", doc, re.S)
+    block = re.search(r"```\n(GET {2}/ping.*?)\n```", doc, re.DOTALL)
     if not block:
         return None
     endpoints = {}
@@ -4605,8 +4605,8 @@ def _the_wire_protocol_the_box_answers():
     reads or writes on each of them."""
 
     source = (REPO / "src" / "muezzin" / "box.py").read_text(encoding="utf-8-sig")
-    body = re.search(r"def do_GET\(self\):(.*?)\n            def do_POST", source, re.S)
-    tail = re.search(r"def do_POST\(self\):(.*?)\n            def log_message", source, re.S)
+    body = re.search(r"def do_GET\(self\):(.*?)\n            def do_POST", source, re.DOTALL)
+    tail = re.search(r"def do_POST\(self\):(.*?)\n            def log_message", source, re.DOTALL)
     assert body and tail, "the box handler no longer splits its paths the way this test reads"
     whole = body.group(1) + tail.group(1)
 
@@ -4762,7 +4762,7 @@ def _the_changes_the_read_only_flag_help_names():
 
     source = (REPO / "src" / "muezzin" / "cli.py").read_text(encoding="utf-8-sig")
     flag = re.search(r'add_argument\("--read-only".*?(?=p\.add_argument\("--allow-host")',
-                     source, re.S)
+                     source, re.DOTALL)
     if not flag:
         return None
     return _the_writes_named(flag.group(0))
@@ -4782,7 +4782,7 @@ def _the_changes_the_read_only_refusal_names():
 
     source = (REPO / "src" / "muezzin" / "web.py").read_text(encoding="utf-8-sig")
     refusal = re.search(r'this panel is read-only; restart without --read-only (.*?)"\}, 403',
-                        source, re.S)
+                        source, re.DOTALL)
     if not refusal:
         return None
     return _the_writes_named(refusal.group(1))
