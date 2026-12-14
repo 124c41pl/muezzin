@@ -8894,3 +8894,30 @@ def test_the_panel_opens_saying_the_address_it_can_be_reached_at(tmp_path, caplo
     finally:
         web.stop()
         runner.shutdown()
+
+
+def test_a_room_s_level_is_said_coming_and_going(one_speaker_one_computer, caplog):
+    """A room's own level is asked for only while a call plays, and the room is put back
+    afterwards, so both halves have to be said with the room, the group, and the number in
+    them. A sentence naming only the group would read as though the whole house changed, and
+    a number nowhere in the line leaves a person wondering which room they just moved."""
+    web, _, _ = one_speaker_one_computer
+    call(web.port, "/api/speakers")
+    with caplog.at_level("INFO"):
+        status, _ = call(web.port, "/api/output/room",
+                         {"name": "front-room", "speaker": "Study speaker", "volume": 0.35})
+    assert status == 200
+    coming = ("front-room: Study speaker inside Whole-house group will be asked for 0.35 "
+              "while a call plays, and goes back to the level it was at when the call ends")
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("front-room: ")]
+    assert said == [coming], f"what the panel said about the room's level: {said}"
+
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        status, _ = call(web.port, "/api/output/room",
+                         {"name": "front-room", "speaker": "Study speaker", "volume": ""})
+    assert status == 200
+    going = ("front-room: Study speaker has no level of its own again, so it follows what "
+             "Whole-house group is asked for")
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("front-room: ")]
+    assert said == [going], f"what the panel said when the room's line came out: {said}"
