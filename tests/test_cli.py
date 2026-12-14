@@ -1681,3 +1681,72 @@ def test_the_web_command_says_so_when_it_was_asked_not_to_write(monkeypatch, tmp
     assert "(read-only)" in said.out, said.out
     assert made["panel"].allow_edit is False, "the panel was left writable"
     assert made["panel"].allow_hosts == ("192.168.0.5",), "the ask never reached the panel"
+
+
+def _make_the_daemon_answer(monkeypatch, tmp_path, dies=None):
+    """Let `muezzin daemon` run for real over a runner that records, with the panel stood in by
+    the helper above."""
+
+    made = {}
+
+    class _Media:
+        host_ip = "192.168.0.9"
+
+    class _Runner:
+        media = _Media()
+
+        def __init__(self):
+            self.gone = False
+
+        def shutdown(self):
+            self.gone = True
+
+        def run_forever(self):
+            made["ran"] = True
+            if dies is not None:
+                raise dies
+
+    runner = _Runner()
+    made["runner"] = runner
+    _panel_path, panel_made = _make_the_panel_answer(monkeypatch, tmp_path)
+    path = tmp_path / "muezzin.yaml"
+    path.write_text(SPEAKERS, encoding="utf-8")
+    profile = load_profile(path)
+    monkeypatch.setattr(cli, "_profile_and_runner", lambda _p: (profile, runner, 0))
+    return path, made, panel_made
+
+
+def test_a_daemon_that_fell_over_comes_back_non_zero(monkeypatch, tmp_path, capsys,
+                                                     caplog):
+    """The worst bug in this program is an adhan that quietly stopped: a service unit told to
+    restart on failure cannot restart a daemon that exited 0 while its scheduler was dying, and
+    the house finds out at Fajr. So a crash in the scheduler loop has to leave a non-zero exit,
+    a trace in the log, and one line on stderr telling whoever started it where to read. None of
+    that had ever been reached: every other press of `daemon` stubbed the command itself."""
+
+    boom = RuntimeError("a speaker went away mid-maghrib")
+    path, made, _panel = _make_the_daemon_answer(monkeypatch, tmp_path, dies=boom)
+    with caplog.at_level("WARNING"):
+        assert cli.cmd_daemon(path) == 1
+    assert made["ran"], "the scheduler loop was never entered"
+    said = capsys.readouterr()
+    assert "the scheduler stopped" in said.err, said.err
+    assert "scheduler stopped" in caplog.text, "no trace went to the log"
+    assert made["runner"].gone, "the media server outlived the scheduler"
+
+
+def test_a_daemon_stopped_by_hand_comes_back_zero_with_its_ports(monkeypatch, tmp_path,
+                                                                 capsys):
+    """The same loop, asked for: Ctrl-C, or a container stop that raises the same interrupt. The
+    exit has to read as "asked for" - 0, so a supervisor stops trying to restart it - and both
+    doors it opened, the panel and the media server, have to be let go of, or the next start
+    fails on a port nobody can see anyone using."""
+
+    path, made, panel_made = _make_the_daemon_answer(monkeypatch, tmp_path,
+                                                     dies=KeyboardInterrupt())
+    assert cli.cmd_daemon(path, web_port=8020) == 0
+    said = capsys.readouterr()
+    assert "stopping" in said.out, said.out
+    assert "control panel: http://192.168.0.9:8020" in said.out, said.out
+    assert panel_made["panel"].stopped, "the panel was left holding its port"
+    assert made["runner"].gone, "the media server was left holding its port"
