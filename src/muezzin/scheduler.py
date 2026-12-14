@@ -17,8 +17,8 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from . import calc, localplay, release_version
 from .config import EventConfig, OutputConfig, Profile, zone_of

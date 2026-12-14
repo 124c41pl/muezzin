@@ -46,7 +46,7 @@ def fmt(h):
         day, h = "+1", h - 24.0
     elif h < 0:
         day, h = "-1", h + 24.0
-    m = int(round((h % 1) * 60))
+    m = round((h % 1) * 60)
     if m == 60:
         h, m = h + 1, 0
     return f"{int(h) % 24:02d}:{m:02d}{day}"

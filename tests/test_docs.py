@@ -3255,7 +3255,7 @@ def _the_qom_row_the_page_refers_to(source: str):
 def _the_hours(hour):
     if hour is None:
         return "--:--"
-    minute = int(round((hour % 1) * 60))
+    minute = round((hour % 1) * 60)
     if minute == 60:
         hour, minute = hour + 1, 0
     return f"{int(hour) % 24:02d}:{minute:02d}"
@@ -4031,7 +4031,7 @@ def test_the_band_guard_follows_a_notice_being_added():
     has = {"location": True, "speakers": True, "switched off": True,
            "assigned": True, "folder": True}
     assert verdict(shipped, has) == [], "the band and the README as shipped were refused"
-    grew = dict(has, **{"offline": True})
+    grew = {**has, "offline": True}
     assert verdict(shipped, grew) == ["offline"], \
         "a notice the band reports and the sentence never mentions has to read wrong"
     told = shipped + ["a speaker that is offline"]

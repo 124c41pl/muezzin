@@ -341,7 +341,7 @@ def test_the_wrapper_logs_the_uninstaller_waits_for_follow_the_roll_policy():
     assert keep, "the service definition sets no roll policy, so nothing bounds the sweep"
     dest = re.search(r'DestName: "([^"]+)"', setup)
     assert dest, "the wrapper is not installed under a name of its own, so its logs have no prefix"
-    stem = dest.group(1)[:-4] if dest.group(1).endswith(".exe") else dest.group(1)
+    stem = dest.group(1).removesuffix(".exe")
     streams = ("wrapper", "out", "err")
     rolled = int(keep.group(1))
     expected = {f"{stem}.{s}.log" for s in streams}
@@ -1413,10 +1413,10 @@ def test_the_uninstall_writes_down_everything_it_asked_for():
         "the uninstall now has another closing message, or one of the five the checklist " \
         "and the packaging README quote has gone"
     for quoted in (
-        "ExplainUninstall('muezzin is removed. Your profile, recordings and logs are "
-        "still in '",
-        "ExplainUninstall('muezzin is removed, but ' + appDir + ' is still there because "
-        "it is not'",
+        ("ExplainUninstall('muezzin is removed. Your profile, recordings and logs are "
+         "still in '"),
+        ("ExplainUninstall('muezzin is removed, but ' + appDir + ' is still there because "
+         "it is not'"),
     ):
         assert quoted in setup, \
             f"the closing message {quoted!r} no longer reads as row C11 of the checklist " \
@@ -1515,7 +1515,7 @@ def test_the_media_page_recipe_rebuilds_the_tone_it_offers(tmp_path):
 
     refused = None
     try:
-        int(-1).to_bytes(2, "little", True)
+        (-1).to_bytes(2, "little", True)
     except TypeError as exc:
         refused = str(exc)
     assert refused is not None and refused.startswith(
@@ -3511,7 +3511,7 @@ def _the_names_the_sweep_waits_for(setup: str):
 
     dest = re.search(r'DestName: "([^"]+)"', setup)
     assert dest, "the wrapper has no name of its own, so its logs have no prefix"
-    stem = dest.group(1)[:-4] if dest.group(1).endswith(".exe") else dest.group(1)
+    stem = dest.group(1).removesuffix(".exe")
     listed = re.findall(r"(?m)^\s*names\[\d+\] := '([^']+)';", setup)
     assert listed, "ClearWrapperLogs waits for no file at all, so it waits for nothing"
     parsed = []

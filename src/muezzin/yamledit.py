@@ -20,7 +20,7 @@ functions goes through `load_profile` before it reaches the file (see
 from __future__ import annotations
 
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 import yaml
 

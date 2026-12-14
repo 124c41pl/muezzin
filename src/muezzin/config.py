@@ -318,7 +318,7 @@ def load_profile(path) -> Profile:
         # A KeyError here would be a traceback over a missing decimal point, and
         # the person reading it would not be told which line to fix.
         raise ValueError(f"{path}: location needs latitude and longitude as numbers; "
-                         f"this one says {locraw if isinstance(locraw, dict) else locraw!r}") from None
+                         f"this one says {locraw!r}") from None
     if not -90.0 <= latitude <= 90.0 or not -180.0 <= longitude <= 180.0:
         raise ValueError(f"{path}: location latitude must be between -90 and 90 and longitude "
                          f"between -180 and 180, got {latitude}, {longitude}")

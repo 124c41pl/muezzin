@@ -60,8 +60,7 @@ def _gap(date, want):
     """
     year, month, day = want
     last = month_days(year, month)
-    if day > last:
-        day = last
+    day = min(day, last)
     return (date - from_hijri(year, month, day)).days
 
 
