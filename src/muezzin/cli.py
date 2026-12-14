@@ -773,16 +773,33 @@ def stop_on_sigterm() -> None:
         pass
 
 
-def cmd_daemon(config_path: Path, web_port=None, read_only: bool = False,
-               allow_hosts: tuple[str, ...] = ()) -> int:
+def _profile_and_runner(config_path: Path):
+    """Open the two doors every long-running command opens: read the profile, then start
+    the runner, which binds the media port in here.
+
+    `daemon` and `web` both answer a media port someone else is holding with the same
+    sentence naming the same knob, and a copy that drifts means one command explains the
+    clash while the other prints a traceback. The third item is the exit code to hand back
+    when the port refused, and `None` when it did not.
+
+    Returns (profile, runner, refused).
+    """
     from .scheduler import Runner
 
     profile = load_profile(config_path)
     try:
-        runner = Runner(profile)      # the media server binds its port in here
+        runner = Runner(profile)
     except OSError as exc:
-        return _port_busy(exc, "the media server", profile.http_port, "MUEZZIN_HTTP_PORT",
-                          "`http_port:` in the profile")
+        return None, None, _port_busy(exc, "the media server", profile.http_port,
+                                      "MUEZZIN_HTTP_PORT", "`http_port:` in the profile")
+    return profile, runner, None
+
+
+def cmd_daemon(config_path: Path, web_port=None, read_only: bool = False,
+               allow_hosts: tuple[str, ...] = ()) -> int:
+    profile, runner, refused = _profile_and_runner(config_path)
+    if refused:
+        return refused
     panel = None
     if web_port is not None:
         from .web import WebPanel
@@ -840,15 +857,11 @@ def cmd_web(config_path: Path, port: int, read_only: bool,
     """Serve the control panel without running the scheduler - for editing a
     profile and checking times from a phone, e.g. while the real daemon runs on
     another machine."""
-    from .scheduler import Runner
     from .web import WebPanel
 
-    profile = load_profile(config_path)
-    try:
-        runner = Runner(profile)
-    except OSError as exc:
-        return _port_busy(exc, "the media server", profile.http_port, "MUEZZIN_HTTP_PORT",
-                          "`http_port:` in the profile")
+    profile, runner, refused = _profile_and_runner(config_path)
+    if refused:
+        return refused
     panel = WebPanel(runner, port=port, allow_edit=not read_only, allow_hosts=allow_hosts)
     try:
         panel.start()
