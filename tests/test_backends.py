@@ -11,6 +11,7 @@ hold the speaker open.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
@@ -1413,9 +1414,13 @@ def test_an_output_that_names_no_port_is_dialled_where_a_box_listens(tmp_path, m
         "ends have come apart")
 
 
-def test_a_box_from_before_the_stop_route_says_it_cannot_be_interrupted(tmp_path, monkeypatch):
+def test_a_box_from_before_the_stop_route_says_it_cannot_be_interrupted(tmp_path, monkeypatch,
+                                                                        caplog):
     """A 404 from an older box is that box honestly saying it has no such route. The
-    daemon reports that as "no" and says where to look, rather than raising."""
+    daemon reports that as "no" and says where to look, rather than raising. The sentence
+    is the only difference in the log between "somebody told it to stop and it was already
+    quiet" and "this box is too old to be interrupted from here at all", which is the one a
+    person needs to know to update the box."""
     import urllib.error
 
     def refuse(req, timeout=None):
@@ -1423,7 +1428,14 @@ def test_a_box_from_before_the_stop_route_says_it_cannot_be_interrupted(tmp_path
 
     monkeypatch.setattr(backends.urllib.request, "urlopen", refuse)
     b = LanBoxBackend(OutputConfig(name="attic-pi", kind="lan_box", host="192.0.2.156"))
-    assert b.stop() is False
+    with caplog.at_level(logging.WARNING, logger="muezzin.backends"):
+        assert b.stop() is False
+    saying = [rec.getMessage() for rec in caplog.records if "/stop" in rec.getMessage()]
+    assert saying, (
+        "the daemon answered that it stopped nothing without saying the box has no route "
+        f"to be interrupted by: {caplog.text}")
+    assert "attic-pi" in saying[0] and "192.0.2.156:8090" in saying[0], (
+        f"the sentence did not say which box or which address: {saying[0]}")
 
 
 def device(name, group=False, **extra):
