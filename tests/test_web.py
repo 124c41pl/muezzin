@@ -9188,3 +9188,54 @@ def test_an_empty_upload_is_refused_at_the_door_before_a_file_is_made(panel):
     status, reply = post_raw(web.port, "/api/media/upload?name=empty.mp3", b"")
     assert status == 400 and "needs the file in the body" in reply["error"], (status, reply)
     assert not (tmp_path / "media" / "empty.mp3").exists()
+
+
+def test_a_recording_that_vanished_between_the_look_and_the_press_is_named_not_blamed(panel,
+                                                                                      monkeypatch):
+    """The folder is checked for the file a breath before it is taken out, and two
+    hands can be faster than that breath: a second window deleting the same clip,
+    the service's own cleanup, a sync folder pulling the file away. When the
+    unlink finds nothing there, the answer has to be the plain fact - the
+    recording is already gone, from this folder - and not a traceback about a
+    missing file nobody asked to see. The same shape the operating-system
+    refusal above is tested with: the vanishing is thrown in the shape the
+    machine would throw it, because only the machine running the delete can
+    know the file is gone at that moment."""
+    web, _, tmp_path = panel
+    spare = tmp_path / "media" / "spare.mp3"
+    assert post_raw(web.port, "/api/media/upload?name=spare.mp3", b"ID3\x03fake")[0] == 200
+
+    def _vanish(path):
+        path.unlink()                      # another hand took it mid-press
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(webmod, "_remove_recording", _vanish)
+    status, reply = call(web.port, "/api/library/delete", {"name": "spare.mp3"})
+    assert status == 400, reply
+    assert "spare.mp3 is already gone" in reply["error"], reply["error"]
+    assert str(tmp_path / "media") in reply["error"], \
+        "gone from where is half the sentence: the folder is where to look again"
+    assert not spare.exists()
+
+
+def test_deleting_one_held_back_recording_leaves_the_others_held(panel):
+    """The hold list is a list, and deleting one name from it is not a license to
+    throw the rest out with it: the household held two clips back, deleted one,
+    and the other must still be out of the draw tomorrow morning. This is the
+    other half of the last-name test above - when the list still has names
+    after one leaves, the list stays, shorter, with the survivors intact."""
+    web, _, tmp_path = panel
+    for name in ("spare.mp3", "extra.mp3"):
+        assert post_raw(web.port, f"/api/media/upload?name={name}", b"ID3\x03fake")[0] == 200
+    for name in ("spare.mp3", "extra.mp3"):
+        assert call(web.port, "/api/library/hold", {"name": name, "excluded": True})[0] == 200
+    profile = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    assert "exclude: [extra.mp3, spare.mp3]" in profile, profile
+
+    status, reply = call(web.port, "/api/library/delete", {"name": "spare.mp3"})
+    assert status == 200 and reply["was_held_back"] is True, reply
+    after = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    assert "exclude: [extra.mp3]" in after, \
+        "the survivor of the hold list must still be on it, or the drawing hears it again"
+    assert "spare.mp3" not in after, "the deleted name must not outlive its file"
+    assert (tmp_path / "media" / "extra.mp3").is_file(), "the other held clip is untouched"
