@@ -4144,7 +4144,7 @@ def test_what_the_readme_says_the_band_reports_is_what_the_band_reports():
     this change the README named only three of them, so a first run whose schedule held no
     recording at all - the one the code warns about with "every one of them fires on time into
     silence" - was never mentioned to a reader, and the same for a folder the daemon refuses to
-    change. test_web.py:4223-4279 checks each sentence against a live profile, so the band was
+    change. test_web.py:4414-4470 checks each sentence against a live profile, so the band was
     right and only the promise about it was thin.
 
     A condition that stops being warned about, or a new one added without the sentence, leaves
@@ -4861,7 +4861,7 @@ def test_the_http_version_the_page_document_states_is_the_one_its_handler_speaks
     back at the person whose request is refused: _Status(501, "this page speaks HTTP/1.0 with
     Content-Length only") at web.py:2565. Neither of them is where the version lives. The version
     is the class attribute http.server.BaseHTTPRequestHandler.protocol_version, which web.py:2469
-    never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4045 sends a real chunked
+    never sets, so the page speaks HTTP/1.0 by inheritance. test_web.py:4064 sends a real chunked
     POST and asserts the answer is a 501, so it notices the refusal disappearing - and a handler
     that moved to HTTP/1.1 while both sentences still said 1.0 would pass every test in this
     repository.
@@ -5379,7 +5379,7 @@ def test_the_view_the_manual_counts_is_the_view_the_page_draws():
     three down", and :369-375 says the same shape again as the reason one number holds the grid,
     the mark and the click together.
 
-    The page half was checked - test_web.py:4685-4701 reads `const MG=3;` and asserts the grid,
+    The page half was checked - test_web.py:4876-4892 reads `const MG=3;` and asserts the grid,
     the loops and the click arithmetic all use it. The prose half was not: wordnum listed
     "three across", "three down", "nine in" and "nine are" as figures no test mentioned, so a
     view resized to four squares - the change the section's own argument invites, since no rule

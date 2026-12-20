@@ -3967,6 +3967,25 @@ def raw_status(port, request: bytes) -> str:
             if reply else "the page hung up without answering")
 
 
+def raw_reply(port, request: bytes) -> bytes:
+    """Send bytes no browser would send, say the client's piece is done, and read
+    the whole answer back - or nothing at all, if the page hangs up without one.
+    `raw_status` answers what the status line says; this answers what was said."""
+    with socket.create_connection(("127.0.0.1", port), timeout=15) as sock:
+        sock.sendall(request)
+        sock.shutdown(socket.SHUT_WR)      # the client is done; the page may finish
+        reply = b""
+        while len(reply) < 65536:
+            try:
+                chunk = sock.recv(4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            reply += chunk
+        return reply
+
+
 def test_the_page_works_under_its_own_names_and_no_others(panel):
     """A page that only checked the IP would answer a browser that was told - by
     somebody else's DNS - that evil.example is your LAN address, and would hand
@@ -4060,6 +4079,178 @@ def test_a_content_length_that_is_not_a_number_is_refused(panel):
                                 b"\r\n\r\n")
     assert "400" in line, line
     assert call(web.port, "/api/state")[0] == 200, "and the page carries on afterwards"
+
+
+def test_a_write_from_an_origin_of_null_is_refused(panel):
+    """`Origin: null` is what a sandboxed iframe or an opaque-origin page sends: a
+    page with no address of its own, asking to change the schedule. There is no
+    address to compare against the Host, so the only honest answer is no - and it
+    is the same sentence every other foreign origin hears."""
+    web, _, _ = panel
+    status, reply = call(web.port, "/api/output", {}, headers={"Origin": "null"})
+    assert status == 403 and "own origin" in reply["error"], (status, reply)
+
+
+def test_a_body_of_zero_length_is_an_empty_ask_not_a_protocol_error(panel):
+    """A POST with Content-Length: 0 is not a malformed request: it is an ask with
+    nothing in it. The body reads as an empty object, and the route then asks for
+    the field it needs - the refusal is about the missing field, not the wire."""
+    web, _, _ = panel
+    reply = raw_reply(
+        web.port,
+        b"POST /api/output HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        b"Content-Type: application/json\r\nContent-Length: 0\r\n\r\n")
+    assert b"400" in reply.split(b"\r\n", 1)[0], reply
+    assert b"missing field" in reply, reply
+
+
+def test_a_client_that_promised_more_than_it_sent_still_hears_the_reason(panel):
+    """The length said a megabyte; the socket carried a hundred bytes and then
+    silence. Throwing a refused body away stops at the silence instead of waiting
+    for the rest of the promise, and the refusal still arrives - the difference
+    between a reason and a reset."""
+    web, _, _ = panel
+    request = (b"POST /api/config HTTP/1.1\r\nHost: evil.example\r\n"
+               b"Content-Type: application/json\r\nContent-Length: 1000000\r\n\r\n"
+               + b"x" * 100)
+    reply = raw_reply(web.port, request)
+    assert b"403" in reply.split(b"\r\n", 1)[0], reply
+    assert b"its own address" in reply, reply
+    assert call(web.port, "/api/state")[0] == 200, "and the page carries on afterwards"
+
+
+def test_an_upload_with_a_length_that_is_not_a_number_is_refused(panel):
+    """An upload that cannot say how long it is cannot be read to an end, so the
+    ask is refused before a single byte is taken - with the reason, not a reset."""
+    web, _, _ = panel
+    reply = raw_reply(
+        web.port,
+        b"POST /api/media/upload?name=adhan.mp3 HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        b"Content-Length: abc\r\n\r\n")
+    assert b"400" in reply.split(b"\r\n", 1)[0], reply
+    assert b"has to be a number" in reply, reply
+
+
+def test_a_refused_request_with_a_broken_length_still_hears_why(panel):
+    """The Host is not one this page answers to, and the length that would say
+    where the body ends is not a number. There is nothing safe to throw away and
+    no way to know where one request ends, so the connection is given up on -
+    but the refusal is still answered, because a reset reads as a broken page."""
+    web, _, _ = panel
+    reply = raw_reply(
+        web.port,
+        b"POST /api/config HTTP/1.1\r\nHost: evil.example\r\n"
+        b"Content-Type: application/json\r\nContent-Length: yes\r\n\r\n")
+    assert b"403" in reply.split(b"\r\n", 1)[0], reply
+    assert b"its own address" in reply, reply
+
+
+def test_a_refused_chunked_request_hears_why_and_loses_the_connection(panel):
+    """A chunked body has no declared size, so a refusal that wants to throw the
+    body away has nothing to count out: the connection goes, and the reason
+    still arrives first."""
+    web, _, _ = panel
+    reply = raw_reply(
+        web.port,
+        b"POST /api/config HTTP/1.1\r\nHost: evil.example\r\n"
+        b"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n")
+    assert b"403" in reply.split(b"\r\n", 1)[0], reply
+    assert b"its own address" in reply, reply
+
+
+# ---- when the daemon itself is what breaks -----------------------------------
+#
+# Everything above is a bad ask from outside. This is the other half of the
+# handler's contract: when the ask is fine and the daemon trips over itself, or
+# the person on the other end goes away mid-answer, the page still gets its
+# sentence - and the next ask still works.
+
+
+def test_the_reload_route_sends_the_daemon_back_to_the_file(panel):
+    """The reload button is how a profile hand-written outside the page takes
+    effect without a restart: the daemon re-reads the file the page is showing.
+    Only the read-only gate had ever been pressed against this route - the
+    success path had no test on it at all."""
+    web, _, tmp_path = panel
+    path = tmp_path / "muezzin.yaml"
+    note = "# written by hand while the daemon was running\n"
+    path.write_text(path.read_text(encoding="utf-8") + note, encoding="utf-8")
+    status, reply = call(web.port, "/api/reload", {})
+    assert status == 200 and pathlib.Path(reply["reloaded"]).is_file(), (status, reply)
+    reloaded = pathlib.Path(reply["reloaded"]).read_text(encoding="utf-8")
+    assert reloaded.endswith(note), "the daemon did not go back to the file on disk"
+    _, state = call(web.port, "/api/state")
+    assert state["config_text"].endswith(note), "and the page shows what it reloaded"
+
+
+def test_a_post_to_a_path_that_is_not_there_says_so(panel):
+    """The GET half of this has been answered since the beginning; the POST half
+    was never pressed. A route that answers 500 instead of 404 tells a person
+    the daemon is broken when the truth is the address is wrong."""
+    web, _, _ = panel
+    status, reply = call(web.port, "/api/nothing-here", {})
+    assert status == 404 and "no such path" in reply["error"], (status, reply)
+
+
+def test_a_geocode_ask_that_failed_outside_answers_with_its_own_status(panel, monkeypatch):
+    """Finding a place is the one ask this daemon sends to a machine that is not
+    on the network, so its failures have their own sentences: nowhere to reach is
+    a 504, an answer that cannot be trusted is a 502. Without a test on them both
+    land on the generic 500, which tells the person nothing they can act on."""
+    web, _, _ = panel
+
+    def unreachable(body):
+        raise geocode.NeedsInternet("api.example.com")
+
+    monkeypatch.setattr(web, "find", unreachable)
+    status, reply = call(web.port, "/api/geocode", {"query": "mecca"})
+    assert status == 504 and "did not answer" in reply["error"], (status, reply)
+
+    def dishonest(body):
+        raise geocode.GeocodeError("the place answered with a redirect this page will not follow")
+
+    monkeypatch.setattr(web, "find", dishonest)
+    status, reply = call(web.port, "/api/geocode", {"query": "mecca"})
+    assert status == 502 and "redirect" in reply["error"], (status, reply)
+
+
+def test_a_connection_that_breaks_mid_ask_hangs_up_and_serves_the_next(panel, monkeypatch):
+    """The browser went away mid-answer - refreshed, closed, or the wifi dropped.
+    There is no one left to answer, so the connection is given up on without a
+    word; what must not happen is the breakage carrying over to the next ask."""
+    web, _, _ = panel
+
+    def vanished(*args):
+        raise ConnectionError("the page went away mid-answer")
+
+    monkeypatch.setattr(web, "state", vanished)
+    monkeypatch.setattr(web, "set_method", vanished)
+    assert raw_reply(web.port, b"GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n") == b""
+    assert raw_reply(web.port,
+                     b"POST /api/method HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                     b"Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}") == b""
+    monkeypatch.undo()
+    assert call(web.port, "/api/state")[0] == 200, "and the next ask is served as if nothing broke"
+
+
+def test_a_daemon_that_trips_mid_ask_answers_with_the_one_sentence(panel, monkeypatch):
+    """The ask was fine and the daemon tripped over its own internals. The
+    traceback is for the log; the person at the page is owed that this side broke
+    and where the rest can be read - and the next ask must work after it."""
+    web, _, _ = panel
+
+    def tripped(*args):
+        raise TypeError("the wire came loose inside the panel")
+
+    monkeypatch.setattr(web, "state", tripped)
+    monkeypatch.setattr(web, "set_method", tripped)
+    status, reply = call(web.port, "/api/state")
+    assert status == 500, (status, reply)
+    assert reply["error"] == "something went wrong on the daemon; its log has the detail"
+    status, reply = call(web.port, "/api/method", {})
+    assert status == 500 and "log has the detail" in reply["error"], (status, reply)
+    monkeypatch.undo()
+    assert call(web.port, "/api/state")[0] == 200, "and the panel carries on"
 
 
 def test_a_read_only_panel_throws_a_body_away_instead_of_acting_on_it(tmp_path):
