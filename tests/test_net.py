@@ -170,3 +170,24 @@ def test_the_listener_guard_notices_an_owner_that_never_lets_go():
     assert not released(binds + "        self._thread.join()\n"), (
         "an owner that binds a listener and never hands it over read as fine")
 
+
+def test_stopping_a_server_twice_lets_go_only_the_first_time(tmp_path, monkeypatch):
+    """net.py says each owner "is told to stop more than once in a normal run": a reload
+    stops the panel before starting it again, and a daemon that is shutting down is
+    stopped while nothing is running any more. The first stop closes the listening socket
+    and drops the reference; every stop after that finds `_httpd` already None and has to
+    do nothing at all - not raise, and not wait on a listener that is not there. Starting
+    a server and stopping it twice shows both halves: the socket really goes back after
+    the first stop, and the second stop is a no-op."""
+    refuse_to_ask(monkeypatch)
+
+    media = MediaServer(tmp_path, port=0)
+    media.start()
+    assert media._httpd is not None, "the server never bound, so there is nothing to stop"
+
+    media.stop()
+    assert media._httpd is None, "the first stop left the listener held by the owner"
+
+    media.stop()   # nothing is running any more: this is the path that must no-op
+    assert media._httpd is None, "the second stop did not leave the owner alone"
+
