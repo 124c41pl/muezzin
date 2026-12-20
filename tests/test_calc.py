@@ -377,3 +377,71 @@ def test_the_example_profile_describes_the_place_it_names():
         assert not far, (
             f"the example profile promises about {promised}s of later Maghrib at {height} m "
             "and this engine answers " + ", ".join(far) + f" at {lat}, {lon}")
+
+
+def test_a_night_rule_has_no_night_to_divide_under_a_midnight_sun():
+    """The high-latitude rules place a missing twilight a fraction into the
+    night. On a day the sun never sets there is no night at all: the rules have
+    nothing to divide, so the twilights stay missing instead of becoming
+    invented numbers - while the day itself still happens around them."""
+    t = calc.compute_times(calc.Location(78.22, 15.65, "Arctic/Longyearbyen"),
+                           dt.date(2026, 6, 21),
+                           calc.MethodParams(18.0, 17.0,
+                                             high_latitude_rule=calc.HIGH_LAT_ONE_SEVENTH,
+                                             label="seventh"))
+    assert t.sunrise is None and t.sunset is None, "the sun does not set on this day"
+    assert t.fajr is None and t.isha is None, "no night, so no twilight to place in it"
+    assert t.midnight is None and t.true_night is None, "no night to split either"
+    assert t.dhuhr is not None and t.asr is not None, "the sun still crosses the meridian"
+
+
+def test_an_unknown_rule_name_still_answers_one_seventh_of_the_night():
+    """A profile can carry a high-latitude rule name the engine never branches
+    on - a typo, or a name from a newer manual. It must not crash and must not
+    quietly stop working: the documented fallback is one seventh of the night,
+    so the answers must equal the one_seventh rule's exactly."""
+    date = dt.date(2026, 6, 21)
+    seventh = calc.compute_times(REYKJAVIK, date,
+                                 calc.MethodParams(18.0, 17.0,
+                                                   high_latitude_rule=calc.HIGH_LAT_ONE_SEVENTH,
+                                                   label="seventh"))
+    typo = calc.compute_times(REYKJAVIK, date,
+                              calc.MethodParams(18.0, 17.0,
+                                                high_latitude_rule="one-seventh",
+                                                label="typo"))
+    assert typo.fajr is not None and typo.isha is not None, "the fallback must still answer"
+    assert typo.fajr == pytest.approx(seventh.fajr)
+    assert typo.isha == pytest.approx(seventh.isha)
+
+
+def test_a_shurf_angle_is_resolved_and_lands_between_fajr_and_sunrise():
+    """shurf is an optional extra twilight angle. No built-in preset declares
+    one, so it only ever arrives through a config override - and when it does
+    it must solve like any other angle: a shallower depression happens later,
+    so the day must read fajr < shurf < sunrise."""
+    p = calc.method_from_config({"method": {"preset": "isna", "shurf_angle": 10.0}})
+    t = calc.compute_times(NYC, dt.date(2026, 11, 10), p)
+    assert t.shurf is not None, "a declared shurf_angle must produce a time"
+    assert t.fajr < t.shurf < t.sunrise
+
+
+def test_a_config_label_names_the_method_without_touching_its_math():
+    """A household that renames their method wants the name to stick; a label
+    is a name and must not move a single number. An empty label must not
+    clobber the preset's own name either."""
+    named = calc.method_from_config({"method": {"preset": "mwls", "label": "Maplewood Masjid"}})
+    assert named.label == "Maplewood Masjid"
+    assert named.fajr_angle == 18.0, "a label is a name, not a number"
+    blank = calc.method_from_config({"method": {"preset": "qom", "label": ""}})
+    assert blank.label == calc.PRESETS["qom"].label, "an empty label keeps the preset's"
+
+
+def test_a_non_numeric_angle_is_refused_with_the_offending_value():
+    """Angles are the numbers people copy out of a table, so a typo is the most
+    likely way to get a wrong adhan time. A word or a list must be refused
+    loudly, naming the key and showing what was received - not floated into a
+    number nobody recognises."""
+    with pytest.raises(ValueError, match=r"method\.fajr_angle .* 'seventeen'"):
+        calc.method_from_config({"method": {"preset": "mwls", "fajr_angle": "seventeen"}})
+    with pytest.raises(ValueError, match=r"method\.isha_angle .* number of degrees"):
+        calc.method_from_config({"method": {"preset": "mwls", "isha_angle": [15]}})
