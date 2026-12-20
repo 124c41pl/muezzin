@@ -9442,3 +9442,24 @@ events:
     assert overlaps, "two groups sharing a speaker were saved without a word of warning"
     assert any("both play through Hall speaker" in line for line in overlaps), \
         f"the shared speaker was not named in the warning: {overlaps}"
+
+
+def test_times_before_midnight_carry_the_yesterday_marker():
+    """The day marker runs both ways. A time that has rolled forward past
+    midnight is tomorrow and carries `+1`; a time that rolled back before
+    midnight is yesterday and carries ` -1`. The scheduler hands `_fmt` decimal
+    hours, and a negative value is how a time from the day that is already gone
+    arrives - the only way to write it down without losing which day it belongs
+    to is the marker.
+
+    The negative counterpart of `test_times_past_midnight_keep_their_day_marker`:
+    the same rounding and the same marker, in the other direction. A value that
+    rounds up across midnight keeps the ` -1` it already carries rather than
+    flipping to the `+1` that a value reaching 24.0 gets, because it is still
+    yesterday.
+    """
+    assert _fmt(-1.0) == "23:00 -1"
+    assert _fmt(-0.5) == "23:30 -1"
+    # Rounds up across midnight and stays yesterday: the marker it already has is
+    # not overwritten by the +1 a value reaching 24.0 would get.
+    assert _fmt(-0.0001) == "00:00 -1"
