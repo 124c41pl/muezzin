@@ -9239,3 +9239,45 @@ def test_deleting_one_held_back_recording_leaves_the_others_held(panel):
         "the survivor of the hold list must still be on it, or the drawing hears it again"
     assert "spare.mp3" not in after, "the deleted name must not outlive its file"
     assert (tmp_path / "media" / "extra.mp3").is_file(), "the other held clip is untouched"
+
+
+def test_a_profile_bigger_than_a_household_schedule_is_refused_by_size(panel):
+    """The editor is not a drop for a disk full of YAML. A profile past the bound
+    the page itself declares is refused by its size - before it is parsed, before
+    a scratch copy is made, before anything is written - and the refusal names the
+    bound, so the person who pasted forty thousand lines of notes can see which
+    side of the line their document fell on. The old profile is untouched: a
+    refusal by size never reached the folder."""
+    web, _, tmp_path = panel
+    before = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    bound = webmod.MAX_CONFIG_BYTES
+    status, reply = call(web.port, "/api/config", {"text": "# " + "x" * (bound + 1)})
+    assert status == 400, reply
+    assert "bytes of profile text" in reply["error"], reply["error"]
+    assert str(bound) in reply["error"], "the bound is named in the refusal"
+    assert (tmp_path / "muezzin.yaml").read_text(encoding="utf-8") == before, \
+        "refused by size means nothing was written"
+
+
+def test_a_save_the_disk_will_not_carry_out_says_what_the_disk_said(panel, monkeypatch):
+    """The rights refusal above is now a sentence; the other refusals a disk can
+    make are just as real - a full volume, a mount that went away mid-save. When
+    the move itself fails with an errno that is not a rights one, the page must
+    say so in the disk's own words: there is no scratch name in them to hide, and
+    their message is the useful part. And the profile must be exactly as it was,
+    because a save that never landed left nothing to land."""
+    web, _, tmp_path = panel
+    before = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+
+    def _full_disk(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(webmod, "_replace_config", _full_disk)
+    status, reply = call(web.port, "/api/config", {"text": before})
+    assert status == 400, reply
+    assert "could not save the profile" in reply["error"], reply["error"]
+    assert "write a new copy beside it" in reply["error"], reply["error"]
+    assert "No space left on device" in reply["error"], \
+        "the disk's own words are the useful part of this refusal"
+    assert (tmp_path / "muezzin.yaml").read_text(encoding="utf-8") == before, \
+        "a refused save leaves the old profile as it was"
