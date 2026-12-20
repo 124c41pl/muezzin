@@ -9314,3 +9314,43 @@ def test_a_box_already_in_the_profile_is_not_added_a_second_time(panel):
     assert "already an output called porch" in reply["error"], reply["error"]
     assert (tmp_path / "muezzin.yaml").read_text(encoding="utf-8") == after_first, \
         "a refused add leaves the profile as the first add left it"
+
+
+def test_a_scan_that_no_speaker_answers_does_not_take_the_daemon_down_with_it(panel,
+                                                                             monkeypatch,
+                                                                             caplog):
+    """Discovery is a broadcast, and broadcasts fail: a speaker that was unplugged, a
+    network that is down, a scan that finds nothing - they all end here. The page must
+    not see the scan's own words, because they name the network's state and there is
+    nothing a person can act on with them from the page; the ask is answered as a broken
+    side, with the log holding the detail the page was told to look for, and the daemon
+    goes on serving the schedule. The failed scan also has to let go of the scan lock in
+    the same breath it fails: a lock held by a scan that will never finish would answer
+    every later refresh with a `scanning` that is already over."""
+    web, _, _ = panel
+
+    def _no_answer():
+        raise OSError("the mDNS broadcast went out and no speaker answered it")
+
+    monkeypatch.setattr(webmod, "scan_speakers", _no_answer)
+    with caplog.at_level(logging.INFO, logger="muezzin.web"):
+        status, reply = call(web.port, "/api/speakers?refresh=1")
+    assert status == 500, reply
+    assert reply["error"] == "something went wrong on the daemon; its log has the detail", \
+        "the page is told this side broke and where the detail lives, not the scan's words"
+    assert "no speaker answered" not in reply["error"], \
+        "the scan's own words name the network's state, which is the log's business"
+    assert "speaker scan failed" in caplog.text, \
+        f"the detail the page was told to look for is not in the log: {caplog.text}"
+
+    status, st = call(web.port, "/api/state")
+    assert status == 200 and st["events"], \
+        f"the schedule is still served after a failed scan: {st}"
+
+    # A leaked lock would answer this second refresh with a 200 and `scanning: true` -
+    # a scan that is over before it was asked about. A new attempt means the failed one
+    # let go of the lock.
+    status, reply = call(web.port, "/api/speakers?refresh=1")
+    assert status == 500, reply
+    assert reply.get("scanning") is not True, \
+        "the lock outlived the scan that failed, so every later ask is told a scan is running"
