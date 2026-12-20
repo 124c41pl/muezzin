@@ -527,3 +527,274 @@ def test_a_box_that_failed_halfway_still_says_what_it_got_through(box, caplog):
     assert "playing good.mp3 on this box (player: stub)" in caplog.text, (
         "the box did not say which recording went to which player, which is what a person "
         "reads when the speaker stayed quiet")
+
+
+# ---- the fetch path, end to end against a server on this machine ----
+
+@pytest.fixture
+def fetcher(tmp_path):
+    """A box that was told to trust this machine, and a real one-directory HTTP
+    server standing in for the daemon's media server. The fetch path then runs for
+    real - the file name off the URL, the chunked read, the size cap and the
+    empty-file refusal all happen inside urllib, on a loopback, with no mock of it
+    and no network."""
+    import functools
+    import http.server
+
+    root = tmp_path / "media"
+    root.mkdir()
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+    httpd = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(Quiet, directory=str(root)))
+    serving = threading.Thread(target=httpd.serve_forever, daemon=True)
+    serving.start()
+    marker = tmp_path / "marker"
+    b = Box("fetch-box", port=0, allow_hosts=("127.0.0.1",))
+    b.player_name = "stub"
+    b.player_cmd = [sys.executable, "-c", STUB, str(marker)]
+    b.start()
+    yield b, root, httpd.server_address[1], marker
+    b.shutdown()
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_a_box_fetches_a_recording_from_the_machine_it_was_told_to_trust(fetcher):
+    """The big-recordings path in full: the daemon sends a URL, the speaker pulls
+    it, and what reaches the player is the bytes the media server served - the
+    name off the URL, the body read in pieces, the file handed over."""
+    b, root, port, marker = fetcher
+    (root / "fajr.mp3").write_bytes(b"ID3\x03from-the-media-server")
+    status, body = post(b, {"urls": [f"http://127.0.0.1:{port}/fajr.mp3"]})
+    assert status == 200 and body == b"ok"
+    assert marker.read_bytes() == b"ID3\x03from-the-media-server"
+    assert b.last["played"] == ["fajr.mp3"]
+
+
+def test_a_download_over_the_cap_is_refused_mid_stream(fetcher, caplog, monkeypatch):
+    """The size cap has to hold for fetched files too, and it holds while reading:
+    a media server that answers with more than the box can store is refused before
+    the disk fills, not after."""
+    from muezzin import box as box_module
+
+    monkeypatch.setattr(box_module, "MAX_FILE_BYTES", 1024)
+    b, root, port, marker = fetcher
+    (root / "big.mp3").write_bytes(b"x" * 4096)
+    assert post_status(b, {"urls": [f"http://127.0.0.1:{port}/big.mp3"]}) == 400
+    assert "is bigger than" in caplog.text
+    assert not marker.exists(), "an over-cap download must never reach the player"
+
+
+def test_an_empty_download_is_refused_rather_than_played_as_silence(fetcher, caplog):
+    """A media server that answers 200 with nothing has a broken file, not a
+    silent recording: the box refuses it rather than handing the player an empty
+    file and reporting a playback nobody heard."""
+    b, root, port, marker = fetcher
+    (root / "empty.mp3").write_bytes(b"")
+    assert post_status(b, {"urls": [f"http://127.0.0.1:{port}/empty.mp3"]}) == 400
+    assert "came back empty" in caplog.text
+    assert not marker.exists()
+
+
+def test_a_url_whose_file_name_is_not_a_plain_file_name_is_refused(guarded, caplog):
+    """The name a URL carries lands in the temp directory and on a player's
+    command line exactly like an uploaded file's, so it is held to the same rule -
+    and refused before the box makes the request, so a refused name costs no
+    connection at all."""
+    b, marker = guarded
+    assert post_status(b, {"urls": ["http://192.168.0.5/.secret"]}) == 400
+    assert "refusing the file name" in caplog.text
+    assert not marker.exists()
+
+
+# ---- malformed requests: the box answers and stays answering ----
+
+def recv_until_closed(sock):
+    """Read the whole answer. The box sends the headers and the body as two
+    writes, and a single `recv` can return after the first - so read to the end,
+    which HTTP/1.0 guarantees by closing the connection once it has answered."""
+    chunks = []
+    while True:
+        part = sock.recv(4096)
+        if not part:
+            break
+        chunks.append(part)
+    return b"".join(chunks).decode("latin-1")
+
+
+def test_a_stop_with_a_broken_content_length_is_still_answered(box):
+    """An unparseable Content-Length on /play is a 400, but on /stop it is a stop
+    with no body: stop is a question as much as an order, and a malformed header
+    is no reason to leave the speaker unanswerable."""
+    import socket
+
+    b, _ = box
+    with socket.create_connection(("127.0.0.1", b.port), timeout=10) as sock:
+        sock.sendall(b"POST /stop HTTP/1.0\r\nHost: x\r\nContent-Length: abc\r\n\r\n")
+        reply = recv_until_closed(sock)
+    assert reply.startswith(("HTTP/1.0 200", "HTTP/1.1 200")), reply.splitlines()[0]
+    assert '"stopped": 0' in reply
+    assert get(b, "/ping") == (200, b"Pong"), "the box survived a malformed stop"
+
+
+def test_a_stop_from_a_client_that_vanished_mid_body_does_not_wedge_the_box(box):
+    """The body of a /stop is read away and thrown, but a client that resets the
+    connection halfway through must not take the handler down with it: the box
+    answers the stop and stays answering, because a half-read request is a request
+    the next connection inherits."""
+    import socket
+    import struct
+
+    b, _ = box
+    with socket.create_connection(("127.0.0.1", b.port), timeout=10) as sock:
+        # SO_LINGER(1, 0): the close goes out as a reset rather than a goodbye,
+        # so the server's body read fails the way a vanished client's does.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        sock.sendall(b"POST /stop HTTP/1.0\r\nHost: x\r\nContent-Length: 100\r\n\r\n")
+        time.sleep(0.5)          # let the handler reach the body read first
+        # leaving the block closes the socket: the reset lands mid-read
+    assert get(b, "/ping") == (200, b"Pong"), "a vanished client must not kill the box"
+
+
+def test_a_get_route_does_not_take_a_post(box):
+    """/ping is a question asked with GET. A POST to it is a stranger probing the
+    verb table, and the answer is the same 404 any unknown path gets."""
+    b, _ = box
+    req = urllib.request.Request(f"http://127.0.0.1:{b.port}/ping", data=b"",
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        urllib.request.urlopen(req, timeout=10)
+        raise AssertionError("expected 404")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 404
+    assert get(b, "/ping") == (200, b"Pong")
+
+
+def test_a_play_with_a_broken_content_length_is_a_400_not_a_dead_box(box):
+    """The length is read before the body, and a word where a number belongs gets
+    the same answer a scanner gets for guessing: a 400, and a box still answering
+    the next request."""
+    import socket
+
+    b, _ = box
+    with socket.create_connection(("127.0.0.1", b.port), timeout=10) as sock:
+        sock.sendall(b"POST /play HTTP/1.0\r\nHost: x\r\nContent-Length: abc\r\n\r\n")
+        reply = recv_until_closed(sock)
+    assert reply.startswith(("HTTP/1.0 400", "HTTP/1.1 400")), reply.splitlines()[0]
+    assert "bad Content-Length" in reply
+    assert get(b, "/ping") == (200, b"Pong"), "the box survived a malformed play"
+
+
+def test_a_body_over_the_cap_is_refused_before_it_is_read(box, monkeypatch):
+    """The body cap is answered with a 413 before the body is read at all: a
+    daemon that lost track of what it is sending should be told to send less, not
+    be made to upload the whole recording to be told no."""
+    from muezzin import box as box_module
+
+    monkeypatch.setattr(box_module, "MAX_BODY_BYTES", 16)
+    b, _ = box
+    assert post_status(b, {"files": {"fajr.mp3": base64.b64encode(b"x" * 64).decode()}}) == 413
+    assert get(b, "/ping") == (200, b"Pong")
+
+
+# ---- the box's own lifecycle ----
+
+def test_run_forever_releases_the_port_when_it_is_told_to_stop(monkeypatch):
+    """`muezzin box` runs until someone stops it, and Ctrl-C is how a person stops
+    it. The wait has to end and the listener has to let the port go on the way
+    out, or the next start - a reboot, a service restart - finds the address
+    already in use, because the box that is no longer running still holds it."""
+    from types import SimpleNamespace
+
+    from muezzin import box as box_module
+
+    b = Box("forever-box", port=0)
+    b.player_name, b.player_cmd = "stub", [sys.executable, "-c", "raise SystemExit(0)"]
+    announced = []
+    monkeypatch.setattr(b, "advertise", lambda: announced.append(True))
+
+    class StopNow:
+        """Stands in for the wait: the first thing it is asked to do is the way
+        out a person's Ctrl-C takes."""
+
+        def wait(self, seconds):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(box_module, "threading",
+                        SimpleNamespace(Event=StopNow, Thread=threading.Thread,
+                                        Lock=threading.Lock))
+    with pytest.raises(KeyboardInterrupt):
+        b.run_forever()
+    assert announced, "the box never told anyone it was here before it started waiting"
+    assert b._httpd is None, "the listener outlived the box"
+    with pytest.raises(OSError):
+        get(b, "/ping")
+
+
+def test_a_box_that_shuts_down_withdraws_its_announcement(monkeypatch):
+    """A box that is gone must stop answering `muezzin devices`: the record goes
+    with it, or the daemon keeps offering a speaker that is not there - and a
+    person keeps driving the ghost instead of the box in the hall."""
+    from muezzin import backends
+
+    shelf = _a_zeroconf_that_remembers(monkeypatch)
+    box = Box("cellar-pi", 8090, player="mpv %f")
+    box.advertise()
+    assert len(backends.discover_boxes(timeout=0.01)) == 1
+    box.shutdown()
+    assert box._zeroconf is None, "the box thinks it is still announced"
+    assert backends.discover_boxes(timeout=0.01) == [], "the ghost is still on the shelf"
+    assert not shelf, "unregister_service did not take the record down"
+
+
+def test_a_box_that_cannot_name_its_own_address_still_announces(monkeypatch):
+    """local_ip() can hand back something that is not an address - a VPN adapter,
+    a disabled interface - and the announcement must not die on it. The record
+    falls back to loopback, which is honest about "I cannot say where I am" and
+    still findable, rather than a box that is running, answering pings, and
+    invisible."""
+    from muezzin import backends
+
+    _a_zeroconf_that_remembers(monkeypatch, ip="not-an-ip")
+    box = Box("garbled-pi", 8090, player="mpv %f")
+    box.advertise()
+    rows = backends.discover_boxes(timeout=0.01)
+    assert len(rows) == 1, rows
+    assert rows[0]["address"] == "127.0.0.1", rows
+    box.shutdown()
+
+
+def test_a_box_that_cannot_withdraw_its_announcement_still_goes_quiet(monkeypatch):
+    """Shutdown withdraws the mDNS record, and that withdraw can fail - the record
+    is already gone, or the network went away mid-shutdown. The box must not crash
+    on a withdraw that throws, and must not stay announced as a ghost: it forgets
+    the record anyway and lets the port go, so a restart can bind again and
+    `muezzin devices` stops offering a speaker that is not there."""
+    from muezzin import backends
+
+    class ARefusesToLetGo:
+        """A zeroconf whose withdraw throws, the way a record that is already gone
+        or a network that vanished does."""
+
+        def unregister_service(self, info):
+            raise RuntimeError("the record is already gone")
+
+        def close(self):
+            raise RuntimeError("nothing left to close")
+
+    _a_zeroconf_that_remembers(monkeypatch)
+    box = Box("sulky-pi", port=0, player="mpv %f")
+    box.start()
+    box.advertise()
+    assert len(backends.discover_boxes(timeout=0.01)) == 1
+
+    box._zeroconf = ARefusesToLetGo()
+    box.shutdown()
+
+    assert box._zeroconf is None, "the box still thinks it is announced after a failed withdraw"
+    with pytest.raises(OSError):
+        get(box, "/ping")
