@@ -9135,3 +9135,56 @@ def test_taking_a_prayer_s_level_off_says_what_the_room_follows_now(
                      "follows what the profile asks of it")
     said = [r.getMessage() for r in caplog.records if "Kitchen speaker" in r.getMessage()]
     assert said == [said_expected], f"what the panel said when the line came out: {said}"
+
+
+def test_an_mp3_with_no_tag_is_believed_by_its_frame_sync(panel):
+    """Not every mp3 wears an ID3 tag: a recording cut straight to frames starts
+    with a frame sync - eleven set bits - and that is the only signature it has.
+    The header test has to see it, or a perfectly good clip is refused as "not
+    audio" for want of a tag no decoder needs."""
+    web, _, tmp_path = panel
+    frame = b"\xff\xe3\x18\x00" + b"\x11" * 24
+    status, reply = post_raw(web.port, "/api/media/upload?name=untagged.mp3", frame)
+    assert status == 200, reply
+    assert reply["kind"] == "mp3"
+    assert (tmp_path / "media" / "untagged.mp3").exists()
+
+
+def test_an_m4a_is_believed_by_the_ftyp_box_that_follows_its_length(panel):
+    """An mp4-family file carries its family at byte 4, behind a length box: the
+    `ftyp` never starts the file, so a sniffer that only looks at offset 0
+    refuses every m4a in the house. This is the kind of clip an iPhone's voice
+    recorder hands over, and it is audio like any other."""
+    web, _, tmp_path = panel
+    box = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00" + b"\x22" * 16
+    status, reply = post_raw(web.port, "/api/media/upload?name=makkah.m4a", box)
+    assert status == 200, reply
+    assert reply["kind"] == "m4a"
+    assert (tmp_path / "media" / "makkah.m4a").exists()
+
+
+def test_a_name_the_folder_would_hide_is_not_a_name_this_will_accept(panel):
+    """A name that starts with a dot is hidden by every file browser the house
+    has, and a name longer than the folder accepts is a name the OS will cut
+    short behind the daemon's back. Either way the upload is refused with the
+    reason, before a file is made that nobody can then see or reach."""
+    web, _, tmp_path = panel
+    status, reply = post_raw(web.port, "/api/media/upload?name=.hidden.mp3", b"ID3\x03fake")
+    assert status == 400 and "not a name this will accept" in reply["error"], (status, reply)
+    status, reply = post_raw(web.port,
+                             "/api/media/upload?name=" + "a" * 117 + ".mp3", b"ID3\x03fake")
+    assert status == 400 and "not a name this will accept" in reply["error"], (status, reply)
+    assert not (tmp_path / "media" / ".hidden.mp3").exists()
+    assert not (tmp_path / "media" / ("a" * 117 + ".mp3")).exists()
+
+
+def test_an_empty_upload_is_refused_at_the_door_before_a_file_is_made(panel):
+    """Zero bytes named adhan.mp3 is not a recording, it is a mistake: the door
+    that reads the body refuses it - there is no file in the body - before the
+    shelf is even asked about it. The point of the order is that a clip playing
+    silence at 5 am can never end up in the picker with nobody able to say where
+    it came from."""
+    web, _, tmp_path = panel
+    status, reply = post_raw(web.port, "/api/media/upload?name=empty.mp3", b"")
+    assert status == 400 and "needs the file in the body" in reply["error"], (status, reply)
+    assert not (tmp_path / "media" / "empty.mp3").exists()
