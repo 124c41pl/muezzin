@@ -299,3 +299,20 @@ def test_the_count_guard_follows_a_figure_the_manual_remeasured():
             "the manual was left quoting a count it no longer makes and the guard still agreed")
     finally:
         manual.write_bytes(keep)
+
+
+def test_a_date_before_the_hijri_epoch_is_refused():
+    """The calendar counts from 1 Muharram 1 AH - 18 July 622 here. A Gregorian date
+    before that is not in this calendar at all: the day count goes negative and the
+    year arithmetic has no meaning for it, so to_hijri refuses it with the reason
+    rather than return a negative year."""
+    with pytest.raises(ValueError, match="before the Hijri epoch"):
+        to_hijri(dt.date(622, 1, 1))
+
+
+def test_a_hijri_date_stringifies_to_its_label():
+    """`str()` on a date gives the same label the page prints, not the dataclass
+    repr, so a log line or an f-string that never thinks about it still reads like a
+    date rather than like internals."""
+    h = to_hijri(dt.date(2026, 11, 10))
+    assert str(h) == h.label
