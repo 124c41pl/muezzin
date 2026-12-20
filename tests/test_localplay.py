@@ -263,3 +263,100 @@ def test_a_local_player_that_refused_the_ask_to_stop_is_still_told_it_was_asked(
         "its exit as one that came from nowhere")
     assert "the player closed the door" in caplog.text, (
         "the complaint was dropped without a word, which is how a silent house stays a mystery")
+
+
+def test_a_stalled_player_is_terminated_killed_and_named_in_the_refusal(tmp_path, monkeypatch):
+    """A stream that stalls must not hold a speaker for the rest of the day. After
+    PLAY_SECONDS the player is asked to terminate, and one that ignores even that is
+    killed; what the log gets is the file's name and the ending, not a thread that
+    never comes back."""
+
+    class Stubborn:
+        def __init__(self, args):
+            self.calls = 0
+            self.terminated = False
+            self.killed = False
+
+        def terminate(self):
+            self.terminated = True
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, timeout=None):
+            self.calls += 1
+            if self.calls < 3:
+                # the long wait, and the short one after terminate: both time out
+                raise localplay.subprocess.TimeoutExpired("stub-player", timeout)
+            return 0
+
+    made = []
+
+    def launch(args):
+        proc = Stubborn(args)
+        made.append(proc)
+        return proc
+
+    monkeypatch.setattr(localplay.subprocess, "Popen", launch)
+    clip = tmp_path / "tasbeeh.wav"
+    clip.write_bytes(b"RIFF")
+    with pytest.raises(localplay.LocalPlaybackError) as caught:
+        localplay.play_file(clip, player=["stub-player"])
+    assert made[0].terminated and made[0].killed, (
+        "a player that ignored terminate was left alive")
+    assert "still playing tasbeeh.wav" in str(caught.value)
+
+
+def test_winmm_is_a_refusal_not_an_attribute_error_where_it_is_missing(monkeypatch, tmp_path):
+    """The built-in path is chosen by platform, and the platform can be wrong: on a
+    machine where ctypes has no windll at all, the honest answer is a refusal naming
+    winmm, not an AttributeError leaking out of the playback path."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(localplay, "ctypes", SimpleNamespace())   # no windll here
+    with pytest.raises(localplay.LocalPlaybackError) as caught:
+        localplay.play_file(tmp_path / "fajr.mp3")
+    assert "winmm is not available here" in str(caught.value)
+
+
+def test_a_close_the_driver_refuses_does_not_fail_a_play_that_finished(tmp_path, monkeypatch):
+    """The close after a winmm play is required=False on purpose: by the time it runs
+    the file has finished (or the play has already failed), and a driver that refuses
+    it has nothing left to fix. The refusal is a False the code ignores, not an
+    exception that turns a finished adhan into a failure."""
+    winmm = use_fake_winmm(monkeypatch, refuse={"close"})
+    assert localplay.play_file(tmp_path / "fajr.mp3") == localplay.WINMM
+    assert winmm.sent == ["open", "play", "close"]
+
+
+def test_winmm_playback_cut_short_by_an_ask_reports_a_stop_not_a_refusal(tmp_path, monkeypatch):
+    """The winmm path has no thread to interrupt - MCI's own stop releases the
+    blocking play - but the thread sitting in it still has to tell the two endings
+    apart. A stop that arrives while `play ... wait` is on it must come back as
+    Stopped, the same as the command path's ask, or every stop pressed on a Windows
+    machine is logged as a failed adhan."""
+
+    class StoppingWinmm:
+        def __init__(self):
+            self.sent: list[str] = []
+
+        def mciSendStringW(self, command, buf, size, hwnd):
+            self.sent.append(command.split()[0])
+            if command.split()[0] == "play":
+                localplay.stop_all()   # the ask, arriving while play sits on it
+            return 0
+
+        def mciGetErrorStringW(self, rc, buf, size):
+            buf.value = ""
+
+    winmm = StoppingWinmm()
+    monkeypatch.setattr(localplay, "ctypes", SimpleNamespace(
+        windll=SimpleNamespace(winmm=winmm),
+        create_unicode_buffer=lambda size: SimpleNamespace(value="")))
+    monkeypatch.setattr(sys, "platform", "win32")
+    clip = tmp_path / "adhan.wav"
+    clip.write_bytes(b"RIFF")
+    with pytest.raises(localplay.Stopped) as caught:
+        localplay.play_file(clip)
+    assert "winmm stopped playing adhan.wav when asked to" in str(caught.value), (
+        f"the stop a person asked for is reported as something else: {caught.value}")
+    assert winmm.sent == ["open", "play", "stop", "close"]
