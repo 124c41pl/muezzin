@@ -9354,3 +9354,37 @@ def test_a_scan_that_no_speaker_answers_does_not_take_the_daemon_down_with_it(pa
     assert status == 500, reply
     assert reply.get("scanning") is not True, \
         "the lock outlived the scan that failed, so every later ask is told a scan is running"
+
+
+def test_serve_forever_brings_up_a_panel_that_was_never_started(tmp_path):
+    """`serve_forever` is what a caller blocks on, and blocking on a panel that is not
+    serving yet is not serving: a panel nobody handed to `start` comes up here rather
+    than joining a thread that was never made. The CLI starts the panel first, because
+    a busy port deserves a plain sentence before anything is promised; a caller that
+    only wants the panel to run and block gets the same serving page from this method
+    alone - and stopping the panel ends the block, which is the other half of the
+    contract: the join the method sits on has to be able to end."""
+    profile, _ = profile_for(tmp_path)
+    runner = Runner(profile)
+    web = WebPanel(runner, port=0)
+    assert web._httpd is None, "a fresh panel has no listener, which is what this test is about"
+    serving = threading.Thread(target=web.serve_forever, daemon=True)
+    serving.start()
+    try:
+        status, body = None, None
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if web.port:
+                try:
+                    status, body = call(web.port, "/", raw=True)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        assert status == 200 and body.startswith("<!doctype"), \
+            "the panel never came up for a caller that only blocked on it"
+    finally:
+        web.stop()
+        serving.join(timeout=5)
+        runner.shutdown()
+    assert not serving.is_alive(), \
+        "stopping the panel did not end the block serve_forever was sitting on"
