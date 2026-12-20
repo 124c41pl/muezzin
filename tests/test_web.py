@@ -9281,3 +9281,36 @@ def test_a_save_the_disk_will_not_carry_out_says_what_the_disk_said(panel, monke
         "the disk's own words are the useful part of this refusal"
     assert (tmp_path / "muezzin.yaml").read_text(encoding="utf-8") == before, \
         "a refused save leaves the old profile as it was"
+
+
+def test_two_boxes_that_want_one_name_have_the_second_renamed(panel):
+    """The panel makes an output's name from what a person typed, and two boxes on one
+    street want the same name: a profile cannot hold two outputs under one name, so the
+    second is given a free one - a trailing -2 - rather than the write landing on the
+    first name and quietly moving a box nobody asked to move. The host is what makes the
+    two boxes different, so the suffix lands on the name and leaves both hosts alone."""
+    web, _, tmp_path = panel
+    status, reply = call(web.port, "/api/box/add", {"name": "Study Box", "host": "10.0.0.1"})
+    assert status == 200 and reply["output"] == "study-box", reply
+    status, reply = call(web.port, "/api/box/add", {"name": "Study Box", "host": "10.0.0.2"})
+    assert status == 200 and reply["output"] == "study-box-2", \
+        "the name the profile already uses is not taken twice"
+    on_disk = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    assert "study-box" in on_disk and "study-box-2" in on_disk, \
+        "both boxes are in the file, under the two names the panel gave them"
+
+
+def test_a_box_already_in_the_profile_is_not_added_a_second_time(panel):
+    """The same host twice is the same box twice. Appending it again would give the profile
+    two outputs reaching one device, and every level edit after that would have to guess
+    which of the two the adhan should move - so the second press is refused with the name
+    the first one took, and the file is left exactly as the first press left it."""
+    web, _, tmp_path = panel
+    status, reply = call(web.port, "/api/box/add", {"name": "porch", "host": "192.168.0.25"})
+    assert status == 200 and reply["output"] == "porch", reply
+    after_first = (tmp_path / "muezzin.yaml").read_text(encoding="utf-8")
+    status, reply = call(web.port, "/api/box/add", {"name": "porch-two", "host": "192.168.0.25"})
+    assert status == 400, reply
+    assert "already an output called porch" in reply["error"], reply["error"]
+    assert (tmp_path / "muezzin.yaml").read_text(encoding="utf-8") == after_first, \
+        "a refused add leaves the profile as the first add left it"
