@@ -184,3 +184,12 @@ def test_a_file_shortened_under_a_transfer_sends_what_exists_and_says_so(tmp_pat
     assert "shrank" in caplog.text, caplog.text
     assert "wanted 20 bytes from 0 and found 9" in caplog.text, (
         "the log did not say how much was missing, which is the whole point of the line")
+
+
+def test_bytes_with_no_numbers_on_either_side_is_the_whole_file():
+    """`bytes=-` wears the shape of a byte range - the regex matches it - but puts no
+    number on either side of the dash, so there is no piece to work out. There is
+    nothing to compute from it, so the answer is the whole file, the same `None` an
+    ask this server cannot read gets, rather than a refusal a half-empty header does
+    not deserve."""
+    assert fileserve.plan("bytes=-", 100) is None
