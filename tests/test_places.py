@@ -230,3 +230,13 @@ def test_the_city_count_the_readme_promise_makes_matches_the_table():
     assert claim, "the README no longer says how many city centres `where` knows"
     assert int(claim.group(1)) == len(places.PLACES), \
         f"the README promises {claim.group(1)}, the table has {len(places.PLACES)}"
+
+
+def test_a_region_typed_first_finds_the_city_just_as_well():
+    """`Orlando, Florida` matches the label exactly, but a reader in a hurry types
+    the region first, and the words of a query are compared as a set against the
+    label. `florida orlando` has to find the same one city - and a word that
+    belongs to no label still has to miss, or narrowing turns into guessing."""
+    assert [p.label for p in places.find("florida orlando")] == ["Orlando, Florida"]
+    assert places.lookup("florida orlando").timezone == "America/New_York"
+    assert places.find("texas orlando") == [], "a word from no label must still miss"
