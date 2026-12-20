@@ -9388,3 +9388,57 @@ def test_serve_forever_brings_up_a_panel_that_was_never_started(tmp_path):
         runner.shutdown()
     assert not serving.is_alive(), \
         "stopping the panel did not end the block serve_forever was sitting on"
+
+
+def test_two_groups_that_share_a_speaker_get_the_overlap_warning(panel, monkeypatch):
+    """The YAML editor is the one door where a person is entitled to write anything at
+    all, so a profile that aims two Cast outputs at two groups which share a speaker is
+    saved, not refused - but the save says what it saw. The last scan heard the rooms
+    say "Hall speaker" sits inside both groups, so the reply names that speaker and
+    both groups: one adhan would ask it twice, and the two asks knock each other off
+    it. This is the one overlap a scan cannot see from the text alone - group
+    membership is a fact about the network, not the file - so it is named only because
+    a scan said it, and the adhan plays anyway, because the profile is the household's
+    to fix."""
+    web, out, _ = panel
+    # The crafted scan mirrors what scan_speakers() really returns: groups carrying
+    # their members, with membership_known set so the overlap check is allowed to
+    # believe them. One speaker, "Hall speaker", is inside both groups.
+    monkeypatch.setattr(webmod, "scan_speakers", lambda *a, **k: {
+        "speakers": [],
+        "groups": [
+            {"id": "g-down", "name": "Downstairs",
+             "members": ["Kitchen speaker", "Hall speaker"],
+             "membership_known": True, "silent": []},
+            {"id": "g-up", "name": "Upstairs",
+             "members": ["Hall speaker", "Office speaker"],
+             "membership_known": True, "silent": []},
+        ],
+        "boxes": [], "asked": 0, "silent": [],
+    })
+    web.speakers(refresh=True)          # the last scan now "heard" the shared speaker
+    assert web._scan, "the crafted scan never reached the cache the warning reads"
+    text = """
+location: {latitude: 40.7128, longitude: -74.006, timezone: America/New_York}
+method: {preset: isna, adjustments: {dhuhr: 0}}
+media_dir: media
+out_dir: "{out}"
+http_port: 0
+outputs:
+  - name: downstairs-adhan
+    kind: google_cast
+    target: Downstairs
+  - name: upstairs-adhan
+    kind: google_cast
+    target: Upstairs
+events:
+  - name: fajr-adhan
+    at: fajr
+    media: [fajr.mp3]
+""".replace("{out}", str(out).replace("\\", "/"))
+    reply = web.save_config(text)
+    assert reply["outputs"] == 2, "the profile did not save, so the warning never got a chance"
+    overlaps = reply.get("overlaps")
+    assert overlaps, "two groups sharing a speaker were saved without a word of warning"
+    assert any("both play through Hall speaker" in line for line in overlaps), \
+        f"the shared speaker was not named in the warning: {overlaps}"
